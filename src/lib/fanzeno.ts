@@ -458,13 +458,15 @@ export async function fetchMyGame(gridId: string, userId: string, mode: Persiste
     .eq("grid_id", gridId)
     .eq("player_one", userId)
     .eq("mode", mode)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
   if (!game) return null;
   const { data: moves } = await supabase
     .from("game_moves")
     .select("cell_index, guess, accepted, athlete_id")
     .eq("game_id", game.id)
-    .order("created_at");
+    .order("id")
+    .throwOnError();
   return { ...game, moves: moves ?? [] };
 }
 

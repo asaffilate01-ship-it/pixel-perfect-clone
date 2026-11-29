@@ -140,6 +140,7 @@ function ProfilePage() {
           Inbox &amp; reminders
         </Link>
       </nav>
+      {user && <RecentGrids userId={user.id} />}
       {user && <MyRooms userId={user.id} />}
       {isError && (
         <p className="mt-5 text-sm" role="alert">
@@ -321,5 +322,70 @@ function Stat({ value, label }: { value: string; label: string }) {
         {label}
       </p>
     </div>
+  );
+}
+
+function RecentGrids({ userId }: { userId: string }) {
+  const query = useQuery({
+    queryKey: ["recent-grids", userId],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("games")
+        .select("id, grid_id, mode, status, score, points, grids!inner(sports!inner(slug, name))")
+        .eq("player_one", userId)
+        .in("mode", ["daily", "endless"])
+        .in("status", ["active", "completed"])
+        .order("started_at", { ascending: false })
+        .limit(6)
+        .throwOnError();
+      return data;
+    },
+  });
+  return (
+    <section className="panel mt-6 p-5" aria-labelledby="recent-grid-heading">
+      <h2 id="recent-grid-heading" className="text-2xl">
+        Your recent grids
+      </h2>
+      {query.isPending ? (
+        <p role="status">Loading saved grids…</p>
+      ) : query.isError ? (
+        <button
+          type="button"
+          className="min-h-11 text-primary underline"
+          onClick={() => void query.refetch()}
+        >
+          Couldn’t load your grids. Retry
+        </button>
+      ) : query.data.length ? (
+        <ul className="mt-2 divide-y divide-border">
+          {query.data.map((game) => (
+            <li key={game.id}>
+              <Link
+                to="/play/$sport"
+                params={{ sport: game.grids.sports.slug }}
+                search={{ grid: game.grid_id, mode: game.mode === "endless" ? "endless" : "daily" }}
+                className="flex min-h-14 flex-wrap items-center justify-between gap-2 py-3"
+              >
+                <span>
+                  <strong>
+                    {game.grids.sports.name} · {game.mode === "daily" ? "Daily 9" : "Endless"}
+                  </strong>
+                  <small className="block text-muted-foreground">
+                    {game.score}/9 correct · {game.points} pts
+                  </small>
+                </span>
+                <span className="text-primary">
+                  {game.status === "completed" ? "View result" : "Resume grid"} →
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Your daily and endless grids appear here after your first saved answer.
+        </p>
+      )}
+    </section>
   );
 }
