@@ -270,3 +270,34 @@ h2 {
   min-height: 44px;
   color: var(--mint);
 }
+.drills #stage {
+  margin: 1.5rem 0 0.5rem;
+}
+.drills h2 {
+  font-size: clamp(1.25rem, 3vw, 1.65rem);
+}
+.drills form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+.drills label {
+  font-weight: 650;
+  margin-right: 0.5rem;
+}
+.drills input {
+  min-height: 44px;
+  width: 5rem;
+  font: inherit;
+  padding: 0.5rem;
+}
+.drills #result:not(:empty) {
+  margin: 1rem 0;
+  color: var(--gold);
+}
+.drills button {
+  background: var(--mint);
+  color: #0c2a19;
+}

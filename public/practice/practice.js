@@ -1,3 +1,4 @@
+import { prepareOffline } from "./offline.js";
 import { newGame, boardState, challengeCode, readChallenge } from "./kit-pairs.js";
 
 const $ = (id) => document.getElementById(id);
@@ -138,28 +139,4 @@ $("restart").onclick = () => restart(game.players);
 $("players").onchange = () => restart(Number($("players").value));
 render();
 
-async function prepareOffline() {
-  try {
-    const registration = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
-    if (!registration.active) {
-      const worker = registration.installing ?? registration.waiting;
-      if (!worker) throw new Error("Offline setup unavailable");
-      await new Promise((resolve, reject) => {
-        function check() {
-          if (worker.state === "activated" || worker.state === "redundant") {
-            worker.removeEventListener("statechange", check);
-            if (worker.state === "activated") resolve();
-            else reject(new Error("Offline setup failed"));
-          }
-        }
-        worker.addEventListener("statechange", check);
-        check();
-      });
-    }
-    $("offline").textContent = "Ready offline. Bookmark this board to return without a connection.";
-  } catch {
-    $("offline").textContent =
-      "You can play in this tab. Reopening offline is unavailable in this browser.";
-  }
-}
-void prepareOffline();
+void prepareOffline($("offline"), "index.html");

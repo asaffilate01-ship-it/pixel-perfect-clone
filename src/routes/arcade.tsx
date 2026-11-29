@@ -153,9 +153,10 @@ function Arcade() {
         </Button>
       </div>
 
-      <nav className="play-lanes sm:grid-cols-2!" aria-label="Play options">
+      <nav className="play-lanes sm:grid-cols-3!" aria-label="Play options">
         <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
         <a href="/practice/index.html" className="play-lane"><WifiOff /><span><strong>Kit Pairs</strong><small>Offline practice · 1–2 on one device</small></span><ArrowRight /></a>
+        <a href="/practice/training.html" className="play-lane"><BookOpen /><span><strong>Score School</strong><small>Offline scoring drills · 3 sports</small></span><ArrowRight /></a>
       </nav>
       <TopAdBanner placement="arcade" />
       <SideAdRail placement="arcade" />
