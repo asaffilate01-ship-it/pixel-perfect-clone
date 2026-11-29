@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "14.17"
   }
   public: {
     Tables: {
@@ -415,12 +415,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      }
-      arcade_room_messages: {
-        Row: { id: string; room_id: string; user_id: string; phrase: string; created_at: string }
-        Insert: { id?: string; room_id: string; user_id: string; phrase: string; created_at?: string }
-        Update: { id?: string; room_id?: string; user_id?: string; phrase?: string; created_at?: string }
-        Relationships: []
       }
       arcade_room_players: {
         Row: {
@@ -3628,10 +3622,6 @@ export type Database = {
       }
     }
     Functions: {
-      send_arcade_quick_chat: {
-        Args: { p_room_id: string; p_phrase: string }
-        Returns: undefined
-      }
       audit_question_content_batch: {
         Args: { p_batch_id: string }
         Returns: Json
@@ -3723,21 +3713,6 @@ export type Database = {
         }[]
       }
       fz_norm: { Args: { t: string }; Returns: string }
-      staff_room_support: {
-        Args: { p_code?: string }
-        Returns: {
-          reference: string
-          mode_slug: string
-          room_status: string
-          finding: string
-          started_at: string
-          deadline: string | null
-          round_no: number
-          active_seat: number | null
-          seats: number
-          ready_seats: number
-        }[]
-      }
       fz_play_move: {
         Args: {
           p_cell: number
