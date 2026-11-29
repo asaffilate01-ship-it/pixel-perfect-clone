@@ -1,8 +1,15 @@
 // This worker controls only the public practice directory. Account pages and API data never enter this cache.
-const cacheName = "fanzeno-kit-pairs-v2";
-const files = ["index.html", "practice.css", "practice.js", "kit-pairs.js"].map(
-  (file) => new URL(file, self.registration.scope).href,
-);
+const cacheName = "fanzeno-kit-pairs-v3";
+const files = [
+  "index.html",
+  "practice.css",
+  "practice.js",
+  "kit-pairs.js",
+  "offline.js",
+  "training.html",
+  "training.js",
+  "drills.js",
+].map((file) => new URL(file, self.registration.scope).href);
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
