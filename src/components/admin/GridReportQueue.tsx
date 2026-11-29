@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { checkGuess, fetchGridById } from "@/lib/fanzeno";
@@ -12,21 +12,33 @@ export function GridReportQueue() {
   const [selected, setSelected] = useState("");
   const client = useQueryClient();
   const key = ["staff-grid-reports", user?.id];
-  const list = useQuery({
+  const ascending = filter === "open";
+  const list = useInfiniteQuery({
     queryKey: [...key, filter],
-    queryFn: async () => {
-      const { data } = await supabase
+    initialPageParam: null as { id: string; created_at: string } | null,
+    queryFn: async ({ pageParam }) => {
+      let query = supabase
         .from("answer_reports")
         .select("id,grid_id,cell_index,guess,reason,created_at")
-        .eq("status", filter)
-        .order("created_at", { ascending: filter === "open" })
-        .order("id")
-        .limit(50)
+        .eq("status", filter);
+      if (pageParam) {
+        const op = ascending ? "gt" : "lt";
+        query = query.or(
+          `created_at.${op}.${pageParam.created_at},and(created_at.eq.${pageParam.created_at},id.${op}.${pageParam.id})`,
+        );
+      }
+      const { data } = await query
+        .order("created_at", { ascending })
+        .order("id", { ascending })
+        .limit(26)
         .throwOnError();
-      return data;
+      const items = data.slice(0, 25);
+      return { items, next: data.length > 25 ? items[24] : undefined };
     },
+    getNextPageParam: (page) => page.next,
   });
-  const report = list.data?.find((r) => r.id === selected);
+  const items = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const report = items.find((r) => r.id === selected);
   const details = useQuery({
     queryKey: [...key, "detail", selected],
     enabled: !!report,
@@ -93,13 +105,13 @@ export function GridReportQueue() {
       </label>
       {list.isPending ? (
         <p role="status">Loading reports…</p>
-      ) : list.isError ? (
+      ) : list.isError && !list.isFetchNextPageError ? (
         <Button onClick={() => void list.refetch()}>Retry reports</Button>
-      ) : !list.data.length ? (
+      ) : !items.length ? (
         <p>No {filter} reports.</p>
       ) : (
         <ul className="divide-y divide-border">
-          {list.data.map((r) => (
+          {items.map((r) => (
             <li key={r.id} className="py-2">
               <button
                 className="min-h-11 w-full break-words text-left text-primary"
@@ -134,6 +146,17 @@ export function GridReportQueue() {
                   ) : (
                     <p>Square details unavailable.</p>
                   )}
+                  {report?.grid_id &&
+                    report.cell_index != null &&
+                    details.data &&
+                    !details.data.match.accepted && (
+                      <NameCheck
+                        key={report.id}
+                        gridId={report.grid_id}
+                        cell={report.cell_index}
+                        guess={report.guess ?? ""}
+                      />
+                    )}
                   {filter === "open" && (
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -157,9 +180,77 @@ export function GridReportQueue() {
           ))}
         </ul>
       )}
+      {list.isFetchNextPageError && <p role="alert">Couldn’t load the next page of reports.</p>}
+      {list.hasNextPage && (
+        <Button
+          className="mt-4 min-h-11"
+          variant="outline"
+          disabled={list.isFetching}
+          onClick={() => void list.fetchNextPage({ cancelRefetch: false })}
+        >
+          {list.isFetchingNextPage
+            ? "Loading reports…"
+            : list.isFetchNextPageError
+              ? "Retry next page"
+              : "Load more reports"}
+        </Button>
+      )}
       {decision.isError && (
         <p role="alert">Couldn’t save the decision. Refresh the list and retry.</p>
       )}
     </section>
+  );
+}
+
+function NameCheck({ gridId, cell, guess }: { gridId: string; cell: number; guess: string }) {
+  const [name, setName] = useState("");
+  const probe = useMutation({
+    mutationFn: async (candidate: string) => {
+      const result = await checkGuess({ gridId, cell, guess: candidate });
+      return { candidate, result };
+    },
+  });
+  const candidate = name.trim();
+  return (
+    <form
+      className="space-y-2 rounded-lg border border-border bg-background/60 p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (candidate && !probe.isPending) probe.mutate(candidate);
+      }}
+    >
+      <label className="grid gap-1 font-semibold">
+        Check a full athlete name
+        <input
+          className="min-h-11 min-w-0 rounded-lg border bg-background px-3 font-normal"
+          value={name}
+          maxLength={150}
+          required
+          disabled={probe.isPending}
+          onChange={(e) => {
+            setName(e.target.value);
+            probe.reset();
+          }}
+        />
+      </label>
+      <Button
+        type="submit"
+        className="min-h-11"
+        variant="outline"
+        disabled={
+          !candidate || probe.isPending || candidate.toLowerCase() === guess.trim().toLowerCase()
+        }
+      >
+        {probe.isPending ? "Checking…" : "Compare with submitted guess"}
+      </Button>
+      {probe.isError && <p role="alert">The comparison could not be completed. Retry the check.</p>}
+      {probe.data && (
+        <p role="status" className="break-words">
+          {probe.data.result.accepted
+            ? `“${probe.data.candidate}” is accepted as ${probe.data.result.athlete_name ?? probe.data.candidate}. Check whether “${guess}” should be a recognised alias.`
+            : `The scorer also rejects “${probe.data.candidate}”. Check the athlete’s eligibility for both criteria and the square’s answer key.`}
+        </p>
+      )}
+    </form>
   );
 }
