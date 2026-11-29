@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,7 @@ export function GridAnswerReport({
         )
         .throwOnError();
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["my-grid-reports", userId] }),
   });
   return (
     <details className="panel mt-4 p-4">
@@ -102,6 +103,14 @@ export function GridAnswerReport({
         <Button disabled={reports.isPending || submit.isPending} onClick={() => submit.mutate()}>
           {submit.isPending ? "Sending…" : "Send for review"}
         </Button>
+      )}
+      {previous && (
+        <Link
+          className="inline-flex min-h-11 items-center text-primary underline"
+          to="/answer-reviews"
+        >
+          View my answer reviews
+        </Link>
       )}
       {submit.isError && <p role="alert">Couldn’t confirm submission. You can safely retry.</p>}
     </details>

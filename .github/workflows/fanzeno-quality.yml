@@ -57,3 +57,7 @@ jobs:
         run: |
           sed -n '/^create or replace function public.fz_check_answer/,/^end \$\$;/p' supabase/migrations/20260904160000_strict_cross_sport_difficulty_bands.sql > /tmp/fanzeno-grid-matcher.sql
           psql -h localhost -U postgres -d postgres -f tests/sql/review_grid_answers.sql
+      - name: Verify answer review decision alerts
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/answer_review_alerts.sql
