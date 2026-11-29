@@ -303,7 +303,7 @@ function PlayPage() {
             ...current,
             [active]: [...(current[active] ?? []), attempt],
           }));
-          toast.error("Wrong answer — the square stays open for a fresh answer.");
+          toast.error("Name not recognised for this square. It stays open for the next turn.");
           // A wrong guess frees the cell again for either player.
           nextBoard[active] = { status: "empty" };
           setBoard(nextBoard);
@@ -325,7 +325,7 @@ function PlayPage() {
         const gained = result.move_points ?? BASE_POINTS * difficulty.multiplier;
         setPoints((p) => (result.points !== undefined ? result.points : p + gained));
         toast.success(`${result.athlete_name} fits — +${gained} pts`);
-      } else toast.error("Not a match for those two criteria.");
+      } else toast.error("The answer key did not recognise that name for this square.");
       setActive(null);
       setGuess("");
     } catch (error) {
@@ -520,12 +520,12 @@ function PlayPage() {
 
       <div className="board-stage mx-2 mt-6 sm:mx-3">
         <div className="board-tilt board-rim board-wood p-3 sm:p-5">
-          <div className="relative grid grid-cols-[minmax(72px,1fr)_repeat(3,1fr)] gap-x-1.5 gap-y-1.5">
+          <div className="relative grid grid-cols-[repeat(4,minmax(0,1fr))] gap-x-1.5 gap-y-1.5">
             <div />
             {grid.cols.map((label) => (
               <div
                 key={label}
-                className="flex flex-col items-center gap-1 rounded-md border border-black/30 bg-black/35 px-2 py-3 text-center text-[0.62rem] font-bold uppercase leading-tight tracking-[0.08em] text-white/85 shadow-[inset_0_2px_4px_rgba(0,0,0,0.6),inset_0_-1px_0_rgba(255,255,255,0.06)]"
+                className="min-w-0 [overflow-wrap:anywhere] flex flex-col items-center gap-1 rounded-md border border-black/30 bg-black/35 px-1 sm:px-2 py-3 text-center text-[0.62rem] font-bold uppercase leading-tight tracking-[0.08em] text-white/85 shadow-[inset_0_2px_4px_rgba(0,0,0,0.6),inset_0_-1px_0_rgba(255,255,255,0.06)]"
               >
                 <CriterionGlyph label={label} />
                 {label}
@@ -534,7 +534,7 @@ function PlayPage() {
 
             {grid.rows.map((rowLabel, r) => (
               <div key={rowLabel} className="contents">
-                <div className="flex items-center gap-2 rounded-md border border-black/30 bg-black/35 px-2 py-3 text-[0.62rem] font-bold uppercase leading-tight tracking-[0.08em] text-white/85 shadow-[inset_0_2px_4px_rgba(0,0,0,0.6),inset_0_-1px_0_rgba(255,255,255,0.06)]">
+                <div className="min-w-0 [overflow-wrap:anywhere] flex flex-col justify-center items-center gap-1 rounded-md border border-black/30 bg-black/35 px-1 text-center sm:px-2 py-3 text-[0.62rem] font-bold uppercase leading-tight tracking-[0.08em] text-white/85 shadow-[inset_0_2px_4px_rgba(0,0,0,0.6),inset_0_-1px_0_rgba(255,255,255,0.06)]">
                   <CriterionGlyph label={rowLabel} />
                   <span>{rowLabel}</span>
                 </div>
@@ -550,6 +550,7 @@ function PlayPage() {
                     <button
                       key={index}
                       type="button"
+                      aria-label={`Square ${index + 1}: ${rowLabel} × ${grid.cols[c]}. ${cell.status === "empty" ? "Open" : cell.athlete ?? cell.guess}`}
                       disabled={locked}
                       onClick={() => {
                         setActive(index);
@@ -562,7 +563,7 @@ function PlayPage() {
                       }`}
                     >
                       {cell.status === "empty" ? (
-                        <span className="text-lg text-white/25">+</span>
+                        <span className="text-xl text-white/65">+</span>
                       ) : cell.status === "correct" ? (
                         <span className="flex h-full flex-col items-center justify-center gap-1">
                           <span
@@ -579,7 +580,7 @@ function PlayPage() {
                                   } as React.CSSProperties)
                             }
                           />
-                          <span className="mt-0.5 line-clamp-2 rounded-sm bg-black/40 px-1.5 py-0.5 text-[0.58rem] font-bold uppercase tracking-[0.04em] text-white/90">
+                          <span className="mt-0.5 line-clamp-2 rounded-sm bg-black/40 px-1.5 py-0.5 text-xs font-semibold text-white">
                             {cell.athlete ?? cell.guess}
                           </span>
                         </span>
@@ -588,7 +589,7 @@ function PlayPage() {
                           <span className="grid size-8 place-items-center rounded-full border-2 border-destructive/70 bg-destructive/25 shadow-[inset_0_2px_4px_rgba(0,0,0,0.5)]">
                             <X className="size-4 text-destructive" />
                           </span>
-                          <span className="line-clamp-2 break-words text-[0.58rem] text-white/40 line-through">
+                          <span className="line-clamp-2 break-words text-xs text-white/80">
                             {cell.guess}
                           </span>
                         </span>
@@ -646,17 +647,19 @@ function PlayPage() {
       )}
 
       <Dialog open={active !== null} onOpenChange={(open) => !open && setActive(null)}>
-        <DialogContent>
+        <DialogContent className="w-[calc(100%-1rem)] max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border-primary/30 bg-surface">
           <DialogHeader>
-            <DialogTitle>
-              {active !== null && `${grid.rows[Math.floor(active / 3)]} × ${grid.cols[active % 3]}`}
-            </DialogTitle>
-            <DialogDescription>
-              {battle
-                ? `${turn === "p1" ? (mode === "cpu" ? "Your" : "Player 1's") : "Player 2's"} turn. A correct answer claims the square; a wrong one passes the turn and leaves it open for a new answer.`
-                : "Name an athlete who satisfies both criteria. Type the full answer from memory — no player suggestions are shown."}
-            </DialogDescription>
+            <DialogTitle className="pr-6 text-3xl">Square {active === null ? "" : active + 1}</DialogTitle>
+            <DialogDescription>Name an athlete who meets both criteria.</DialogDescription>
           </DialogHeader>
+          {active !== null && <div className="grid gap-2 rounded-xl border border-primary/25 bg-background/60 p-3">
+            {[grid.rows[Math.floor(active / 3)], grid.cols[active % 3]].map((label, i) => (
+              <div key={i} className="flex items-center gap-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary"><CriterionGlyph label={label!} /></span>
+                <strong className="text-base">{label}</strong>
+              </div>
+            ))}
+          </div>}
           {battle && active !== null && (failedAnswers[active]?.length ?? 0) > 0 && (
             <p className="rounded-xl border border-gold/30 bg-gold/10 px-3 py-2 text-xs text-gold">
               {failedAnswers[active]!.length} previous incorrect
@@ -669,13 +672,13 @@ function PlayPage() {
               e.preventDefault();
               void send();
             }}
-            className="flex items-start gap-2"
+            className="grid gap-3"
           >
             <div className="flex-1">
               <input
                 value={guess}
                 onChange={(event) => setGuess(event.target.value)}
-                placeholder="e.g. Lionel Messi"
+                placeholder="Athlete’s name"
                 disabled={pending}
                 autoFocus
                 autoComplete="off"
@@ -684,12 +687,11 @@ function PlayPage() {
                 className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base font-semibold outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
               />
               <p className="mt-1.5 text-xs text-muted-foreground">
-                No suggestions. Accents and punctuation do not matter; recognised aliases are
-                accepted.
+                Use a full name or a recognised alias. Accents and punctuation are optional.
               </p>
             </div>
-            <Button type="submit" disabled={pending || !guess.trim()}>
-              {pending ? "Checking…" : "Submit"}
+            <Button className="min-h-11" type="submit" disabled={pending || !guess.trim()}>
+              {pending ? "Checking…" : "Submit answer"}
             </Button>
           </form>
         </DialogContent>

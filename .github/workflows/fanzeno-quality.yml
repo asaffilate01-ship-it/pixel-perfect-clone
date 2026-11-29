@@ -51,3 +51,9 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -f tests/sql/staff_room_support.sql
+      - name: Verify reviewed sports answers with the grid matcher
+        env:
+          PGPASSWORD: postgres
+        run: |
+          sed -n '/^create or replace function public.fz_check_answer/,/^end \$\$;/p' supabase/migrations/20260904160000_strict_cross_sport_difficulty_bands.sql > /tmp/fanzeno-grid-matcher.sql
+          psql -h localhost -U postgres -d postgres -f tests/sql/review_grid_answers.sql
