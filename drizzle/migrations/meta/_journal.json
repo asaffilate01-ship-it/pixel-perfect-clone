@@ -8,6 +8,20 @@
       "when": 1795962687120,
       "tag": "0000_restrict_public_profile_rank_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795962736118,
+      "tag": "0001_arcade_quick_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795962742203,
+      "tag": "0002_staff_room_support",
+      "breakpoints": true
     }
   ]
 }

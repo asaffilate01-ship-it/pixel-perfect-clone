@@ -416,6 +416,45 @@ export type Database = {
           },
         ]
       }
+      arcade_room_messages: {
+        Row: {
+          created_at: string
+          id: string
+          phrase: string
+          room_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          phrase: string
+          room_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          phrase?: string
+          room_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "arcade_room_messages_room_id_user_id_fkey"
+            columns: ["room_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "arcade_room_players"
+            referencedColumns: ["room_id", "user_id"]
+          },
+          {
+            foreignKeyName: "arcade_room_messages_room_id_user_id_fkey"
+            columns: ["room_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "mastermind_standings"
+            referencedColumns: ["room_id", "user_id"]
+          },
+        ]
+      }
       arcade_room_players: {
         Row: {
           category_key: string | null
@@ -3885,6 +3924,25 @@ export type Database = {
           name: string
           score: number
           verified: boolean
+        }[]
+      }
+      send_arcade_quick_chat: {
+        Args: { p_phrase: string; p_room_id: string }
+        Returns: undefined
+      }
+      staff_room_support: {
+        Args: { p_code?: string }
+        Returns: {
+          active_seat: number
+          deadline: string
+          finding: string
+          mode_slug: string
+          ready_seats: number
+          reference: string
+          room_status: string
+          round_no: number
+          seats: number
+          started_at: string
         }[]
       }
       unpublish_question: {
