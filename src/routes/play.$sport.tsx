@@ -1,3 +1,4 @@
+import { hasLine, pickCpuAnswer, type Owner } from "@/lib/gridCpu";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -24,11 +25,8 @@ import {
   fetchMyGame,
   fetchReveal,
   generateEndlessGrid,
-  hasLine,
   submitGuess,
-  tacticalPick,
   type CellState,
-  type Owner,
   type PlayMode,
 } from "@/lib/fanzeno";
 import { scopeLabel, useQuizPrefs } from "@/lib/quizPrefs";
@@ -103,6 +101,8 @@ function PlayPage() {
   const [generating, setGenerating] = useState(false);
   const [revealed, setRevealed] = useState<Record<number, string[]> | null>(null);
   const [failedAnswers, setFailedAnswers] = useState<Record<number, string[]>>({});
+  const roundVersion = useRef(0);
+  const [cpuError, setCpuError] = useState("");
   const answerBank = useRef<Record<number, string[]> | null>(null);
 
   const competitionId = prefs.sport === sport ? prefs.competitionId : null;
@@ -153,6 +153,9 @@ function PlayPage() {
   const userId = user?.id;
 
   const resetLocal = () => {
+    roundVersion.current++;
+    setPending(false);
+    setCpuError("");
     setActive(null);
     setClosed(false);
     setSavedMoves(0);
@@ -168,6 +171,7 @@ function PlayPage() {
 
   useEffect(() => {
     resetLocal();
+    return () => { roundVersion.current++; };
   }, [sport, gridId, userId, mode]);
 
   // Restore a signed-in player's progress (daily / endless only).
@@ -222,23 +226,28 @@ function PlayPage() {
   /** CPU claims a square using a real verified answer from the key. */
   const cpuMove = async (currentBoard: CellState[], currentOwners: (Owner | undefined)[]) => {
     if (!grid) return;
-    if (!answerBank.current) {
+    const version = roundVersion.current;
+    setCpuError("");
+    let answers = answerBank.current;
+    if (!answers) {
       try {
-        answerBank.current = await fetchReveal(grid.id);
+        answers = await fetchReveal(grid.id);
       } catch {
-        answerBank.current = {};
+        if (version === roundVersion.current) setCpuError("Couldn’t load the CPU’s verified answers. Check your connection and retry.");
+        return;
       }
     }
-    const pick =
-      difficulty.level >= 3
-        ? tacticalPick(currentOwners, "p2")
-        : (() => {
-            const free = currentOwners.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
-            return free.length ? free[Math.floor(Math.random() * free.length)]! : null;
-          })();
-    if (pick === null) return;
-    const name = answerBank.current?.[pick]?.[0] ?? "CPU verified answer";
+    if (version !== roundVersion.current) return;
+    const choice = pickCpuAnswer(currentOwners, answers, difficulty.level >= 3);
+    if (!choice) {
+      answerBank.current = null;
+      setCpuError("No verified CPU answer is available for the open squares. Retry or restart the match.");
+      return;
+    }
+    answerBank.current = answers;
+    const { cell: pick, athlete: name } = choice;
     await new Promise((r) => setTimeout(r, difficulty.level >= 3 ? 500 : 900));
+    if (version !== roundVersion.current) return;
     const nextBoard = [...currentBoard];
     nextBoard[pick] = { guess: name, athlete: name, status: "correct" };
     const nextOwners = [...currentOwners];
@@ -250,6 +259,7 @@ function PlayPage() {
 
   const send = async () => {
     if (!grid || active === null || !guess.trim()) return;
+    const version = roundVersion.current;
     const attempt = guess.trim();
     if (
       battle &&
@@ -272,6 +282,7 @@ function PlayPage() {
             mode: mode === "endless" ? "endless" : "daily",
           });
 
+      if (version !== roundVersion.current) return;
       const nextBoard = [...board];
       nextBoard[active] = {
         guess: attempt,
@@ -284,7 +295,7 @@ function PlayPage() {
         const mover = turn;
         const nextOwners = [...owners];
         if (result.accepted) {
-          nextOwners[mover === "p1" ? active : active] = mover;
+          nextOwners[active] = mover;
           setOwners(nextOwners);
           toast.success(`${result.athlete_name} — square claimed.`);
         } else {
@@ -318,6 +329,7 @@ function PlayPage() {
       setActive(null);
       setGuess("");
     } catch (error) {
+      if (version !== roundVersion.current) return;
       if (saveKey) {
         setActive(null);
         setLoadedKey(null);
@@ -325,7 +337,7 @@ function PlayPage() {
       }
       toast.error(error instanceof Error ? error.message : "Could not confirm the answer. Check the board before retrying.");
     } finally {
-      setPending(false);
+      if (version === roundVersion.current) setPending(false);
     }
   };
 
@@ -477,6 +489,13 @@ function PlayPage() {
           <Button asChild size="sm" variant="outline" className="ml-auto">
             <Link to="/auth">Sign in</Link>
           </Button>
+        </div>
+      )}
+
+      {mode === "cpu" && turn === "p2" && !winner && (
+        <div className="panel mt-5 flex flex-wrap items-center justify-between gap-3 p-4">
+          <p role="status">{cpuError || "CPU is choosing a verified answer…"}</p>
+          {cpuError && <Button className="min-h-11" onClick={() => void cpuMove(board, owners)}>Retry CPU turn</Button>}
         </div>
       )}
 

@@ -349,37 +349,6 @@ export async function generateEndlessGrid(args: {
   return data as string;
 }
 
-export type Owner = "p1" | "p2";
-const LINES = [
-  [0, 1, 2],
-  [3, 4, 5],
-  [6, 7, 8],
-  [0, 3, 6],
-  [1, 4, 7],
-  [2, 5, 8],
-  [0, 4, 8],
-  [2, 4, 6],
-];
-/** Grid Battle win check: three claimed squares in a row, column or diagonal. */
-export function hasLine(owners: (Owner | undefined)[], who: Owner): boolean {
-  return LINES.some((line) => line.every((i) => owners[i] === who));
-}
-/** Simple tactical pick: win if possible, otherwise block, otherwise centre/random. */
-export function tacticalPick(owners: (Owner | undefined)[], me: Owner): number | null {
-  const free = owners.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
-  if (!free.length) return null;
-  const other: Owner = me === "p1" ? "p2" : "p1";
-  for (const who of [me, other]) {
-    for (const line of LINES) {
-      const mine = line.filter((i) => owners[i] === who).length;
-      const empty = line.filter((i) => !owners[i]);
-      if (mine === 2 && empty.length === 1) return empty[0]!;
-    }
-  }
-  if (!owners[4]) return 4;
-  return free[Math.floor(Math.random() * free.length)]!;
-}
-
 export async function fetchReveal(gridId: string): Promise<Record<number, string[]>> {
   const { data, error } = await supabase.rpc("fz_reveal", { p_grid: gridId });
   if (error) throw error;
