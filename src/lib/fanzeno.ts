@@ -126,6 +126,7 @@ export async function fetchDailyGrid(
       )
       .eq("sports.slug", slug)
       .not("published_at", "is", null)
+      .lte("scheduled_for", new Date().toISOString().slice(0, 10))
       .order("scheduled_for", { ascending: false })
       .limit(1);
 

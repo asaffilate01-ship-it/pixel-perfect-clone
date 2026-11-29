@@ -34,6 +34,7 @@ import { arcadeRoomAction } from "@/lib/arcadeRooms.functions";
 import { useEntitlements } from "@/lib/entitlements";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { RoomQuickChat } from "@/components/game/RoomQuickChat";
 import { ConnectionBanner, PresenceDot } from "@/components/game/RoomPresence";
 import { useArcadePresence } from "@/hooks/useArcadePresence";
 
@@ -533,6 +534,7 @@ function QuizRacePage() {
   return (
     <Shell title={title} onBack={reset}>
       {online && <ConnectionBanner status={presence.myStatus} />}
+      {roomId && user && room?.status === "active" && roomPlayers?.some(p => p.user_id === user.id && p.status !== "disconnected") && <RoomQuickChat key={roomId} roomId={roomId} userId={user.id} players={roomPlayers} />}
       {online && (
         <div className="mt-6 flex items-center justify-between text-[0.62rem] font-black uppercase tracking-[0.16em]">
           <span className="text-primary">● Live room {room?.code}</span>

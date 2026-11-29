@@ -16,12 +16,12 @@ export const Route = createFileRoute("/compete")({
       {
         name: "description",
         content:
-          "Open a private room, share the code and settle who really knows the sport. Ranked grid battles on Fanzeno.",
+          "Open a private room, share the code and settle who really knows the sport. Play the same published sports puzzle.",
       },
       { property: "og:title", content: "Arena — duel friends on the Fanzeno grid" },
       {
         property: "og:description",
-        content: "Private rooms, room codes and ranked grid battles.",
+        content: "Live arcade rooms and shared daily grids.",
       },
     ],
   }),
@@ -40,7 +40,9 @@ function Compete() {
   const { prefs, hydrated } = useQuizPrefs();
   const [sport, setSport] = useState("football");
   const [code, setCode] = useState("");
-  const [created, setCreated] = useState<string | null>(null);
+  const [created, setCreated] = useState<{ code: string; gridId: string; sport: string } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
 
   // Rooms follow the player's saved quiz coverage by default.
@@ -67,8 +69,8 @@ function Compete() {
     setBusy(true);
     try {
       const room = await createRoom(grid.id);
-      setCreated(room.code);
-      toast.success(`Room ${room.code} is open.`);
+      setCreated({ code: room.code, gridId: grid.id, sport });
+      toast.success(`Grid code ${room.code} is ready.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not open a room.");
     } finally {
@@ -85,7 +87,11 @@ function Compete() {
         toast.error("No room with that code.");
         return;
       }
-      await navigate({ to: "/play/$sport", params: { sport: room.sportSlug } });
+      await navigate({
+        to: "/play/$sport",
+        params: { sport: room.sportSlug },
+        search: { grid: room.gridId },
+      });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not join that room.");
     } finally {
@@ -96,17 +102,24 @@ function Compete() {
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-10">
       <p className="eyebrow">Arena</p>
-      <h1 className="mt-3 text-5xl">Settle it head to head</h1>
+      <h1 className="mt-3 text-5xl">Challenge a friend</h1>
       <p className="mt-3 max-w-lg text-sm text-muted-foreground">
-        Same grid, same clock, one winner. Host a room and share the code, or drop into a friend&apos;s.
+        Meet in an arcade room for live turns, or share a daily grid with a friend.
       </p>
 
+      <Link to="/arcade/rooms" className="play-lane mt-6">
+        <Users />
+        <span>
+          <strong>Live arcade rooms</strong>
+          <small>Quiz Ludo, Snakes &amp; Ladders and Sports Mastermind</small>
+        </span>
+      </Link>
       <div className="mt-8 grid gap-4 md:grid-cols-2">
         <div className="panel p-6">
           <span className="grid size-10 place-items-center rounded-xl bg-primary/12">
             <Swords className="size-5 text-primary" />
           </span>
-          <h2 className="mt-4 text-2xl">Host a room</h2>
+          <h2 className="mt-4 text-2xl">Share a daily grid</h2>
           <div className="mt-4 flex flex-wrap gap-2">
             {sports.map((s) => (
               <button
@@ -124,20 +137,36 @@ function Compete() {
             ))}
           </div>
           <Button className="mt-5 w-full" onClick={() => void host()} disabled={busy}>
-            Open room
+            Get grid code
           </Button>
           {created && (
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard.writeText(created);
-                toast.success("Code copied");
-              }}
-              className="mt-4 flex w-full items-center justify-between rounded-xl border border-primary/50 bg-primary/10 px-4 py-3"
-            >
-              <span className="font-display text-3xl tracking-[0.3em] text-primary">{created}</span>
-              <Copy className="size-4 text-primary" />
-            </button>
+            <div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(created.code);
+                    toast.success("Code copied");
+                  } catch {
+                    toast("Share the code shown on screen.");
+                  }
+                }}
+                className="mt-4 flex w-full items-center justify-between rounded-xl border border-primary/50 bg-primary/10 px-4 py-3"
+              >
+                <span className="font-display text-3xl tracking-[0.3em] text-primary">
+                  {created.code}
+                </span>
+                <Copy className="size-4 text-primary" />
+              </button>
+              <Link
+                to="/play/$sport"
+                params={{ sport: created.sport }}
+                search={{ grid: created.gridId }}
+                className="mt-2 inline-flex min-h-11 items-center text-primary underline"
+              >
+                Play this grid
+              </Link>
+            </div>
           )}
         </div>
 
@@ -145,7 +174,7 @@ function Compete() {
           <span className="grid size-10 place-items-center rounded-xl bg-gold/12">
             <Users className="size-5 text-gold" />
           </span>
-          <h2 className="mt-4 text-2xl">Join with a code</h2>
+          <h2 className="mt-4 text-2xl">Open a shared grid</h2>
           <form
             className="mt-4 flex gap-2"
             onSubmit={(e) => {
@@ -156,12 +185,13 @@ function Compete() {
             <Input
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
+              aria-label="Shared grid code"
               placeholder="ABC123"
               maxLength={8}
               className="font-display text-xl tracking-[0.3em]"
             />
-            <Button type="submit" variant="secondary" disabled={busy}>
-              Join
+            <Button type="submit" variant="secondary" disabled={busy || code.trim().length < 4}>
+              Open grid
             </Button>
           </form>
           <p className="mt-4 text-xs text-muted-foreground">
@@ -169,7 +199,7 @@ function Compete() {
             <Link to="/play/$sport" params={{ sport }} className="text-primary underline">
               daily grid
             </Link>{" "}
-            is always live.
+            opens the latest published puzzle.
           </p>
         </div>
       </div>

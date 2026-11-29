@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 type AuthSearch = { next?: string | undefined };
 
 const safeNext = (value: unknown) =>
-  typeof value === "string" && value.startsWith("/") && !value.startsWith("//") ? value : undefined;
+  typeof value === "string" && value.startsWith("/") && !value.startsWith("//") && !/[\\\s]/.test(value) ? value : undefined;
 
 export const Route = createFileRoute("/auth")({
   validateSearch: (raw: Record<string, unknown>): AuthSearch => ({ next: safeNext(raw["next"]) }),
@@ -43,29 +43,36 @@ function AuthPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (user) void navigate({ to: next || "/" });
+    if (user) void navigate({ href: next || "/", replace: true });
   }, [user, navigate, next]);
+
+  const returnUrl = () => {
+    const url = new URL("/auth", window.location.origin);
+    if (next) url.searchParams.set("next", next);
+    return url.href;
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
       if (mode === "signup") {
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email,
           password,
           options: {
-            emailRedirectTo: window.location.origin,
+            emailRedirectTo: returnUrl(),
             data: { display_name: name || email.split("@")[0] },
           },
         });
         if (error) throw error;
-        toast.success("Account created. You're in.");
+        if (!data.session) { toast("Check your email to confirm your account and continue."); return; }
+        toast.success("Account created.");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
       }
-      await navigate({ to: next || "/" });
+      await navigate({ href: next || "/", replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Authentication failed.");
     } finally {
@@ -75,14 +82,14 @@ function AuthPage() {
 
   const google = async () => {
     const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: `${window.location.origin}/auth${next ? `?next=${encodeURIComponent(next)}` : ""}`,
+      redirect_uri: returnUrl(),
     });
     if (result.error) {
       toast.error("Google sign-in failed.");
       return;
     }
     if (result.redirected) return;
-    await navigate({ to: next || "/" });
+    await navigate({ href: next || "/", replace: true });
   };
 
   return (

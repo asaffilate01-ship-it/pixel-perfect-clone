@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -40,95 +42,114 @@ export const DEFAULT_PREFS: NotificationPrefs = {
   timezone: "Europe/London",
 };
 
-/** Realtime in-app inbox for the signed-in player (rows are written server-side by triggers). */
-export function useNotifications(limit = 40) {
+export function useNotifications() {
   const { user } = useAuth();
-  const [items, setItems] = useState<Notification[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    if (!user) {
-      setItems([]);
-      setLoading(false);
-      return;
-    }
-    const { data } = await supabase
-      .from("user_notifications")
-      .select("id, kind, title, body, route, read_at, created_at")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(limit);
-    setItems((data ?? []) as Notification[]);
-    setLoading(false);
-  }, [user, limit]);
-
+  const id = user?.id;
+  const client = useQueryClient();
+  const key = ["inbox", id];
+  const query = useQuery({
+    queryKey: key,
+    enabled: !!id,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const [recent, unread] = await Promise.all([
+        supabase
+          .from("user_notifications")
+          .select("id, kind, title, body, route, read_at, created_at")
+          .eq("user_id", id!)
+          .order("created_at", { ascending: false })
+          .limit(60)
+          .throwOnError(),
+        supabase
+          .from("user_notifications")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", id!)
+          .is("read_at", null)
+          .throwOnError(),
+      ]);
+      return { items: recent.data as Notification[], unread: unread.count ?? 0 };
+    },
+  });
   useEffect(() => {
-    void load();
-    if (!user) return;
+    if (!id) return;
     const channel = supabase
-      .channel(`inbox:${user.id}:${Math.random().toString(36).slice(2)}`)
+      .channel(`inbox:${id}:${Math.random()}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "user_notifications", filter: `user_id=eq.${user.id}` },
-        () => void load(),
+        { event: "*", schema: "public", table: "user_notifications", filter: `user_id=eq.${id}` },
+        () => {
+          void client.invalidateQueries({ queryKey: ["inbox", id] });
+        },
       )
       .subscribe();
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [user, load]);
-
-  const markRead = useCallback(
-    async (id: string) => {
-      setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read_at: n.read_at ?? new Date().toISOString() } : n)));
-      await supabase.from("user_notifications").update({ read_at: new Date().toISOString() }).eq("id", id).is("read_at", null);
+  }, [client, id]);
+  const mark = useMutation({
+    mutationFn: async (notificationId: string | null) => {
+      let update = supabase
+        .from("user_notifications")
+        .update({ read_at: new Date().toISOString() })
+        .eq("user_id", id!)
+        .is("read_at", null);
+      if (notificationId) update = update.eq("id", notificationId);
+      await update.throwOnError();
     },
-    [],
-  );
-
-  const markAllRead = useCallback(async () => {
-    if (!user) return;
-    const now = new Date().toISOString();
-    setItems((prev) => prev.map((n) => ({ ...n, read_at: n.read_at ?? now })));
-    await supabase.from("user_notifications").update({ read_at: now }).eq("user_id", user.id).is("read_at", null);
-  }, [user]);
-
-  const unread = items.filter((n) => !n.read_at).length;
-  return { items, unread, loading, markRead, markAllRead, reload: load };
+    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+    onError: () => toast.error("Couldn’t mark the notification as read. Try again."),
+  });
+  return {
+    items: query.data?.items ?? [],
+    unread: query.data?.unread ?? 0,
+    loading: query.isLoading,
+    isError: query.isError,
+    reload: query.refetch,
+    marking: mark.isPending,
+    markRead: (notificationId: string) => mark.mutate(notificationId),
+    markAllRead: () => mark.mutate(null),
+  };
 }
 
 export function useNotificationPrefs() {
   const { user } = useAuth();
-  const [prefs, setPrefs] = useState<NotificationPrefs>(DEFAULT_PREFS);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    if (!user) return;
-    supabase
-      .from("notification_preferences")
-      .select("*")
-      .eq("user_id", user.id)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data) {
-          const { user_id: _u, updated_at: _t, ...rest } = data as NotificationPrefs & { user_id: string; updated_at: string };
-          setPrefs({ ...DEFAULT_PREFS, ...rest, quiet_start: rest.quiet_start.slice(0, 5), quiet_end: rest.quiet_end.slice(0, 5) });
-        }
-        setLoaded(true);
-      });
-  }, [user]);
-
-  const update = useCallback(
-    async (patch: Partial<NotificationPrefs>) => {
-      const next = { ...prefs, ...patch };
-      setPrefs(next);
-      if (!user) return;
-      await supabase
+  const id = user?.id;
+  const client = useQueryClient();
+  const key = ["notification-prefs", id];
+  const query = useQuery({
+    queryKey: key,
+    enabled: !!id,
+    queryFn: async () => {
+      const { data } = await supabase
         .from("notification_preferences")
-        .upsert({ user_id: user.id, ...next, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+        .select("*")
+        .eq("user_id", id!)
+        .maybeSingle()
+        .throwOnError();
+      return { ...DEFAULT_PREFS, ...data };
     },
-    [prefs, user],
-  );
-
-  return { prefs, update, loaded };
+  });
+  const save = useMutation({
+    mutationFn: async (patch: Partial<NotificationPrefs>) => {
+      const { data } = await supabase
+        .from("notification_preferences")
+        .upsert(
+          { user_id: id!, ...patch, updated_at: new Date().toISOString() },
+          { onConflict: "user_id" },
+        )
+        .select("*")
+        .single()
+        .throwOnError();
+      return data;
+    },
+    onSuccess: (data) => client.setQueryData(key, data),
+    onError: () => toast.error("Couldn’t save your alert preference. Try again."),
+  });
+  return {
+    prefs: query.data ?? DEFAULT_PREFS,
+    update: save.mutate,
+    loaded: !!query.data && !save.isPending,
+    isError: query.isError,
+    retry: query.refetch,
+  };
 }

@@ -2,6 +2,11 @@
 @source "../src";
 @import "tw-animate-css";
 
+@font-face { font-family: "Bebas Neue"; font-style: normal; font-weight: 400; font-display: swap; src: url("./assets/fonts/bebas-neue-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-style: normal; font-weight: 400; font-display: swap; src: url("./assets/fonts/barlow-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-style: normal; font-weight: 600; font-display: swap; src: url("./assets/fonts/barlow-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-style: normal; font-weight: 700; font-display: swap; src: url("./assets/fonts/barlow-latin-700-normal.woff2") format("woff2"); }
+
 @custom-variant dark (&:is(.dark *));
 
 /*
@@ -1008,4 +1013,50 @@
   text-shadow:
     0 0 6px color-mix(in oklab, var(--gold) 70%, transparent),
     0 0 14px color-mix(in oklab, var(--gold) 35%, transparent);
+}
+
+/* The game table uses CSS depth so the landing page needs no WebGL context. */
+.play-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  border: 1px solid #345b4a;
+  border-radius: 1.6rem;
+  background: radial-gradient(ellipse at 84% 25%, #235739, transparent 54%), linear-gradient(110deg, #11251f, #091b15);
+  box-shadow: inset 0 1px #78d79b33, 0 22px 55px -36px #000;
+}
+.hero-copy { position: relative; z-index: 1; padding: clamp(1.35rem, 4.5vw, 3.6rem); }
+.hero-title { margin-top: .8rem; font-size: clamp(3.8rem, 6.8vw, 6rem); line-height: .89; letter-spacing: -.035em; }
+.hero-title span { display: block; color: var(--primary); }
+.grid-display { min-width: 0; display: grid; place-items: center; perspective: 950px; padding: 2rem; }
+.display-pitch {
+  width: min(100%, 19rem); aspect-ratio: 1; display: grid; grid-template-columns: repeat(3,1fr); gap: 4%;
+  padding: 5%; border-radius: 12%; border: 2px solid #87bfa0;
+  background: linear-gradient(145deg,#426c54,#183726 70%); transform: rotateX(42deg) rotateZ(-20deg);
+  box-shadow: 0 2px #486c54, 0 6px #314c3c, 0 10px #263c31, 0 14px #172c20, 4px 27px 18px #001a10b3, 8px 40px 55px #001408aa;
+}
+.display-pocket { display:grid; place-items:center; border-radius: 20%; background:linear-gradient(140deg,#142b20,#2d5038); box-shadow:inset 1px 3px 5px #091a10, 0 1px #60896b; }
+.kit { width:80%; height:80%; display:grid; place-items:center; position:relative; color:#d2f3d8; filter:drop-shadow(1px 4px 1px #071e12); }
+.kit svg { position:absolute; width:100%; height:100%; fill:#77cb99; stroke:#d3f8d9; }
+.kit b { z-index:1; color:#15402d; font-size:clamp(.75rem,2vw,1.65rem); font-family:var(--font-display); }
+.kit-gold svg { fill:#efc36b; stroke:#ffe5ac; }
+.play-lanes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.65rem; margin-top:1rem; }
+.play-lane { display:flex; align-items:center; gap:.8rem; padding:1rem; min-height:4.4rem; color:var(--foreground); background:var(--surface); border:1px solid var(--border); border-radius:1rem; }
+.play-lane:hover,.play-lane:focus-visible { border-color:var(--primary); background:var(--surface-strong); }
+.play-lane:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.play-lane svg { flex-shrink:0; width:1.15rem; color:var(--primary); }
+.play-lane svg:last-child { margin-left:auto; width:.95rem; }
+.play-lane strong,.play-lane small { display:block; }
+.play-lane strong { font-size:1rem; line-height:1.2; }
+.play-lane small { margin-top:.25rem; color:var(--muted-foreground); font-size:.77rem; }
+@media (max-width: 639px) {
+  .play-hero { grid-template-columns:1fr; }
+  .hero-copy { padding-bottom:1.25rem; }
+  .grid-display { position:absolute; right:-1.4rem; top:1.3rem; width:40%; opacity:.7; padding:.4rem; z-index:-1; }
+  .hero-title { max-width:72%; }
+  .play-lanes { grid-template-columns:1fr; }
+  .play-lane { min-height:3.6rem; padding:.75rem 1rem; }
 }

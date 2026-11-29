@@ -53,11 +53,20 @@ function fmt(iso: string) {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
+function competitionStatus(c: {status:string;starts_at:string;ends_at:string}, now: number) {
+  if (c.status !== "open") return c.status;
+  if (Date.parse(c.ends_at) <= now) return "ended";
+  if (Date.parse(c.starts_at) > now) return "upcoming";
+  return "open";
+}
+
 function CompetitionsPage() {
   const { user } = useAuth();
-  const { data: comps, isLoading } = useQuery({ queryKey: ["monthly-competitions"], queryFn: fetchCompetitions });
-  const live = comps?.find((c) => c.status === "open") ?? comps?.[0];
-  const { data: scores } = useQuery({
+  const { data: comps, isLoading, isError, refetch } = useQuery({ queryKey: ["monthly-competitions"], queryFn: fetchCompetitions });
+  const now = Date.now();
+  const current = comps?.find(c => competitionStatus(c, now) === "open");
+  const live = current ?? comps?.[0];
+  const { data: scores, isLoading: scoresLoading, isError: scoresError, refetch: retryScores } = useQuery({
     queryKey: ["monthly-scores", live?.id],
     queryFn: () => fetchScores(live!.id),
     enabled: !!live,
@@ -74,12 +83,14 @@ function CompetitionsPage() {
 
       {isLoading && <div className="panel mt-6 h-40 animate-pulse" aria-hidden />}
 
+      {isError && <Button className="mt-6" onClick={() => void refetch()}>Couldn’t load competitions. Retry</Button>}
+      {comps && !current && <p className="mt-6 text-sm text-gold">No competition is open for play right now.</p>}
       {live && (
         <section className="panel stadium-line mt-6 p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[0.58rem] font-black uppercase tracking-[0.16em] ${live.division === "pro" ? "border-gold/40 bg-gold/10 text-gold" : "border-primary/40 bg-primary/10 text-primary"}`}>
-                <Trophy className="size-3" /> {live.division} division · {live.status}
+                <Trophy className="size-3" /> {live.division} division · {competitionStatus(live, now)}
               </span>
               <h2 className="mt-3 text-3xl">{live.name}</h2>
               <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
@@ -113,9 +124,9 @@ function CompetitionsPage() {
 
           <div className="mt-6">
             <h3 className="text-xl">Verified standings</h3>
-            {(scores ?? []).length === 0 ? (
+            {scoresLoading ? <p role="status">Loading standings…</p> : scoresError ? <Button variant="outline" onClick={() => void retryScores()}>Retry standings</Button> : (scores ?? []).length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">
-                No verified scores yet this month. Play online rooms and ranked grids to enter — your total appears once review clears.
+                No verified scores for this competition.
               </p>
             ) : (
               <ol className="mt-3 divide-y divide-border/70">
@@ -154,7 +165,7 @@ function CompetitionsPage() {
                 <span className="flex-1">
                   <span className="block font-display text-xl">{c.name}</span>
                   <span className="block text-xs text-muted-foreground">
-                    {fmt(c.starts_at)} – {fmt(c.ends_at)} · {c.division} · {c.status}
+                    {fmt(c.starts_at)} – {fmt(c.ends_at)} · {c.division} · {competitionStatus(c, now)}
                   </span>
                 </span>
               </div>

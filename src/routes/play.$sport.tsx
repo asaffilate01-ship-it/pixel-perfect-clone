@@ -360,6 +360,14 @@ function PlayPage() {
     return <PageShell>Loading grid…</PageShell>;
   }
 
+  if (gridQuery.isError && !grid) {
+    return <div className="mx-auto max-w-lg px-4 py-10" role="alert">
+      <h1 className="text-3xl">Grid unavailable</h1>
+      <p className="my-4 text-sm text-muted-foreground">Check your connection to load the puzzle.</p>
+      <Button onClick={() => void gridQuery.refetch()}>Retry grid</Button>
+      <a href="/practice/index.html" className="ml-4 inline-flex min-h-11 items-center text-primary underline">Offline practice</a>
+    </div>;
+  }
   if (!grid) {
     return (
       <PageShell>
