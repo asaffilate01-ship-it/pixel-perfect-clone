@@ -1,3 +1,4 @@
+import { RoomSupport } from "@/components/admin/RoomSupport";
 import { EditorialCalendar } from "@/components/admin/EditorialCalendar";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -95,23 +96,25 @@ function AdminPage() {
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-10">
       <p className="eyebrow">Ops console</p>
-      <h1 className="mt-3 text-4xl">Content control</h1>
+      <h1 className="mt-3 text-4xl">Staff dashboard</h1>
 
-      <DailyCoverage />
-      <EditorialCalendar />
       <Tabs defaultValue="grids" className="mt-7">
         <TabsList
-          aria-label="Content sections"
-          className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-5 [&_button]:min-h-11"
+          aria-label="Staff sections"
+          className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-6 [&_button]:min-h-11"
         >
           <TabsTrigger value="grids">Grids</TabsTrigger>
           <TabsTrigger value="athletes">Athletes</TabsTrigger>
           <TabsTrigger value="criteria">Criteria</TabsTrigger>
           <TabsTrigger value="sports">Sports</TabsTrigger>
           <TabsTrigger value="questions">Questions</TabsTrigger>
+          <TabsTrigger value="rooms">Rooms</TabsTrigger>
         </TabsList>
 
+        <TabsContent value="rooms"><RoomSupport /></TabsContent>
         <TabsContent value="grids">
+          <DailyCoverage />
+          <EditorialCalendar />
           <GridsPanel />
         </TabsContent>
         <TabsContent value="athletes">

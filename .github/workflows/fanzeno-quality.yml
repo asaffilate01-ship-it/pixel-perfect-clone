@@ -47,3 +47,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -f tests/sql/saved_grid_attempt.sql
+      - name: Verify staff room diagnostics and access controls
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/staff_room_support.sql
