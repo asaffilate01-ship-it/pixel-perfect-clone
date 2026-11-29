@@ -1,3 +1,5 @@
+import { GridAnswerReport } from "@/components/game/GridAnswerReport";
+import { rejectedGuesses } from "@/lib/gridReports";
 import { hasLine, pickCpuAnswer, type Owner } from "@/lib/gridCpu";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -204,6 +206,7 @@ function PlayPage() {
     };
   }, [gridId, userId, saveKey, mode, reload]);
 
+  const reviewable = rejectedGuesses(board, failedAnswers);
   const filled = board.filter((c) => c.status !== "empty").length;
   const correct = saveKey ? savedScore : board.filter((c) => c.status === "correct").length;
   const guessesLeft = Math.max(0, 9 - (saveKey ? savedMoves : filled));
@@ -629,6 +632,8 @@ function PlayPage() {
           </Link>
         </Button>
       </div>
+
+      {user && reviewable.length > 0 && <GridAnswerReport key={user.id + grid.id + mode} grid={grid} userId={user.id} attempts={reviewable} />}
 
       {revealed && (
         <div className="panel mt-6 p-5">

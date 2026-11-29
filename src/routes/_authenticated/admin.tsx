@@ -1,3 +1,4 @@
+import { GridReportQueue } from "@/components/admin/GridReportQueue";
 import { RoomSupport } from "@/components/admin/RoomSupport";
 import { EditorialCalendar } from "@/components/admin/EditorialCalendar";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -101,7 +102,7 @@ function AdminPage() {
       <Tabs defaultValue="grids" className="mt-7">
         <TabsList
           aria-label="Staff sections"
-          className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-6 [&_button]:min-h-11"
+          className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-7 [&_button]:min-h-11"
         >
           <TabsTrigger value="grids">Grids</TabsTrigger>
           <TabsTrigger value="athletes">Athletes</TabsTrigger>
@@ -109,8 +110,10 @@ function AdminPage() {
           <TabsTrigger value="sports">Sports</TabsTrigger>
           <TabsTrigger value="questions">Questions</TabsTrigger>
           <TabsTrigger value="rooms">Rooms</TabsTrigger>
+          <TabsTrigger value="reports">Reports</TabsTrigger>
         </TabsList>
 
+        <TabsContent value="reports"><GridReportQueue /></TabsContent>
         <TabsContent value="rooms"><RoomSupport /></TabsContent>
         <TabsContent value="grids">
           <DailyCoverage />
