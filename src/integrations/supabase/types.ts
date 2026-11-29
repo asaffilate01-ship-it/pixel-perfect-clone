@@ -3723,6 +3723,21 @@ export type Database = {
         }[]
       }
       fz_norm: { Args: { t: string }; Returns: string }
+      staff_room_support: {
+        Args: { p_code?: string }
+        Returns: {
+          reference: string
+          mode_slug: string
+          room_status: string
+          finding: string
+          started_at: string
+          deadline: string | null
+          round_no: number
+          active_seat: number | null
+          seats: number
+          ready_seats: number
+        }[]
+      }
       fz_play_move: {
         Args: {
           p_cell: number
