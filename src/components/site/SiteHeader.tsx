@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Bell, Languages, LogOut, Shield, User } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
-import { useNotifications } from "@/lib/notifications";
+import { useInboxBell } from "@/lib/notifications";
 import wordmark from "@/assets/fanzeno-wordmark.png";
 
 const nav = [
@@ -18,7 +18,7 @@ const nav = [
 
 export function SiteHeader() {
   const { user, isStaff, displayName, signOut } = useAuth();
-  const { unread } = useNotifications();
+  const { unread } = useInboxBell();
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur-lg">

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Bell, BellOff, Check, Dices, Flame, Radio, Sparkles, Trophy } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -7,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   useNotificationPrefs,
   useNotifications,
+  type InboxFilter,
   type Notification,
   type NotificationPrefs,
 } from "@/lib/notifications";
@@ -63,8 +65,21 @@ function timeAgo(iso: string) {
 }
 
 function NotificationsPage() {
-  const { items, unread, loading, markRead, markAllRead, isError, reload, marking } =
-    useNotifications();
+  const [filter, setFilter] = useState<InboxFilter>("all");
+  const {
+    items,
+    unread,
+    loading,
+    markRead,
+    markAllRead,
+    isError,
+    reload,
+    marking,
+    hasMore,
+    loadingMore,
+    moreError,
+    loadMore,
+  } = useNotifications(filter);
   const { prefs, update, loaded, isError: prefsError, retry } = useNotificationPrefs();
 
   return (
@@ -84,7 +99,28 @@ function NotificationsPage() {
         </Button>
       </div>
 
-      <section className="mt-6 space-y-2" aria-live="polite">
+      <div role="group" aria-label="Filter notifications" className="mt-5 flex flex-wrap gap-2">
+        {(
+          [
+            ["all", "All alerts"],
+            ["unread", "Unread"],
+            ["turn", "Turns"],
+            ["room", "Room invitations"],
+          ] as const
+        ).map(([value, label]) => (
+          <Button
+            key={value}
+            type="button"
+            variant={filter === value ? "default" : "outline"}
+            aria-pressed={filter === value}
+            className="min-h-11"
+            onClick={() => setFilter(value)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      <section className="mt-4 space-y-2" aria-live="polite">
         {loading && <div className="panel h-20 animate-pulse" aria-hidden />}
         {isError && (
           <div role="alert" className="panel p-4">
@@ -94,7 +130,7 @@ function NotificationsPage() {
             </Button>
           </div>
         )}
-        {!isError && !loading && items.length === 0 && (
+        {!isError && !loading && items.length === 0 && filter === "all" && (
           <div className="panel flex items-center gap-4 p-6">
             <span className="grid size-11 place-items-center rounded-xl bg-primary/12">
               <BellOff className="size-5 text-primary" />
@@ -110,6 +146,15 @@ function NotificationsPage() {
               </p>
             </div>
           </div>
+        )}
+        {!isError && !loading && !items.length && filter !== "all" && (
+          <p className="panel p-4" role="status">
+            {filter === "unread"
+              ? "You’re all caught up."
+              : filter === "room"
+                ? "No room invitations yet."
+                : "No turn alerts yet."}
+          </p>
         )}
         {items.map((n) => {
           const Icon = ICONS[n.kind] ?? Bell;
@@ -150,6 +195,21 @@ function NotificationsPage() {
             </button>
           );
         })}
+        {moreError && <p role="alert">Older alerts could not be loaded.</p>}
+        {(hasMore || moreError) && (
+          <Button
+            variant="outline"
+            className="min-h-11 w-full"
+            disabled={loadingMore}
+            onClick={() => void loadMore()}
+          >
+            {loadingMore
+              ? "Loading older alerts…"
+              : moreError
+                ? "Retry older alerts"
+                : "Load older alerts"}
+          </Button>
+        )}
       </section>
 
       <DailyReminder />
