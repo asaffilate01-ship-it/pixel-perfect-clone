@@ -12,7 +12,8 @@
     "format": "prettier --write .",
     "test:logic": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:content": "node scripts/audit-question-content.mjs",
-    "smoke:live": "node scripts/smoke-fanzeno-live.mjs"
+    "smoke:live": "node scripts/smoke-fanzeno-live.mjs",
+    "check:live-answers": "node --env-file=.env scripts/check-reviewed-football-grid.mjs"
   },
   "overrides": {
     "rolldown": "1.2.1"
