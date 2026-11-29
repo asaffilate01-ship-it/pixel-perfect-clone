@@ -47,6 +47,14 @@ Kit Pairs has its own static practice entry so a catalogue outage cannot prevent
 - Isolated PostgreSQL tests ran both new migrations against small fixtures. They exercised allowed phrases, member-only reads, seat cooldowns, anonymous and disconnected users, denied direct writes, game closure, turn changes, preference opt-out and duplicate notification prevention.
 - The two migrations are pending on the production Fanzeno project. Production two-account play, actual notification delivery, physical iOS/Android behaviour and publication of this branch require release acceptance.
 
+## Seven-day editorial calendar
+
+The staff console now shows all 42 daily grid and clue ladder slots for Football, Cricket and NBA over the next seven UTC dates, including today. Editors can select a date to see missing, draft and published or scheduled slots. Existing draft grids use the date editor in the Grids tab. For a missing ladder, an editor selects a verified athlete, enters five distinct clues, saves the draft, reviews it and approves it for the selected day. Concurrent changes require a fresh review.
+
+The additional migration `20261129120000_respect_clue_release_dates.sql` must be applied to the Fanzeno database before staff approve future-dated ladders. It applies the release boundary to both clue retrieval and guess checking. Players can still open an earlier published ladder and see its puzzle date when today's slot is empty.
+
+The expanded suite passed 71 logic tests and the 60-question content audit. Isolated PostgreSQL checks covered past, current and future releases. A Chromium staff fixture exercised creation, review, approval and coverage counts at mobile, tablet and desktop widths. The production content calendar was left available for editors to populate.
+
 ## Interface previews
 
 ![Desktop home](previews/play-hub-desktop.webp)

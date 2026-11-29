@@ -1,3 +1,4 @@
+import { EditorialCalendar } from "@/components/admin/EditorialCalendar";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -97,6 +98,7 @@ function AdminPage() {
       <h1 className="mt-3 text-4xl">Content control</h1>
 
       <DailyCoverage />
+      <EditorialCalendar />
       <Tabs defaultValue="grids" className="mt-7">
         <TabsList
           aria-label="Content sections"
@@ -215,6 +217,7 @@ function GridsPanel() {
     void refetch();
     void refetchQuality();
     void client.invalidateQueries({ queryKey: ["admin-daily-coverage"] });
+    void client.invalidateQueries({ queryKey: ["admin-editorial-week"] });
   };
 
   const toggleCompetition = async (gridId: string, current: string[], competitionId: string) => {
@@ -335,7 +338,10 @@ function GridsPanel() {
                   key={grid.scheduled_for ?? "unscheduled"}
                   id={grid.id}
                   current={grid.scheduled_for}
-                  onSaved={() => void refetch()}
+                  onSaved={() => {
+                    void refetch();
+                    void client.invalidateQueries({ queryKey: ["admin-editorial-week"] });
+                  }}
                 />
               )}
               {scopes.length > 0 && (
