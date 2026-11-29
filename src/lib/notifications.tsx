@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -42,34 +42,29 @@ export const DEFAULT_PREFS: NotificationPrefs = {
   timezone: "Europe/London",
 };
 
-export function useNotifications() {
+function useUnreadCount() {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ["inbox", user?.id, "count"],
+    enabled: !!user,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { count } = await supabase
+        .from("user_notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user!.id)
+        .is("read_at", null)
+        .throwOnError();
+      return count ?? 0;
+    },
+  });
+}
+
+export function useInboxBell() {
   const { user } = useAuth();
   const id = user?.id;
   const client = useQueryClient();
-  const key = ["inbox", id];
-  const query = useQuery({
-    queryKey: key,
-    enabled: !!id,
-    refetchInterval: 60_000,
-    queryFn: async () => {
-      const [recent, unread] = await Promise.all([
-        supabase
-          .from("user_notifications")
-          .select("id, kind, title, body, route, read_at, created_at")
-          .eq("user_id", id!)
-          .order("created_at", { ascending: false })
-          .limit(60)
-          .throwOnError(),
-        supabase
-          .from("user_notifications")
-          .select("id", { count: "exact", head: true })
-          .eq("user_id", id!)
-          .is("read_at", null)
-          .throwOnError(),
-      ]);
-      return { items: recent.data as Notification[], unread: unread.count ?? 0 };
-    },
-  });
+  const count = useUnreadCount();
   useEffect(() => {
     if (!id) return;
     const channel = supabase
@@ -86,6 +81,47 @@ export function useNotifications() {
       void supabase.removeChannel(channel);
     };
   }, [client, id]);
+  return { unread: count.data ?? 0 };
+}
+
+export type InboxFilter = "all" | "unread" | "turn" | "room";
+const pageSize = 25;
+type Cursor = Pick<Notification, "created_at" | "id">;
+
+export function useNotifications(filter: InboxFilter) {
+  const { user } = useAuth();
+  const id = user?.id;
+  const client = useQueryClient();
+  const count = useUnreadCount();
+  const key = ["inbox", id];
+  const query = useInfiniteQuery({
+    queryKey: [...key, "history", filter],
+    enabled: !!id,
+    initialPageParam: null as Cursor | null,
+    refetchInterval: 60_000,
+    queryFn: async ({ pageParam }) => {
+      let request = supabase
+        .from("user_notifications")
+        .select("id, kind, title, body, route, read_at, created_at")
+        .eq("user_id", id!);
+      if (filter === "unread") request = request.is("read_at", null);
+      if (filter === "room" || filter === "turn") request = request.eq("kind", filter);
+      if (pageParam) {
+        const { created_at, id: lastId } = pageParam;
+        request = request.or(
+          `created_at.lt.${created_at},and(created_at.eq.${created_at},id.lt.${lastId})`,
+        );
+      }
+      const { data } = await request
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(pageSize + 1)
+        .throwOnError();
+      const items = data.slice(0, pageSize) as Notification[];
+      return { items, next: data.length > pageSize ? items[pageSize - 1] : null };
+    },
+    getNextPageParam: (page) => page.next ?? undefined,
+  });
   const mark = useMutation({
     mutationFn: async (notificationId: string | null) => {
       let update = supabase
@@ -100,10 +136,14 @@ export function useNotifications() {
     onError: () => toast.error("Couldn’t mark the notification as read. Try again."),
   });
   return {
-    items: query.data?.items ?? [],
-    unread: query.data?.unread ?? 0,
+    items: query.data?.pages.flatMap((page) => page.items) ?? [],
+    hasMore: query.hasNextPage,
+    loadingMore: query.isFetchingNextPage,
+    moreError: query.isFetchNextPageError,
+    loadMore: () => query.fetchNextPage({ cancelRefetch: false }),
+    unread: count.data ?? 0,
     loading: query.isLoading,
-    isError: query.isError,
+    isError: query.isError && !query.isFetchNextPageError,
     reload: query.refetch,
     marking: mark.isPending,
     markRead: (notificationId: string) => mark.mutate(notificationId),
