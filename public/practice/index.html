@@ -21,6 +21,7 @@
           Turn over two shirts to find a matching pair. Play solo in as few turns as possible, or
           share the board. Find a pair and you take another turn.
         </p>
+        <p id="challenge-status" role="status"></p>
         <p id="offline" role="status">Preparing this board for offline play…</p>
         <p id="save-status" role="status"></p>
       </section>
@@ -41,6 +42,9 @@
         <div id="board" aria-label="Kit cards"></div>
         <p id="feedback" role="status"></p>
         <button id="advance" hidden>Cover cards</button>
+        <button id="share" hidden>Share this score and board</button>
+        <input id="share-url" hidden readonly aria-label="Challenge link" />
+        <a id="exit-challenge" href="./index.html" hidden>Return to my practice board</a>
         <p class="footnote">Unranked · Played on this device</p>
         <noscript>Enable JavaScript to play Kit Pairs.</noscript>
       </section>

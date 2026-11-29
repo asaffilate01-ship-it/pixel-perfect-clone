@@ -53,3 +53,18 @@ export function boardState(game) {
   }
   return { matched, points, open, player, turns, complete: matched.size === 12 };
 }
+
+// A versioned invite carries the layout and a friendly target score, never account data.
+export function challengeCode(game) {
+  const result = boardState(game);
+  if (game.players !== 1 || !result.complete) throw new Error("Finish a solo round first");
+  return `1-${game.deck.map((card) => numbers.indexOf(card)).join("")}-${result.turns}`;
+}
+
+export function readChallenge(code) {
+  const match = /^1-([0-5]{12})-([1-9][0-9]{0,14})$/.exec(code ?? "");
+  if (!match || Number(match[2]) < 6) return null;
+  const deck = [...match[1]].map((digit) => numbers[Number(digit)]);
+  if (!numbers.every((card) => deck.filter((value) => value === card).length === 2)) return null;
+  return { deck, target: Number(match[2]) };
+}

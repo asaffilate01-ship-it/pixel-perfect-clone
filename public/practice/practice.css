@@ -245,3 +245,28 @@ h2 {
 .card[data-face="matched"]::before {
   background: #e2f6dc;
 }
+
+[hidden] {
+  display: none !important;
+}
+#challenge-status:empty {
+  display: none;
+}
+#challenge-status:not(:empty) {
+  color: var(--gold);
+}
+#share {
+  margin-top: 0.75rem;
+}
+#share-url {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.5rem;
+}
+#exit-challenge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--mint);
+}

@@ -114,6 +114,13 @@ function Compete() {
           <small>Quiz Ludo, Snakes &amp; Ladders and Sports Mastermind</small>
         </span>
       </Link>
+      <a href="/practice/index.html" className="play-lane mt-3">
+        <Swords />
+        <span>
+          <strong>Kit Pairs score challenge</strong>
+          <small>Finish a solo board and send a friend the same layout to beat.</small>
+        </span>
+      </a>
       <div className="mt-8 grid gap-4 md:grid-cols-2">
         <div className="panel p-6">
           <span className="grid size-10 place-items-center rounded-xl bg-primary/12">
