@@ -139,6 +139,7 @@ function ProfilePage() {
           <Bell />
           Inbox &amp; reminders
         </Link>
+        <Link className="play-lane" to="/answer-reviews"><Brain />Answer reviews</Link>
       </nav>
       {user && <RecentGrids userId={user.id} />}
       {user && <MyRooms userId={user.id} />}
