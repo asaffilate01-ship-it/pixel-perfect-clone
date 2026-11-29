@@ -16,6 +16,7 @@ import {
   Sparkles,
   Users,
   X,
+  WifiOff,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
@@ -59,7 +60,7 @@ type ModeRoute =
   | { to: "/arcade/connect-four" }
   | { to: "/arcade/higher-lower" }
   | { to: "/arcade/crossword" }
-  | { to: "/compete" }
+  | { to: "/modes/$sport"; params: { sport: string } }
   | { to: "/arcade/mastermind" }
   | { to: "/arcade/rooms" }
   | { to: "/arcade/quiz-race"; search: { game: "ludo" | "snakes" } }
@@ -73,7 +74,7 @@ type ModeRoute =
 const ROUTES: Record<string, ModeRoute> = {
   "higher-lower": { to: "/arcade/higher-lower" },
   "crossword-quiz": { to: "/arcade/crossword" },
-  "tic-tac-toe": { to: "/compete" },
+  "tic-tac-toe": { to: "/modes/$sport", params: { sport: "football" } },
   "connect-four": { to: "/arcade/connect-four" },
   "quiz-ludo": { to: "/arcade/quiz-race", search: { game: "ludo" } },
   "quiz-snakes-ladders": { to: "/arcade/quiz-race", search: { game: "snakes" } },
@@ -152,6 +153,10 @@ function Arcade() {
         </Button>
       </div>
 
+      <nav className="play-lanes sm:grid-cols-2!" aria-label="Play options">
+        <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
+        <a href="/practice/index.html" className="play-lane"><WifiOff /><span><strong>Kit Pairs</strong><small>Offline practice · 1–2 on one device</small></span><ArrowRight /></a>
+      </nav>
       <TopAdBanner placement="arcade" />
       <SideAdRail placement="arcade" />
 
@@ -276,12 +281,12 @@ function Arcade() {
                   width={768}
                   height={512}
                   loading="lazy"
-                  className={`absolute inset-0 size-full object-cover opacity-45 mix-blend-overlay motion-safe:transition-transform motion-safe:duration-500 ${
+                  className={`absolute inset-0 size-full object-cover opacity-95 motion-safe:transition-transform motion-safe:duration-500 ${
                     playable ? "motion-safe:group-hover:scale-105" : "saturate-50"
                   }`}
                 />
-                <span className="absolute inset-0 flex items-center justify-center">
-                  <GameIcon className={`size-20 ${TONE_TEXT[art.tone]}`} />
+                <span className="absolute bottom-2 right-3 z-10 grid size-8 place-items-center rounded-full border border-white/15 bg-background/80">
+                  <GameIcon className={`size-4 ${TONE_TEXT[art.tone]}`} />
                 </span>
                 <span className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-card to-transparent" />
                 <span className="absolute left-3 top-3 flex gap-1.5">
@@ -363,7 +368,9 @@ function Arcade() {
               </Link>
             );
           }
-          return "search" in route ? (
+          return "params" in route ? (
+            <Link key={mode.slug} {...route} className={cls}>{body}</Link>
+          ) : "search" in route ? (
             <Link key={mode.slug} to={route.to} search={route.search as never} className={cls}>
               {body}
             </Link>
@@ -390,22 +397,7 @@ function Arcade() {
         )}
       </div>
 
-      <Link
-        to="/arcade/rooms"
-        className="mt-8 flex items-center gap-4 rounded-2xl border border-primary/40 bg-primary/8 p-5 transition-colors hover:border-primary"
-      >
-        <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary/15">
-          <Radio className="size-5 text-primary" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-display text-2xl">Play friends online</span>
-          <span className="block text-xs text-muted-foreground">
-            Host a private room for Quiz Ludo, Snakes &amp; Ladders or Mastermind, or hit random
-            matchmaking. Friends join by code on their own devices.
-          </span>
-        </span>
-        <ArrowRight className="size-4 shrink-0 text-primary" />
-      </Link>
+
     </div>
   );
 }

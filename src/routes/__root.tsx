@@ -82,7 +82,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Fanzeno — The global sports grid" },
-      { name: "fanzeno-release", content: "2026-11-02-q26-room-answer-recovery" },
+      { name: "fanzeno-release", content: "2026-11-29-editorial-week" },
       {
         name: "description",
         content:
@@ -96,12 +96,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
       { rel: "apple-touch-icon", href: "/favicon.png" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:ital,wght@0,400;0,500;0,600;0,700;0,800;1,500&display=swap",
-      },
     ],
   }),
   shellComponent: RootShell,
@@ -141,10 +135,10 @@ function RootComponent() {
               </a>
               <SiteHeader />
               {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-              <main id="main-content" tabIndex={-1} className="flex-1 pb-24 md:pb-0">
+              <main id="main-content" tabIndex={-1} className="flex-1 pb-0">
                 <Outlet />
               </main>
-              <footer className="border-t border-border/70 py-8">
+              <footer className="border-t border-border/70 pt-8 pb-28 lg:pb-8">
                 <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
                   <span className="font-display text-base tracking-wide text-foreground">
                     FANZENO<span className="text-primary">.</span>

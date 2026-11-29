@@ -1,5 +1,6 @@
+import { EditorialCalendar } from "@/components/admin/EditorialCalendar";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { BadgeCheck, CalendarDays, Grid3x3, ShieldAlert, ShieldCheck, Users2 } from "lucide-react";
@@ -30,7 +31,9 @@ export const Route = createFileRoute("/_authenticated/admin")({
 async function fetchGrids() {
   const { data, error } = await supabase
     .from("grids")
-    .select("id, scheduled_for, difficulty, published_at, competition_ids, sport_id, sports!inner(name, slug)")
+    .select(
+      "id, scheduled_for, difficulty, published_at, competition_ids, sport_id, sports!inner(name, slug)",
+    )
     .order("scheduled_for", { ascending: false })
     .limit(30);
   if (error) throw error;
@@ -94,8 +97,13 @@ function AdminPage() {
       <p className="eyebrow">Ops console</p>
       <h1 className="mt-3 text-4xl">Content control</h1>
 
+      <DailyCoverage />
+      <EditorialCalendar />
       <Tabs defaultValue="grids" className="mt-7">
-        <TabsList>
+        <TabsList
+          aria-label="Content sections"
+          className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-5 [&_button]:min-h-11"
+        >
           <TabsTrigger value="grids">Grids</TabsTrigger>
           <TabsTrigger value="athletes">Athletes</TabsTrigger>
           <TabsTrigger value="criteria">Criteria</TabsTrigger>
@@ -123,13 +131,75 @@ function AdminPage() {
   );
 }
 
+function DailyCoverage() {
+  const today = new Date().toISOString().slice(0, 10);
+  const coverage = useQuery({
+    queryKey: ["admin-daily-coverage", today],
+    queryFn: () =>
+      Promise.all(
+        ["football", "cricket", "nba"].map(async (slug) => {
+          const { data } = await supabase
+            .from("grids")
+            .select("scheduled_for, sports!inner(slug)")
+            .eq("sports.slug", slug)
+            .not("published_at", "is", null)
+            .lte("scheduled_for", today)
+            .order("scheduled_for", { ascending: false })
+            .limit(1)
+            .maybeSingle()
+            .throwOnError();
+          return { slug, date: data?.scheduled_for };
+        }),
+      ),
+  });
+  return (
+    <section className="panel mt-5 p-5">
+      <h2 className="text-2xl">Daily grid coverage</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Player-facing schedule · {today} UTC</p>
+      {coverage.isPending && (
+        <p role="status" className="mt-3 text-sm">
+          Checking published grids…
+        </p>
+      )}
+      {coverage.isError && (
+        <button className="min-h-11 text-primary underline" onClick={() => void coverage.refetch()}>
+          Couldn’t check publication. Retry
+        </button>
+      )}
+      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        {coverage.data?.map(({ slug, date }) => (
+          <div key={slug} className="rounded-xl border bg-surface-strong p-3">
+            <strong className="block capitalize">{slug === "nba" ? "NBA" : slug}</strong>
+            <span className={date === today ? "text-sm text-primary" : "text-sm text-gold"}>
+              {date === today
+                ? "Published today"
+                : date
+                  ? `Latest grid · ${date}`
+                  : "No published grid"}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function GridsPanel() {
-  const { data, isLoading, refetch } = useQuery({ queryKey: ["admin-grids"], queryFn: fetchGrids });
+  const client = useQueryClient();
+  const [view, setView] = useState<"all" | "draft" | "published">("all");
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ["admin-grids"],
+    queryFn: fetchGrids,
+  });
   const { data: competitions } = useQuery({
     queryKey: ["competitions"],
     queryFn: fetchCompetitions,
   });
-  const { data: quality, refetch: refetchQuality } = useQuery({
+  const {
+    data: quality,
+    isError: qualityError,
+    refetch: refetchQuality,
+  } = useQuery({
     queryKey: ["admin-grid-quality"],
     queryFn: fetchGridQuality,
   });
@@ -146,13 +216,18 @@ function GridsPanel() {
     toast.success(published ? "Grid unpublished." : "Grid published.");
     void refetch();
     void refetchQuality();
+    void client.invalidateQueries({ queryKey: ["admin-daily-coverage"] });
+    void client.invalidateQueries({ queryKey: ["admin-editorial-week"] });
   };
 
   const toggleCompetition = async (gridId: string, current: string[], competitionId: string) => {
     const next = current.includes(competitionId)
       ? current.filter((id) => id !== competitionId)
       : [...current, competitionId];
-    const { error } = await supabase.from("grids").update({ competition_ids: next }).eq("id", gridId);
+    const { error } = await supabase
+      .from("grids")
+      .update({ competition_ids: next })
+      .eq("id", gridId);
     if (error) {
       toast.error(error.message);
       return;
@@ -163,83 +238,208 @@ function GridsPanel() {
   return (
     <Panel icon={<Grid3x3 className="size-4 text-primary" />} title="Scheduled grids">
       {isLoading && <Row>Loading grids…</Row>}
-      {(data ?? []).map((grid) => {
-        const sport = grid.sports as unknown as { name: string };
-        const published = !!grid.published_at;
-        const scopes = (competitions ?? []).filter((c) => c.sport_id === grid.sport_id);
-        const q = quality?.get(grid.id);
-        const cells = Number(q?.verified_cells ?? 0);
-        const ready = cells === 9 && grid.competition_ids.length > 0;
-        return (
-          <div key={grid.id} className="px-5 py-3.5 text-sm">
-            <div className="flex items-center gap-3">
-              <CalendarDays className="size-4 text-muted-foreground" />
-              <span className="w-24 font-semibold">{grid.scheduled_for ?? "unscheduled"}</span>
-              <span className="flex-1">{sport.name}</span>
-              <span className="text-xs text-muted-foreground">diff {grid.difficulty}</span>
-              <span
-                title={
-                  ready
-                    ? "All nine cells have verified answers and the grid is tagged"
-                    : `${cells}/9 cells verified${grid.competition_ids.length ? "" : " · untagged"}`
+      {isError && (
+        <Row>
+          Grid list unavailable.{" "}
+          <button className="min-h-11 text-primary underline" onClick={() => void refetch()}>
+            Retry
+          </button>
+        </Row>
+      )}
+      {qualityError && (
+        <Row>
+          Verification counts could not refresh.{" "}
+          <button className="min-h-11 text-primary underline" onClick={() => void refetchQuality()}>
+            Retry checks
+          </button>
+        </Row>
+      )}
+      {data && (
+        <div className="p-4">
+          <p className="mb-2 text-xs text-muted-foreground">Latest {data.length} scheduled grids</p>
+          <div role="group" aria-label="Filter scheduled grids" className="flex flex-wrap gap-2">
+            {(["all", "draft", "published"] as const).map((key) => (
+              <button
+                key={key}
+                aria-pressed={view === key}
+                onClick={() => setView(key)}
+                className="min-h-11 rounded-lg border border-border px-3 text-sm capitalize aria-pressed:border-primary aria-pressed:text-primary"
+              >
+                {key} ·{" "}
+                {
+                  data.filter(
+                    (grid) => key === "all" || Boolean(grid.published_at) === (key === "published"),
+                  ).length
                 }
-                className={`inline-flex items-center gap-1 text-[0.62rem] font-bold uppercase tracking-[0.12em] ${
-                  ready ? "text-primary" : "text-gold"
-                }`}
-              >
-                <ShieldCheck className="size-3.5" /> {cells}/9
-                {Number(q?.unverified_answers ?? 0) > 0 && (
-                  <span className="text-muted-foreground">· {q?.unverified_answers} pending</span>
-                )}
-              </span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-[0.12em] ${
-                  published ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"
-                }`}
-              >
-                {published ? "live" : "draft"}
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void togglePublish(grid.id, published)}
-                disabled={!published && !ready}
-                title={!published && !ready ? "Needs 9 verified cells and a competition tag" : undefined}
-              >
-                {published ? "Unpublish" : "Publish"}
-              </Button>
-            </div>
-            {scopes.length > 0 && (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-7">
-                <span className="text-[0.6rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                  Scope
-                </span>
-                {scopes.map((c) => {
-                  const on = grid.competition_ids.includes(c.id);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      title={c.name}
-                      aria-pressed={on}
-                      onClick={() => void toggleCompetition(grid.id, grid.competition_ids, c.id)}
-                      className={`rounded-full border px-2 py-0.5 text-[0.6rem] font-bold ${
-                        on
-                          ? "border-primary bg-primary/15 text-primary"
-                          : "border-border text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {c.short_name ?? c.slug}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+              </button>
+            ))}
           </div>
-        );
-      })}
-      {!isLoading && !data?.length && <Row>No grids yet.</Row>}
+        </div>
+      )}
+      {(data ?? [])
+        .filter((grid) => view === "all" || Boolean(grid.published_at) === (view === "published"))
+        .map((grid) => {
+          const sport = grid.sports as unknown as { name: string };
+          const published = !!grid.published_at;
+          const scopes = (competitions ?? []).filter((c) => c.sport_id === grid.sport_id);
+          const q = quality?.get(grid.id);
+          const cells = Number(q?.verified_cells ?? 0);
+          const ready = cells === 9 && grid.competition_ids.length > 0;
+          return (
+            <div key={grid.id} className="px-5 py-3.5 text-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <CalendarDays className="size-4 text-muted-foreground" />
+                <span className="w-24 font-semibold">{grid.scheduled_for ?? "unscheduled"}</span>
+                <span className="flex-1">{sport.name}</span>
+                <span className="text-xs text-muted-foreground">diff {grid.difficulty}</span>
+                <span
+                  title={
+                    ready
+                      ? "All nine cells have verified answers and the grid is tagged"
+                      : `${cells}/9 cells verified${grid.competition_ids.length ? "" : " · untagged"}`
+                  }
+                  className={`inline-flex items-center gap-1 text-[0.62rem] font-bold uppercase tracking-[0.12em] ${
+                    ready ? "text-primary" : "text-gold"
+                  }`}
+                >
+                  <ShieldCheck className="size-3.5" /> {cells}/9
+                  {Number(q?.unverified_answers ?? 0) > 0 && (
+                    <span className="text-muted-foreground">· {q?.unverified_answers} pending</span>
+                  )}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[0.6rem] font-bold uppercase tracking-[0.12em] ${
+                    published ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {published
+                    ? grid.scheduled_for &&
+                      grid.scheduled_for > new Date().toISOString().slice(0, 10)
+                      ? "scheduled"
+                      : "published"
+                    : "draft"}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void togglePublish(grid.id, published)}
+                  disabled={!published && (!ready || qualityError)}
+                  title={
+                    !published && !ready
+                      ? "Needs 9 verified cells and a competition tag"
+                      : undefined
+                  }
+                >
+                  {published ? "Unpublish" : "Publish"}
+                </Button>
+              </div>
+              {!published && (
+                <ScheduleDraft
+                  key={grid.scheduled_for ?? "unscheduled"}
+                  id={grid.id}
+                  current={grid.scheduled_for}
+                  onSaved={() => {
+                    void refetch();
+                    void client.invalidateQueries({ queryKey: ["admin-editorial-week"] });
+                  }}
+                />
+              )}
+              {scopes.length > 0 && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-7">
+                  <span className="text-[0.6rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                    Scope
+                  </span>
+                  {scopes.map((c) => {
+                    const on = grid.competition_ids.includes(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        title={c.name}
+                        aria-pressed={on}
+                        onClick={() => void toggleCompetition(grid.id, grid.competition_ids, c.id)}
+                        className={`min-h-11 rounded-xl border px-3 py-1 text-[0.6rem] font-bold ${
+                          on
+                            ? "border-primary bg-primary/15 text-primary"
+                            : "border-border text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {c.short_name ?? c.slug}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      {data && !data.length && <Row>No grids yet.</Row>}
     </Panel>
+  );
+}
+
+function ScheduleDraft({
+  id,
+  current,
+  onSaved,
+}: {
+  id: string;
+  current: string | null;
+  onSaved: () => void;
+}) {
+  const [date, setDate] = useState(current ?? "");
+  const [busy, setBusy] = useState(false);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || !date || current === date) return;
+    setBusy(true);
+    try {
+      let update = supabase
+        .from("grids")
+        .update({ scheduled_for: date })
+        .eq("id", id)
+        .is("published_at", null);
+      update = current ? update.eq("scheduled_for", current) : update.is("scheduled_for", null);
+      const result = await update.select("id").maybeSingle();
+      if (result.error)
+        throw new Error(
+          result.error.code === "23505"
+            ? "Another grid already has this date for this sport."
+            : result.error.message,
+        );
+      if (!result.data) {
+        onSaved();
+        throw new Error("This draft changed. Check its schedule and try again.");
+      }
+      toast.success("Draft date saved.");
+      onSaved();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save the date.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={save} className="mt-3 flex flex-wrap items-end gap-2">
+      <label className="grid gap-1 text-xs">
+        Scheduled date (UTC)
+        <input
+          type="date"
+          required
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          className="min-h-11 rounded-lg border bg-surface px-2"
+        />
+      </label>
+      <Button
+        type="submit"
+        variant="outline"
+        disabled={busy || !date || date === current}
+        className="min-h-11"
+      >
+        Save date
+      </Button>
+    </form>
   );
 }
 
@@ -293,7 +493,7 @@ function CriteriaPanel() {
       {(data ?? []).map((c) => (
         <div key={c.id} className="flex items-center gap-3 px-5 py-3 text-sm">
           <span className="flex-1 font-semibold">{c.label}</span>
-          
+
           <span className="text-[0.6rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">
             {(c.sports as unknown as { name: string }).name}
           </span>

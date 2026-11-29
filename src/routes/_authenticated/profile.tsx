@@ -1,20 +1,24 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Brain, Flame, Trophy } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { Bell, Brain, Flame, Radio, Trophy } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { modeName } from "@/lib/arcadeQuiz";
 import { useEntitlements } from "@/lib/entitlements";
 import { Avatar, AvatarPicker } from "@/components/game/AvatarPicker";
-import { AvatarCustomiser } from "@/components/game/AvatarCustomiser";
 import { PhotoAvatarStudio } from "@/components/game/PhotoAvatarStudio";
-import { Avatar3D } from "@/components/game/Avatar3D";
+
 import {
   DEFAULT_AVATAR_SETTINGS,
   parseAvatarSettings,
   type AvatarSettings,
 } from "@/lib/avatarSettings";
+
+const AvatarCustomiser = lazy(() =>
+  import("@/components/game/AvatarCustomiser").then((m) => ({ default: m.AvatarCustomiser })),
+);
 
 export const Route = createFileRoute("/_authenticated/profile")({
   head: () => ({
@@ -38,21 +42,25 @@ async function fetchMyStats(userId: string) {
     .from("player_ratings")
     .select("rating, played, best_score, streak, sports!inner(name)")
     .eq("user_id", userId)
-    .order("rating", { ascending: false });
+    .order("rating", { ascending: false })
+    .throwOnError();
   const { data: clues } = await supabase
     .from("clue_attempts")
     .select("solved, score")
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .throwOnError();
   const { data: profile } = await supabase
     .from("profiles")
     .select("avatar_preset, avatar_settings, avatar_url")
     .eq("id", userId)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
   const { data: abilities } = await supabase
     .from("player_abilities")
     .select("ability_theta, attempts, category_key, sports!inner(name)")
     .eq("user_id", userId)
-    .order("attempts", { ascending: false });
+    .order("attempts", { ascending: false })
+    .throwOnError();
   return {
     ratings: ratings ?? [],
     clues: clues ?? [],
@@ -68,8 +76,9 @@ function ProfilePage() {
   const { pro } = useEntitlements();
   const [avatar, setAvatar] = useState("captain");
   const [avatarSettings, setAvatarSettings] = useState<AvatarSettings>(DEFAULT_AVATAR_SETTINGS);
+  const [editingAvatar, setEditingAvatar] = useState(false);
   const [savingAvatar, setSavingAvatar] = useState(false);
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ["my-stats", user?.id],
     queryFn: () => fetchMyStats(user!.id),
     enabled: !!user,
@@ -104,8 +113,8 @@ function ProfilePage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-10">
-      <p className="eyebrow">Your profile</p>
+    <div className="mx-auto w-full max-w-4xl px-4 py-10">
+      <p className="eyebrow">Player dashboard</p>
       <div className="mt-6 flex items-center gap-4">
         {data?.avatarUrl ? (
           <img
@@ -114,32 +123,36 @@ function ProfilePage() {
             className="size-16 shrink-0 rounded-[1.3rem] bg-transparent object-contain shadow-xl"
           />
         ) : (
-          <Avatar3D settings={avatarSettings} size={64} transparent fallback={<Avatar id={avatar} size={64} />} />
+          <Avatar id={avatar} size={64} />
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="text-3xl">{displayName ?? "Fanzeno player"}</h1>
-          <p className="text-xs text-muted-foreground">{user?.email}</p>
+          <h1 className="break-words text-3xl">{displayName ?? "Fanzeno player"}</h1>
+          <p className="break-all text-xs text-muted-foreground">{user?.email}</p>
         </div>
       </div>
-      <AvatarPicker
-        value={avatar}
-        pro={pro}
-        label="Arcade avatar"
-        onChange={(id) => void saveAvatar(id)}
-      />
-      <AvatarCustomiser
-        value={avatarSettings}
-        preset={avatar}
-        onChange={setAvatarSettings}
-        onSave={() => void saveCustomAvatar()}
-        saving={savingAvatar}
-      />
-      {user && <PhotoAvatarStudio pro={pro} userId={user.id} settings={avatarSettings} />}
-
+      <nav aria-label="Player actions" className="mt-5 flex flex-wrap gap-2">
+        <Link className="play-lane" to="/arcade/rooms">
+          <Radio />
+          Find a room
+        </Link>
+        <Link className="play-lane" to="/notifications">
+          <Bell />
+          Inbox &amp; reminders
+        </Link>
+      </nav>
+      {user && <MyRooms userId={user.id} />}
+      {isError && (
+        <p className="mt-5 text-sm" role="alert">
+          Your stats could not refresh.{" "}
+          <button className="min-h-11 text-primary underline" onClick={() => void refetch()}>
+            Retry stats
+          </button>
+        </p>
+      )}
       <div className="panel mt-7 grid grid-cols-3 divide-x divide-border/70">
-        <Stat value={String(played)} label="Grids played" />
-        <Stat value={String(bestStreak)} label="Best streak" />
-        <Stat value={String(cluePoints)} label="Clue points" />
+        <Stat value={data ? String(played) : "—"} label="Grids played" />
+        <Stat value={data ? String(bestStreak) : "—"} label="Longest current streak" />
+        <Stat value={data ? String(cluePoints) : "—"} label="Clue points" />
       </div>
 
       {(data?.abilities.length ?? 0) > 0 && (
@@ -178,7 +191,7 @@ function ProfilePage() {
 
       <h2 className="mt-9 text-2xl">Sport ratings</h2>
       <div className="panel mt-4 divide-y divide-border/70">
-        {ratings.length === 0 && (
+        {data && ratings.length === 0 && (
           <div className="p-8 text-center">
             <Flame className="mx-auto size-7 text-gold" />
             <p className="mt-3 text-sm text-muted-foreground">
@@ -206,7 +219,97 @@ function ProfilePage() {
           </div>
         ))}
       </div>
+      {data && (
+        <section className="panel mt-6 p-4">
+          <button
+            type="button"
+            className="min-h-11 w-full text-left font-bold"
+            aria-expanded={editingAvatar}
+            onClick={() => setEditingAvatar(!editingAvatar)}
+          >
+            {editingAvatar ? "Close avatar studio" : "Customise your avatar"}
+          </button>
+          {editingAvatar && (
+            <>
+              {" "}
+              <AvatarPicker
+                value={avatar}
+                pro={pro}
+                label="Arcade avatar"
+                onChange={(id) => void saveAvatar(id)}
+              />
+              <Suspense fallback={<p role="status">Loading avatar studio…</p>}>
+                <AvatarCustomiser
+                  value={avatarSettings}
+                  preset={avatar}
+                  onChange={setAvatarSettings}
+                  onSave={() => void saveCustomAvatar()}
+                  saving={savingAvatar}
+                />
+              </Suspense>
+              {user && <PhotoAvatarStudio pro={pro} userId={user.id} settings={avatarSettings} />}
+            </>
+          )}
+        </section>
+      )}
     </div>
+  );
+}
+
+function MyRooms({ userId }: { userId: string }) {
+  const rooms = useQuery({
+    queryKey: ["my-open-rooms", userId],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("arcade_room_players")
+        .select("room_id, seat, arcade_rooms!inner(code, mode_slug, status, active_seat)")
+        .eq("user_id", userId)
+        .neq("status", "disconnected")
+        .in("arcade_rooms.status", ["lobby", "active"])
+        .order("last_seen_at", { ascending: false })
+        .limit(8)
+        .throwOnError();
+      return data;
+    },
+  });
+  return (
+    <section className="panel mt-6 p-5">
+      <h2 className="text-2xl">Your rooms</h2>
+      {rooms.isPending && (
+        <p role="status" className="mt-2 text-sm">
+          Looking for your seats…
+        </p>
+      )}
+      {rooms.isError && (
+        <button className="min-h-11 text-primary underline" onClick={() => void rooms.refetch()}>
+          Couldn’t load your rooms. Retry
+        </button>
+      )}
+      {rooms.data?.length === 0 && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Join or host a room and you can return to it here.
+        </p>
+      )}
+      {rooms.data?.map(({ room_id, seat, arcade_rooms: room }) => (
+        <Link
+          key={room_id}
+          to="/arcade/rooms/$id"
+          params={{ id: room_id }}
+          className="mt-3 flex min-h-11 flex-wrap items-center justify-between gap-2 border-t border-border pt-2"
+        >
+          <span className="font-bold">
+            {modeName(room.mode_slug)} · {room.code}
+          </span>
+          <span className="text-sm text-primary">
+            {room.status === "lobby"
+              ? "Return to lobby"
+              : room.active_seat === seat
+                ? "Your turn →"
+                : "Rejoin game →"}
+          </span>
+        </Link>
+      ))}
+    </section>
   );
 }
 

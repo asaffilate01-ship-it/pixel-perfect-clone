@@ -12,7 +12,7 @@ export const Route = createFileRoute("/clue/$sport")({
   head: ({ params }) => {
     const name = params.sport.charAt(0).toUpperCase() + params.sport.slice(1);
     const title = `${name} Clue Ladder — Fanzeno`;
-    const description = `Five clues, obscure to obvious. Name today's ${name} mystery athlete in as few reveals as you can.`;
+    const description = `Five clues, obscure to obvious. Name the ${name} mystery athlete in as few reveals as you can.`;
     return {
       meta: [
         { title },
@@ -43,7 +43,7 @@ function ClueLadder() {
   const [solved, setSolved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const { data: puzzle, isLoading } = useQuery({
+  const { data: puzzle, isLoading, isError, refetch } = useQuery({
     queryKey: ["clue", sport],
     queryFn: () => fetchClue(sport),
   });
@@ -107,6 +107,13 @@ function ClueLadder() {
     return <div className="mx-auto max-w-2xl px-4 py-16 text-sm text-muted-foreground">Loading clues…</div>;
   }
 
+  if (isError && !puzzle) {
+    return <section className="mx-auto max-w-2xl px-4 py-16" role="alert">
+      <h1 className="text-3xl">Clues unavailable</h1>
+      <Button className="mt-4" onClick={() => void refetch()}>Retry loading clues</Button>
+    </section>;
+  }
+
   if (!puzzle) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16">
@@ -127,6 +134,7 @@ function ClueLadder() {
         <div>
           <p className="eyebrow">Daily clue ladder</p>
           <h1 className="mt-2 text-4xl">{puzzle.sport_name}</h1>
+          {puzzle.scheduled_for && <p className="mt-2 text-sm text-muted-foreground">Puzzle date · <time dateTime={puzzle.scheduled_for}>{puzzle.scheduled_for}</time></p>}
         </div>
         <div className="text-right">
           <span className="font-display text-4xl text-gold">{score}</span>

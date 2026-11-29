@@ -204,7 +204,7 @@ function RoomsPage() {
             in.
           </p>
           <Button asChild className="mt-4">
-            <Link to="/auth" search={{ next: "/arcade/rooms" }}>
+            <Link to="/auth" search={{ next: code.trim() ? `/arcade/rooms?code=${encodeURIComponent(code.trim().toUpperCase())}` : "/arcade/rooms" }}>
               Sign in to play online
             </Link>
           </Button>
@@ -220,7 +220,7 @@ function RoomsPage() {
           <input
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
-            onKeyDown={(e) => e.key === "Enter" && void join()}
+            onKeyDown={(e) => e.key === "Enter" && user && !busy && !searching && !cancelling && !cancelFailed && void join()}
             maxLength={9}
             placeholder="FZ-9K2P"
             aria-label="Room code"
@@ -348,7 +348,7 @@ function RoomsPage() {
 
       {!loading && !user ? (
         <Button asChild size="lg" className="mt-6 w-full font-bold uppercase tracking-[0.14em]">
-          <Link to="/auth" search={{ next: "/arcade/rooms" }}>
+          <Link to="/auth" search={{ next: code.trim() ? `/arcade/rooms?code=${encodeURIComponent(code.trim().toUpperCase())}` : "/arcade/rooms" }}>
             Sign in to host a room <ArrowRight className="size-4" />
           </Link>
         </Button>

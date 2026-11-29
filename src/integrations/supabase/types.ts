@@ -416,6 +416,12 @@ export type Database = {
           },
         ]
       }
+      arcade_room_messages: {
+        Row: { id: string; room_id: string; user_id: string; phrase: string; created_at: string }
+        Insert: { id?: string; room_id: string; user_id: string; phrase: string; created_at?: string }
+        Update: { id?: string; room_id?: string; user_id?: string; phrase?: string; created_at?: string }
+        Relationships: []
+      }
       arcade_room_players: {
         Row: {
           category_key: string | null
@@ -3622,6 +3628,10 @@ export type Database = {
       }
     }
     Functions: {
+      send_arcade_quick_chat: {
+        Args: { p_room_id: string; p_phrase: string }
+        Returns: undefined
+      }
       audit_question_content_batch: {
         Args: { p_batch_id: string }
         Returns: Json

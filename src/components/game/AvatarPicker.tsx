@@ -1,33 +1,33 @@
 import { useState } from "react";
 import { Gem, Palette } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import captainImg from "@/assets/avatars/captain.jpg.asset.json";
-import playmakerImg from "@/assets/avatars/playmaker.jpg.asset.json";
-import strikerImg from "@/assets/avatars/striker.jpg.asset.json";
-import championImg from "@/assets/avatars/champion.jpg.asset.json";
-import aceImg from "@/assets/avatars/ace.jpg.asset.json";
-import racerImg from "@/assets/avatars/racer.jpg.asset.json";
-import legendImg from "@/assets/avatars/legend.jpg.asset.json";
-import challengerImg from "@/assets/avatars/challenger.jpg.asset.json";
-import veteranImg from "@/assets/avatars/veteran.jpg.asset.json";
-import maverickImg from "@/assets/avatars/maverick.jpg.asset.json";
-import rookieImg from "@/assets/avatars/rookie.jpg.asset.json";
-import allstarImg from "@/assets/avatars/allstar.jpg.asset.json";
+import captainImg from "@/assets/avatars/av-captain.jpg";
+import playmakerImg from "@/assets/avatars/av-playmaker.jpg";
+import strikerImg from "@/assets/avatars/av-striker.jpg";
+import championImg from "@/assets/avatars/av-champion.jpg";
+import aceImg from "@/assets/avatars/av-ace.jpg";
+import racerImg from "@/assets/avatars/av-racer.jpg";
+import legendImg from "@/assets/avatars/av-legend.jpg";
+import challengerImg from "@/assets/avatars/av-challenger.jpg";
+import veteranImg from "@/assets/avatars/av-veteran.jpg";
+import maverickImg from "@/assets/avatars/av-maverick.jpg";
+import rookieImg from "@/assets/avatars/av-rookie.jpg";
+import allstarImg from "@/assets/avatars/av-allstar.jpg";
 
 /** Avatar collection v2 — mirrors the `avatar_presets` atlas (12 characters, four Pro). */
 export const AVATARS = [
-  { id: "captain", label: "Captain", img: captainImg.url, color: "#1E9E63", pro: false },
-  { id: "playmaker", label: "Playmaker", img: playmakerImg.url, color: "#1FA9D6", pro: false },
-  { id: "striker", label: "Striker", img: strikerImg.url, color: "#F0533F", pro: false },
-  { id: "champion", label: "Champion", img: championImg.url, color: "#F0B400", pro: false },
-  { id: "ace", label: "Ace", img: aceImg.url, color: "#1E9E63", pro: false },
-  { id: "racer", label: "Racer", img: racerImg.url, color: "#2B5FE0", pro: false },
-  { id: "legend", label: "Legend", img: legendImg.url, color: "#7C4DD1", pro: false },
-  { id: "challenger", label: "Challenger", img: challengerImg.url, color: "#F0533F", pro: false },
-  { id: "veteran", label: "Veteran", img: veteranImg.url, color: "#E9A83D", pro: true },
-  { id: "maverick", label: "Maverick", img: maverickImg.url, color: "#7C4DD1", pro: true },
-  { id: "rookie", label: "Rookie", img: rookieImg.url, color: "#1E9E63", pro: true },
-  { id: "allstar", label: "All-Star", img: allstarImg.url, color: "#1FA9D6", pro: true },
+  { id: "captain", label: "Captain", img: captainImg, color: "#1E9E63", pro: false },
+  { id: "playmaker", label: "Playmaker", img: playmakerImg, color: "#1FA9D6", pro: false },
+  { id: "striker", label: "Striker", img: strikerImg, color: "#F0533F", pro: false },
+  { id: "champion", label: "Champion", img: championImg, color: "#F0B400", pro: false },
+  { id: "ace", label: "Ace", img: aceImg, color: "#1E9E63", pro: false },
+  { id: "racer", label: "Racer", img: racerImg, color: "#2B5FE0", pro: false },
+  { id: "legend", label: "Legend", img: legendImg, color: "#7C4DD1", pro: false },
+  { id: "challenger", label: "Challenger", img: challengerImg, color: "#F0533F", pro: false },
+  { id: "veteran", label: "Veteran", img: veteranImg, color: "#E9A83D", pro: true },
+  { id: "maverick", label: "Maverick", img: maverickImg, color: "#7C4DD1", pro: true },
+  { id: "rookie", label: "Rookie", img: rookieImg, color: "#1E9E63", pro: true },
+  { id: "allstar", label: "All-Star", img: allstarImg, color: "#1FA9D6", pro: true },
 ] as const;
 
 export type AvatarId = (typeof AVATARS)[number]["id"];

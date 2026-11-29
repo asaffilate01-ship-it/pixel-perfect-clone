@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Check, ChevronLeft, Clock, Copy, Eye, Lock, Play, UserPlus } from "lucide-react";
+import { Check, ChevronLeft, Clock, Share2, Eye, Lock, Play, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,6 +13,7 @@ import { FairnessNote } from "@/components/game/ArcadeSetup";
 import { fetchRoom, fetchRoomPlayers, modeName } from "@/lib/arcadeQuiz";
 import { arcadeRoomAction, type ArcadeRoomInput } from "@/lib/arcadeRooms.functions";
 import { Avatar, AvatarPicker } from "@/components/game/AvatarPicker";
+import { RoomQuickChat } from "@/components/game/RoomQuickChat";
 import { ConnectionBanner, PresenceDot } from "@/components/game/RoomPresence";
 import { useArcadePresence } from "@/hooks/useArcadePresence";
 import { canEditRoomSeat, isRoomSeatReady } from "@/lib/roomLifecycle";
@@ -138,15 +139,23 @@ function RoomLobby() {
     }
   };
 
-  const copyCode = async () => {
+  const shareInvite = async () => {
     if (!room) return;
+    const url = new URL("/arcade/rooms", window.location.origin);
+    url.searchParams.set("code", room.code);
+    if (navigator.share) {
+      try {
+        await navigator.share({title: "Fanzeno room", text: `Join my ${modeName(room.mode_slug)} game · ${room.code}`, url: url.href});
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") return;
+      }
+    }
     try {
-      await navigator.clipboard.writeText(
-        `${window.location.origin}/arcade/rooms?code=${room.code}`,
-      );
+      await navigator.clipboard.writeText(url.href);
       toast.success(`Invite link copied · ${room.code}`);
     } catch {
-      toast(`Room code: ${room.code}`);
+      toast(`Share room code ${room.code}`);
     }
   };
 
@@ -208,6 +217,7 @@ function RoomLobby() {
   return (
     <Shell title={room ? modeName(room.mode_slug) : "Private room"}>
       <ConnectionBanner status={presence.myStatus} />
+      {user && me && me.status !== "disconnected" && room?.status === "lobby" && <RoomQuickChat key={id} roomId={id} userId={user.id} players={players} />}
       {playersError && (
         <div role="alert" className="panel mt-4 flex flex-wrap items-center justify-between gap-3 p-4">
           <p className="text-sm">Player seats could not be refreshed. Recheck before starting.</p>
@@ -223,8 +233,8 @@ function RoomLobby() {
           </p>
           <p className="font-display text-4xl tracking-[0.18em]">{room?.code ?? "……"}</p>
         </div>
-        <Button variant="outline" onClick={() => void copyCode()} disabled={!room}>
-          <Copy className="size-4" /> Invite
+        <Button variant="outline" onClick={() => void shareInvite()} disabled={!room}>
+          <Share2 className="size-4" /> Invite
         </Button>
       </div>
 
