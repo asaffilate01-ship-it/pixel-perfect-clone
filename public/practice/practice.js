@@ -1,11 +1,31 @@
-import { newGame, boardState } from "./kit-pairs.js";
+import { newGame, boardState, challengeCode, readChallenge } from "./kit-pairs.js";
 
 const $ = (id) => document.getElementById(id);
-const key = "fanzeno:kit-pairs:v1";
-let game = newGame();
+const invite = new URL(location.href).searchParams.get("challenge");
+const challenge = readChallenge(invite);
+const key = challenge ? "fanzeno:kit-pairs:challenge:v1" : "fanzeno:kit-pairs:v1";
+const freshBoard = (players) =>
+  challenge ? { players: 1, deck: [...challenge.deck], moves: [] } : newGame(players);
+let game = freshBoard(1);
+if (invite !== null && !challenge)
+  $("challenge-status").textContent =
+    "Invalid challenge link. You can still play a practice round.";
+if (challenge) {
+  $("challenge-status").textContent =
+    `Friend challenge · Beat ${challenge.target} turns on this board.`;
+  $("players").closest("label").hidden = true;
+  $("restart").textContent = "Retry challenge";
+  $("exit-challenge").hidden = false;
+}
 try {
   const saved = JSON.parse(localStorage.getItem(key));
-  if (saved) {
+  if (
+    saved &&
+    (!challenge ||
+      (saved.invite === invite &&
+        saved.players === 1 &&
+        String(saved.deck) === String(challenge.deck)))
+  ) {
     boardState(saved);
     game = saved;
   }
@@ -36,7 +56,16 @@ function render() {
     button.setAttribute("aria-disabled", String(face !== "down" || open.length === 2));
   }
   $("advance").hidden = open.length !== 2;
-  if (complete) {
+  $("share").hidden = !(complete && solo);
+  if (complete && challenge) {
+    const verdict =
+      turns === challenge.target
+        ? "You tied!"
+        : turns < challenge.target
+          ? "You beat the target!"
+          : "Your friend took fewer turns.";
+    $("feedback").textContent = `${verdict} You took ${turns} turns. Target: ${challenge.target}.`;
+  } else if (complete) {
     $("feedback").textContent = solo
       ? `All six pairs in ${turns} turns.`
       : points[0] === points[1]
@@ -55,7 +84,7 @@ function render() {
 }
 function save() {
   try {
-    localStorage.setItem(key, JSON.stringify(game));
+    localStorage.setItem(key, JSON.stringify(challenge ? { ...game, invite } : game));
   } catch {
     $("save-status").textContent = "This browser can play, but it cannot save this round.";
   }
@@ -77,6 +106,21 @@ $("advance").onclick = () => {
   save();
   $("board").querySelector('[aria-disabled="false"]')?.focus();
 };
+$("share").onclick = async () => {
+  const url = new URL("./index.html", location.href);
+  url.searchParams.set("challenge", challengeCode(game));
+  const input = $("share-url");
+  input.value = url.href;
+  input.hidden = false;
+  try {
+    await navigator.clipboard.writeText(url.href);
+    $("save-status").textContent = "Challenge link copied. Send it to a friend.";
+  } catch {
+    input.focus();
+    input.select();
+    $("save-status").textContent = "Copy the selected challenge link to send it to a friend.";
+  }
+};
 function restart(players) {
   if (
     game.moves.length &&
@@ -86,7 +130,8 @@ function restart(players) {
     render();
     return;
   }
-  game = newGame(players);
+  game = freshBoard(players);
+  $("share-url").hidden = true;
   save();
 }
 $("restart").onclick = () => restart(game.players);

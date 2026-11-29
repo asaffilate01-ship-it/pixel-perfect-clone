@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newGame, boardState } from "../public/practice/kit-pairs.js";
+import { newGame, boardState, challengeCode, readChallenge } from "../public/practice/kit-pairs.js";
 
 test("two players regain the correct seat and score after resuming a mismatch", () => {
   const game = { ...newGame(2), deck: [3, 7, 9, 10, 11, 23, 3, 7, 9, 10, 11, 23], moves: [0, 1] };
@@ -23,4 +23,25 @@ test("a shuffled solo deck has six playable pairs and a terminal result", () => 
   assert.deepEqual(result.points, [6, 0]);
   assert.equal(result.turns, 6);
   assert.throws(() => boardState({ ...game, deck: Array(12).fill(3) }));
+});
+
+test("a friend can reconstruct the exact completed solo board and turn target", () => {
+  const game = newGame();
+  assert.throws(() => challengeCode(game));
+  for (const card of new Set(game.deck))
+    game.moves.push(game.deck.indexOf(card), game.deck.lastIndexOf(card));
+  assert.deepEqual(readChallenge(challengeCode(game)), { deck: game.deck, target: 6 });
+  assert.throws(() => challengeCode({ ...game, players: 2 }));
+});
+
+test("invalid layouts, versions and impossible target scores are rejected", () => {
+  for (const code of [
+    "",
+    "1-000000000000-6",
+    "1-012345012345-5",
+    "2-012345012345-7",
+    "1-012345012345-Infinity",
+  ]) {
+    assert.equal(readChallenge(code), null);
+  }
 });
