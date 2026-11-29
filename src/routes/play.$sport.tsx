@@ -142,7 +142,20 @@ function PlayPage() {
   const grid = gridQuery.data;
   const difficulty = difficultyMeta(search.difficulty ?? grid?.difficulty ?? 2);
 
+  const saveKey = persisted && user && grid ? `${user.id}/${grid.id}/${mode}` : null;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [closed, setClosed] = useState(false);
+  const [savedMoves, setSavedMoves] = useState(0);
+  const [savedScore, setSavedScore] = useState(0);
+  const gridId = grid?.id;
+  const userId = user?.id;
+
   const resetLocal = () => {
+    setActive(null);
+    setClosed(false);
+    setSavedMoves(0);
     setBoard(emptyBoard());
     setOwners(Array(9).fill(undefined));
     setTurn("p1");
@@ -155,16 +168,22 @@ function PlayPage() {
 
   useEffect(() => {
     resetLocal();
-  }, [sport, search.grid, mode]);
+  }, [sport, gridId, userId, mode]);
 
   // Restore a signed-in player's progress (daily / endless only).
   useEffect(() => {
-    if (!grid || !user || !persisted) return;
+    setLoadedKey(null);
+    setLoadError(false);
+    if (!gridId || !userId || !saveKey) return;
     let cancelled = false;
-    void fetchMyGame(grid.id, user.id, mode === "endless" ? "endless" : "daily").then((game) => {
-      if (cancelled || !game) return;
+    void fetchMyGame(gridId, userId, mode === "endless" ? "endless" : "daily").then((game) => {
+      if (cancelled) return;
+      setLoadedKey(saveKey);
+      setClosed(game?.status === "completed" || game?.status === "abandoned");
+      setSavedMoves(game?.moves.length ?? 0);
+      setSavedScore(game?.score ?? 0);
       const next = emptyBoard();
-      for (const move of game.moves) {
+      for (const move of game?.moves ?? []) {
         next[move.cell_index] = {
           guess: move.guess,
           athlete: move.accepted ? move.guess : undefined,
@@ -172,16 +191,19 @@ function PlayPage() {
         };
       }
       setBoard(next);
-      setPoints(game.points ?? 0);
+      setPoints(game?.points ?? 0);
+    }).catch(() => {
+      if (!cancelled) setLoadError(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [grid, user, persisted, mode]);
+  }, [gridId, userId, saveKey, mode, reload]);
 
   const filled = board.filter((c) => c.status !== "empty").length;
-  const correct = board.filter((c) => c.status === "correct").length;
-  const finished = battle ? winner !== null : filled === 9;
+  const correct = saveKey ? savedScore : board.filter((c) => c.status === "correct").length;
+  const guessesLeft = Math.max(0, 9 - (saveKey ? savedMoves : filled));
+  const finished = battle ? winner !== null : closed || guessesLeft === 0;
   const p1Count = owners.filter((o) => o === "p1").length;
   const p2Count = owners.filter((o) => o === "p2").length;
 
@@ -284,6 +306,10 @@ function PlayPage() {
         return;
       }
 
+      if (saveKey) {
+        setSavedMoves((n) => n + 1);
+        setSavedScore(result.score ?? correct + Number(result.accepted));
+      }
       if (result.accepted) {
         const gained = result.move_points ?? BASE_POINTS * difficulty.multiplier;
         setPoints((p) => (result.points !== undefined ? result.points : p + gained));
@@ -292,7 +318,12 @@ function PlayPage() {
       setActive(null);
       setGuess("");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not check that answer.");
+      if (saveKey) {
+        setActive(null);
+        setLoadedKey(null);
+        setReload((n) => n + 1);
+      }
+      toast.error(error instanceof Error ? error.message : "Could not confirm the answer. Check the board before retrying.");
     } finally {
       setPending(false);
     }
@@ -368,6 +399,14 @@ function PlayPage() {
       <a href="/practice/index.html" className="ml-4 inline-flex min-h-11 items-center text-primary underline">Offline practice</a>
     </div>;
   }
+  if (saveKey && loadedKey !== saveKey) {
+    return <PageShell>{loadError ? (
+      <div role="alert">
+        <p>Your saved grid could not be loaded.</p>
+        <Button className="mt-3" onClick={() => setReload((n) => n + 1)}>Retry saved grid</Button>
+      </div>
+    ) : <p role="status">Restoring your saved grid…</p>}</PageShell>;
+  }
   if (!grid) {
     return (
       <PageShell>
@@ -424,7 +463,7 @@ function PlayPage() {
             <span className="font-display text-2xl text-muted-foreground">/9</span>
             <p className="text-[0.65rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">
               {points > 0 ? `${points.toLocaleString()} pts · ` : ""}
-              {9 - filled} guesses left
+              {finished ? "Grid closed" : `${guessesLeft} guesses left`}
             </p>
           </div>
         )}
@@ -460,7 +499,7 @@ function PlayPage() {
         </div>
       )}
 
-      <div className="board-stage mt-6">
+      <div className="board-stage mx-2 mt-6 sm:mx-3">
         <div className="board-tilt board-rim board-wood p-3 sm:p-5">
           <div className="relative grid grid-cols-[minmax(72px,1fr)_repeat(3,1fr)] gap-x-1.5 gap-y-1.5">
             <div />
@@ -485,7 +524,7 @@ function PlayPage() {
                   const cell = board[index]!;
                   const owner = owners[index];
                   const locked =
-                    cell.status !== "empty" ||
+                    finished || cell.status !== "empty" ||
                     (battle && (winner !== null || (mode === "cpu" && turn === "p2")));
                   const isRival = battle && owner === "p2";
                   return (
@@ -545,9 +584,9 @@ function PlayPage() {
       </div>
 
       <div className="mt-5 flex flex-wrap gap-3">
-        <Button variant="outline" onClick={resetLocal}>
+        {!saveKey && <Button variant="outline" onClick={resetLocal}>
           <RotateCcw className="size-4" /> {battle ? "Restart" : "Reset board"}
-        </Button>
+        </Button>}
         {mode === "endless" && (
           <Button onClick={() => void nextEndless()} disabled={generating || !user}>
             <InfinityIcon className="size-4" />{" "}
