@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Lock, Thermometer, Trophy } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -25,7 +25,12 @@ export const Route = createFileRoute("/clue/$sport")({
   component: ClueLadder,
 });
 
-type Puzzle = { puzzle_id: string; sport_name: string; scheduled_for: string | null; clues: string[] };
+type Puzzle = {
+  puzzle_id: string;
+  sport_name: string;
+  scheduled_for: string | null;
+  clues: string[];
+};
 
 async function fetchClue(sport: string): Promise<Puzzle | null> {
   const { data, error } = await supabase.rpc("fz_clue_today", { p_sport: sport });
@@ -35,83 +40,34 @@ async function fetchClue(sport: string): Promise<Puzzle | null> {
 
 function ClueLadder() {
   const { sport } = Route.useParams();
-  const { user } = useAuth();
-  const [shown, setShown] = useState(1);
-  const [guess, setGuess] = useState("");
-  const [hint, setHint] = useState<string | null>(null);
-  const [misses, setMisses] = useState<string[]>([]);
-  const [solved, setSolved] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const { data: puzzle, isLoading, isError, refetch } = useQuery({
+  const { user, loading } = useAuth();
+  const {
+    data: puzzle,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["clue", sport],
     queryFn: () => fetchClue(sport),
   });
 
-  useEffect(() => {
-    setShown(1);
-    setHint(null);
-    setMisses([]);
-    setSolved(null);
-  }, [sport]);
-
-  const score = solved ? (6 - shown) * 100 : (6 - shown) * 100;
-
-  const persist = async (puzzleId: string, didSolve: boolean, revealed: number, allGuesses: string[]) => {
-    if (!user) return;
-    await supabase.from("clue_attempts").upsert(
-      {
-        puzzle_id: puzzleId,
-        user_id: user.id,
-        guesses: allGuesses,
-        clues_revealed: revealed,
-        solved: didSolve,
-        score: didSolve ? (6 - revealed) * 100 : 0,
-        completed_at: didSolve ? new Date().toISOString() : null,
-      },
-      { onConflict: "puzzle_id,user_id" },
+  if (loading || isLoading) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16 text-sm text-muted-foreground">
+        Loading clues…
+      </div>
     );
-  };
-
-  const submit = async () => {
-    if (!puzzle || !guess.trim() || solved) return;
-    setBusy(true);
-    try {
-      const { data, error } = await supabase.rpc("fz_clue_guess", {
-        p_puzzle: puzzle.puzzle_id,
-        p_guess: guess.trim(),
-      });
-      if (error) throw error;
-      const result = data as unknown as { correct: boolean; hint?: string; answer?: string };
-      const allGuesses = [...misses, guess.trim()];
-      if (result.correct) {
-        setSolved(result.answer ?? guess.trim());
-        toast.success(`Correct after ${shown} clue${shown > 1 ? "s" : ""}.`);
-        await persist(puzzle.puzzle_id, true, shown, allGuesses);
-      } else {
-        setMisses(allGuesses);
-        setHint(result.hint ?? "COLD");
-        const next = Math.min(5, shown + 1);
-        setShown(next);
-        await persist(puzzle.puzzle_id, false, next, allGuesses);
-      }
-      setGuess("");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not check that guess.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (isLoading) {
-    return <div className="mx-auto max-w-2xl px-4 py-16 text-sm text-muted-foreground">Loading clues…</div>;
   }
 
   if (isError && !puzzle) {
-    return <section className="mx-auto max-w-2xl px-4 py-16" role="alert">
-      <h1 className="text-3xl">Clues unavailable</h1>
-      <Button className="mt-4" onClick={() => void refetch()}>Retry loading clues</Button>
-    </section>;
+    return (
+      <section className="mx-auto max-w-2xl px-4 py-16" role="alert">
+        <h1 className="text-3xl">Clues unavailable</h1>
+        <Button className="mt-4" onClick={() => void refetch()}>
+          Retry loading clues
+        </Button>
+      </section>
+    );
   }
 
   if (!puzzle) {
@@ -129,27 +85,188 @@ function ClueLadder() {
   }
 
   return (
+    <AttemptLoader
+      key={`${puzzle.puzzle_id}:${user?.id ?? "guest"}`}
+      puzzle={puzzle}
+      sport={sport}
+      userId={user?.id}
+    />
+  );
+}
+
+type Attempt = { shown: number; guesses: string[]; solved: boolean; version: string | null };
+type GameProps = { puzzle: Puzzle; sport: string; userId?: string };
+const fresh: Attempt = { shown: 1, guesses: [], solved: false, version: null };
+
+function AttemptLoader(props: GameProps) {
+  const { puzzle, userId } = props;
+  const saved = useQuery({
+    queryKey: ["clue-attempt", puzzle.puzzle_id, userId],
+    enabled: Boolean(userId),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    queryFn: async (): Promise<Attempt> => {
+      const { data, error } = await supabase
+        .from("clue_attempts")
+        .select("clues_revealed, guesses, solved, updated_at")
+        .eq("puzzle_id", puzzle.puzzle_id)
+        .eq("user_id", userId!)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return fresh;
+      return {
+        shown: Math.max(1, Math.min(puzzle.clues.length, data.clues_revealed)),
+        guesses: Array.isArray(data.guesses)
+          ? data.guesses.filter((g): g is string => typeof g === "string")
+          : [],
+        solved: data.solved,
+        version: data.updated_at,
+      };
+    },
+  });
+  if (userId && saved.isError)
+    return (
+      <section className="mx-auto max-w-xl px-4 py-12" role="alert">
+        <h1 className="text-3xl">Your saved ladder could not be loaded</h1>
+        <Button className="mt-4" onClick={() => void saved.refetch()}>
+          Retry
+        </Button>
+      </section>
+    );
+  if (userId && (saved.isFetching || !saved.data))
+    return (
+      <p role="status" className="mx-auto max-w-xl px-4 py-12">
+        Loading your ladder…
+      </p>
+    );
+  return (
+    <LadderGame {...props} initial={saved.data ?? fresh} reload={() => void saved.refetch()} />
+  );
+}
+
+function LadderGame({
+  puzzle,
+  sport,
+  userId,
+  initial,
+  reload,
+}: GameProps & { initial: Attempt; reload: () => void }) {
+  const [attempt, setAttempt] = useState(initial);
+  const [guess, setGuess] = useState("");
+  const [hint, setHint] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const { shown, solved, guesses } = attempt;
+  const misses = solved ? guesses.slice(0, -1) : guesses;
+  const score = (6 - shown) * 100;
+  const canReveal = shown < puzzle.clues.length;
+
+  const play = async (reveal: boolean) => {
+    const entry = guess.trim();
+    if (lock.current || solved || conflict || (reveal ? !canReveal : !entry)) return;
+    lock.current = true;
+    setBusy(true);
+    try {
+      let correct = false;
+      let feedback = "";
+      let displayName = "";
+      if (!reveal) {
+        const { data, error } = await supabase.rpc("fz_clue_guess", {
+          p_puzzle: puzzle.puzzle_id,
+          p_guess: entry,
+        });
+        if (error) throw error;
+        const result = data as { correct: boolean; hint?: string; answer?: string };
+        if (
+          typeof result?.correct !== "boolean" ||
+          result.hint === "That puzzle is not available."
+        ) {
+          throw new Error("This puzzle could not be checked. Refresh to load the current ladder.");
+        }
+        correct = result.correct;
+        feedback = result.hint ?? "";
+        displayName = result.answer ?? entry;
+      }
+      const next: Attempt = {
+        guesses: reveal ? guesses : [...guesses, entry],
+        shown: !correct && canReveal ? shown + 1 : shown,
+        solved: correct,
+        version: attempt.version,
+      };
+      if (userId) {
+        const row = {
+          user_id: userId,
+          puzzle_id: puzzle.puzzle_id,
+          guesses: next.guesses,
+          clues_revealed: next.shown,
+          solved: correct,
+          score: correct ? score : 0,
+          completed_at: correct ? new Date().toISOString() : null,
+        };
+        const table = supabase.from("clue_attempts");
+        const write = attempt.version
+          ? table
+              .update(row)
+              .eq("user_id", userId)
+              .eq("puzzle_id", puzzle.puzzle_id)
+              .eq("updated_at", attempt.version)
+          : table.insert(row);
+        const { data, error } = await write.select("updated_at").maybeSingle();
+        if (error?.code === "23505" || (!error && !data)) {
+          setConflict(true);
+          return;
+        }
+        if (error || !data) throw new Error("Could not save your turn. Try again.");
+        next.version = data.updated_at;
+      }
+      setAttempt(next);
+      if (!reveal) {
+        setHint(feedback);
+        setAnswer(displayName);
+        setGuess("");
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not check your guess. Try again.",
+      );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
     <div className="mx-auto w-full max-w-2xl px-4 py-8">
-      <div className="flex items-start justify-between gap-4">
+      <div className="panel flex items-start justify-between gap-4 border-primary/25 bg-gradient-to-br from-primary/10 to-surface p-5 sm:p-7">
         <div>
           <p className="eyebrow">Daily clue ladder</p>
           <h1 className="mt-2 text-4xl">{puzzle.sport_name}</h1>
-          {puzzle.scheduled_for && <p className="mt-2 text-sm text-muted-foreground">Puzzle date · <time dateTime={puzzle.scheduled_for}>{puzzle.scheduled_for}</time></p>}
+          {puzzle.scheduled_for && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              Puzzle date · <time dateTime={puzzle.scheduled_for}>{puzzle.scheduled_for}</time>
+            </p>
+          )}
         </div>
         <div className="text-right">
           <span className="font-display text-4xl text-gold">{score}</span>
           <p className="text-[0.62rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-            Points on offer
+            {solved ? "Points earned" : "Points on offer"}
           </p>
         </div>
       </div>
 
       <h2 className="mt-8 text-3xl">Who is the athlete?</h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        Clues get easier — but every reveal costs you 100 points.
+        A miss or a reveal opens the next clue and costs 100 points.
       </p>
 
-      <ol className="mt-6 space-y-2">
+      <p aria-live="polite" className="mt-5 text-sm font-bold text-primary">
+        Clue {shown} of {puzzle.clues.length}
+      </p>
+      <ol className="mt-2 space-y-2">
         {puzzle.clues.map((clue, i) => {
           const open = i < shown;
           return (
@@ -166,7 +283,9 @@ function ClueLadder() {
               >
                 {i + 1}
               </span>
-              <span className={`flex-1 text-xs font-semibold ${open ? "" : "text-muted-foreground"}`}>
+              <span
+                className={`flex-1 text-sm font-semibold ${open ? "" : "text-muted-foreground"}`}
+              >
                 {open ? clue : "Clue locked"}
               </span>
               {!open && <Lock className="size-4 text-muted-foreground" />}
@@ -176,7 +295,10 @@ function ClueLadder() {
       </ol>
 
       {hint && !solved && (
-        <div className="mt-4 flex items-center gap-2 rounded-xl border border-gold/40 bg-gold/10 p-3 text-xs font-semibold">
+        <div
+          role="status"
+          className="mt-4 flex items-center gap-2 rounded-xl border border-gold/40 bg-gold/10 p-3 text-xs font-semibold"
+        >
           <Thermometer className="size-4 text-gold" />
           {hint}
         </div>
@@ -185,7 +307,7 @@ function ClueLadder() {
       {solved ? (
         <div className="panel mt-6 p-6 text-center">
           <Trophy className="mx-auto size-7 text-gold" />
-          <p className="mt-3 font-display text-3xl">{solved}</p>
+          <p className="mt-3 font-display text-3xl">{answer || guesses.at(-1) || "Solved"}</p>
           <p className="mt-1 text-sm text-muted-foreground">
             Solved with {shown} clue{shown > 1 ? "s" : ""} revealed · {score} points
           </p>
@@ -198,37 +320,45 @@ function ClueLadder() {
       ) : (
         <>
           <form
-            className="mt-6 flex gap-2"
+            className="mt-6 flex flex-wrap gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              void submit();
+              void play(false);
             }}
           >
             <Input
+              aria-label="Athlete name"
+              className="min-h-11 min-w-40 flex-1"
+              disabled={busy || conflict}
               value={guess}
               onChange={(e) => setGuess(e.target.value)}
               placeholder="Type an athlete's name…"
             />
-            <Button type="submit" disabled={busy || !guess.trim()}>
-              Guess
+            <Button type="submit" className="min-h-11" disabled={busy || conflict || !guess.trim()}>
+              {busy ? "Checking…" : "Guess"}
             </Button>
           </form>
           <button
             type="button"
-            onClick={() => setShown((x) => Math.min(5, x + 1))}
-            className="mt-3 w-full text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground hover:text-foreground"
+            disabled={!canReveal || busy || conflict}
+            onClick={() => void play(true)}
+            className="mt-3 min-h-11 w-full rounded-xl border border-border disabled:opacity-60 text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground hover:text-foreground"
           >
-            Reveal next clue
+            {canReveal ? "Reveal next clue (−100 points)" : "All clues revealed"}
           </button>
         </>
       )}
 
-      {misses.length > 0 && (
-        <p className="mt-5 text-xs text-muted-foreground">
-          Tried: {misses.join(", ")}
-        </p>
+      {conflict && (
+        <div role="alert" className="panel mt-4 p-4">
+          This ladder changed in another session.{" "}
+          <Button onClick={reload}>Load saved progress</Button>
+        </div>
       )}
-      {!user && (
+      {misses.length > 0 && (
+        <p className="mt-5 text-xs text-muted-foreground">Tried: {misses.join(", ")}</p>
+      )}
+      {!userId && (
         <p className="mt-4 text-xs text-muted-foreground">
           <Link to="/auth" className="text-primary underline">
             Sign in
