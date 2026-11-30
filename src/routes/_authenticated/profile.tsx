@@ -113,7 +113,8 @@ function ProfilePage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-10">
+    <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:py-10">
+      <header className="overflow-hidden rounded-3xl border border-primary/30 bg-gradient-to-br from-surface-strong via-surface to-background px-5 py-6 shadow-xl sm:p-8">
       <p className="eyebrow">Player dashboard</p>
       <div className="mt-6 flex items-center gap-4">
         {data?.avatarUrl ? (
@@ -126,7 +127,7 @@ function ProfilePage() {
           <Avatar id={avatar} size={64} />
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="break-words text-3xl">{displayName ?? "Fanzeno player"}</h1>
+          <h1 className="break-words text-4xl sm:text-5xl">{displayName ?? "Fanzeno player"}</h1>
           <p className="break-all text-xs text-muted-foreground">{user?.email}</p>
         </div>
       </div>
@@ -141,8 +142,7 @@ function ProfilePage() {
         </Link>
         <Link className="play-lane" to="/answer-reviews"><Brain />Answer reviews</Link>
       </nav>
-      {user && <RecentGrids userId={user.id} />}
-      {user && <MyRooms userId={user.id} />}
+      </header>
       {isError && (
         <p className="mt-5 text-sm" role="alert">
           Your stats could not refresh.{" "}
@@ -156,6 +156,8 @@ function ProfilePage() {
         <Stat value={data ? String(bestStreak) : "—"} label="Longest current streak" />
         <Stat value={data ? String(cluePoints) : "—"} label="Clue points" />
       </div>
+
+      {user && <div className="grid items-start gap-x-5 lg:grid-cols-[3fr_2fr]"><RecentGrids userId={user.id} /><MyRooms userId={user.id} /></div>}
 
       {(data?.abilities.length ?? 0) > 0 && (
         <>
@@ -327,15 +329,16 @@ function Stat({ value, label }: { value: string; label: string }) {
 }
 
 function RecentGrids({ userId }: { userId: string }) {
+  const [filter, setFilter] = useState<"all" | "active" | "completed">("all");
   const query = useQuery({
-    queryKey: ["recent-grids", userId],
+    queryKey: ["recent-grids", userId, filter],
     queryFn: async () => {
       const { data } = await supabase
         .from("games")
         .select("id, grid_id, mode, status, score, points, grids!inner(sports!inner(slug, name))")
         .eq("player_one", userId)
         .in("mode", ["daily", "endless"])
-        .in("status", ["active", "completed"])
+        .in("status", filter === "all" ? ["active", "completed"] : [filter])
         .order("started_at", { ascending: false })
         .limit(6)
         .throwOnError();
@@ -347,6 +350,14 @@ function RecentGrids({ userId }: { userId: string }) {
       <h2 id="recent-grid-heading" className="text-2xl">
         Your recent grids
       </h2>
+      <div role="group" aria-label="Filter saved grids" className="mt-3 flex flex-wrap gap-1">
+        {(["all", "active", "completed"] as const).map((value) => (
+          <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}
+            className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold aria-pressed:border-primary/50 aria-pressed:bg-primary/15 aria-pressed:text-primary">
+            {{ all: "Recent", active: "In progress", completed: "Completed" }[value]}
+          </button>
+        ))}
+      </div>
       {query.isPending ? (
         <p role="status">Loading saved grids…</p>
       ) : query.isError ? (
@@ -384,7 +395,8 @@ function RecentGrids({ userId }: { userId: string }) {
         </ul>
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">
-          Your daily and endless grids appear here after your first saved answer.
+          {filter === "active" ? "You have no grids in progress." : filter === "completed" ? "You haven’t finished a saved grid yet." : "Your daily and endless grids appear here after your first saved answer."}
+          {" "}<Link className="inline-flex min-h-11 items-center text-primary underline" to="/arcade">Explore the arcade</Link>
         </p>
       )}
     </section>
