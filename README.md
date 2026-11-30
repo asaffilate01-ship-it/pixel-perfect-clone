@@ -32,3 +32,15 @@ The [Lovable project](https://lovable.dev/projects/4e35e2ad-84ba-420e-a0d7-2ccf4
 ## Source assets
 
 Original abstract game artwork and shapes are used in place of protected logos, athlete photos and team crests.
+
+### Editorial assistant tools
+
+For a local MCP client, set the stdio command to `uv` with arguments
+`run`, `--script`, and the absolute path to `scripts/editorial_mcp.py`.
+The machine needs Node 22+ on its PATH. The server uses the checkout containing the script.
+
+Editors can ask their assistant to run `audit_question_bank` for seed consistency
+or `check_drogba_scoring` for the public scorer regression. Both return a pass flag
+and the underlying check output. The first checks source-link presence. Verifying the
+sporting fact still requires reading the source. The second uses the project's public
+configuration in `.env`. Neither tool changes questions, publishes answers or calls a model.
