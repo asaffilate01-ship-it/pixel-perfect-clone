@@ -14,7 +14,14 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { QuestionReviewPanel } from "@/components/admin/QuestionReviewPanel";
 
+const sections = ["grids", "athletes", "criteria", "sports", "questions", "rooms", "reports"] as const;
+type Section = (typeof sections)[number];
+
 export const Route = createFileRoute("/_authenticated/admin")({
+  validateSearch: (raw: Record<string, unknown>): { section?: Section } => {
+    const section = sections.find((value) => value === raw.section);
+    return section ? { section } : {};
+  },
   head: () => ({
     meta: [
       { title: "Ops console — Fanzeno" },
@@ -73,6 +80,8 @@ async function fetchCriteria() {
 }
 
 function AdminPage() {
+  const { section = "grids" } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { isStaff, loading } = useAuth();
 
   if (loading) {
@@ -96,10 +105,15 @@ function AdminPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-10">
-      <p className="eyebrow">Ops console</p>
-      <h1 className="mt-3 text-4xl">Staff dashboard</h1>
+      <header className="rounded-3xl border border-gold/30 bg-gradient-to-br from-gold/10 via-surface to-background p-6 sm:p-8">
+        <p className="eyebrow">Ops console</p>
+        <h1 className="mt-2 text-4xl sm:text-5xl">Staff dashboard</h1>
+      </header>
 
-      <Tabs defaultValue="grids" className="mt-7">
+      <Tabs value={section} activationMode="manual" onValueChange={(value) => {
+        const next = sections.find((item) => item === value);
+        if (next) void navigate({ search: { section: next }, resetScroll: false });
+      }} className="mt-5">
         <TabsList
           aria-label="Staff sections"
           className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-7 [&_button]:min-h-11"
