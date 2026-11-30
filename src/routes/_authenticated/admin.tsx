@@ -19,7 +19,7 @@ type Section = (typeof sections)[number];
 
 export const Route = createFileRoute("/_authenticated/admin")({
   validateSearch: (raw: Record<string, unknown>): { section?: Section } => {
-    const section = sections.find((value) => value === raw.section);
+    const section = sections.find((value) => value === raw["section"]);
     return section ? { section } : {};
   },
   head: () => ({
