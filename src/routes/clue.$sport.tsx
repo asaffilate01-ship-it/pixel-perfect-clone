@@ -95,7 +95,7 @@ function ClueLadder() {
 }
 
 type Attempt = { shown: number; guesses: string[]; solved: boolean; version: string | null };
-type GameProps = { puzzle: Puzzle; sport: string; userId?: string };
+type GameProps = { puzzle: Puzzle; sport: string; userId: string | undefined };
 const fresh: Attempt = { shown: 1, guesses: [], solved: false, version: null };
 
 function AttemptLoader(props: GameProps) {
