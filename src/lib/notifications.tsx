@@ -10,6 +10,7 @@ export type Notification = {
   title: string;
   body: string;
   route: string | null;
+  report_id: string | null;
   read_at: string | null;
   created_at: string;
 };
@@ -84,7 +85,7 @@ export function useInboxBell() {
   return { unread: count.data ?? 0 };
 }
 
-export type InboxFilter = "all" | "unread" | "turn" | "room";
+export type InboxFilter = "all" | "unread" | "turn" | "room" | "reviews";
 const pageSize = 25;
 type Cursor = Pick<Notification, "created_at" | "id">;
 
@@ -102,10 +103,12 @@ export function useNotifications(filter: InboxFilter) {
     queryFn: async ({ pageParam }) => {
       let request = supabase
         .from("user_notifications")
-        .select("id, kind, title, body, route, read_at, created_at")
+        .select("id, kind, title, body, route, report_id:payload->>report_id, read_at, created_at")
         .eq("user_id", id!);
       if (filter === "unread") request = request.is("read_at", null);
       if (filter === "room" || filter === "turn") request = request.eq("kind", filter);
+      if (filter === "reviews")
+        request = request.eq("kind", "system").eq("route", "/answer-reviews");
       if (pageParam) {
         const { created_at, id: lastId } = pageParam;
         request = request.or(

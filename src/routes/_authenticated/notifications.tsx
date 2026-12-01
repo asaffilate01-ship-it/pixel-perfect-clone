@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Bell, BellOff, Check, Dices, Flame, Radio, Sparkles, Trophy } from "lucide-react";
@@ -106,6 +107,7 @@ function NotificationsPage() {
             ["unread", "Unread"],
             ["turn", "Turns"],
             ["room", "Room invitations"],
+            ["reviews", "Answer reviews"],
           ] as const
         ).map(([value, label]) => (
           <Button
@@ -153,7 +155,9 @@ function NotificationsPage() {
               ? "You’re all caught up."
               : filter === "room"
                 ? "No room invitations yet."
-                : "No turn alerts yet."}
+                : filter === "reviews"
+                  ? "No answer review decisions yet."
+                  : "No turn alerts yet."}
           </p>
         )}
         {items.map((n) => {
@@ -185,6 +189,24 @@ function NotificationsPage() {
             </>
           );
           const cls = `panel flex w-full items-center gap-3 p-4 text-left transition-colors hover:border-primary/60 ${unreadRow ? "border-primary/40" : ""}`;
+          if (
+            n.kind === "system" &&
+            n.route === "/answer-reviews" &&
+            z.string().uuid().safeParse(n.report_id).success &&
+            n.report_id
+          ) {
+            return (
+              <Link
+                key={n.id}
+                to="/answer-reviews"
+                search={{ report: n.report_id }}
+                className={cls}
+                onClick={() => void markRead(n.id)}
+              >
+                {inner}
+              </Link>
+            );
+          }
           return n.route ? (
             <Link key={n.id} to={n.route} className={cls} onClick={() => void markRead(n.id)}>
               {inner}
