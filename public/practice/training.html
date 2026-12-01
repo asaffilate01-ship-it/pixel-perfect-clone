@@ -10,8 +10,8 @@
   </head>
   <body>
     <header>
-      <a class="brand" href="/">FANZENO<span>.</span></a
-      ><a href="./index.html">Kit Pairs</a><a href="/arcade">Back to arcade ↗</a>
+      <a class="brand" href="/" data-online-href="/">FANZENO<span>.</span></a
+      ><a href="./index.html">Kit Pairs</a><a href="/arcade" data-online-href="/arcade">Back to arcade ↗</a>
     </header>
     <main>
       <section class="intro">
@@ -22,6 +22,7 @@
           warm-up to a match situation in three drills.
         </p>
         <p id="offline" role="status">Preparing the practice packs for offline play…</p>
+        <button id="retry-offline" type="button" hidden>Retry offline download</button>
         <p id="save-status" role="status"></p>
       </section>
       <section class="table drills" aria-label="Training round">

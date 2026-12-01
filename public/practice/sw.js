@@ -1,5 +1,5 @@
 // This worker controls only the public practice directory. Account pages and API data never enter this cache.
-const cacheName = "fanzeno-kit-pairs-v3";
+const cacheName = "fanzeno-kit-pairs-v4";
 const files = [
   "index.html",
   "practice.css",
@@ -44,4 +44,23 @@ self.addEventListener("fetch", (event) => {
         .then(async (cache) => (await cache.match(key)) ?? fetch(event.request)),
     );
   }
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "check-practice-pack" || !event.ports[0]) return;
+  event.waitUntil((async () => {
+    let ready = false;
+    try {
+      const cache = await caches.open(cacheName);
+      const entries = await Promise.all(files.map((file) => cache.match(file)));
+      const missing = files.filter((_, index) => !entries[index]);
+      if (missing.length) {
+        if (!event.data.repair) return;
+        await cache.addAll(missing);
+      }
+      ready = true;
+    } finally {
+      event.ports[0].postMessage(ready);
+    }
+  })().catch(() => {}));
 });
