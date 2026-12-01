@@ -16,9 +16,11 @@ async function read(path, body) {
   if (!response.ok) throw new Error(`Public scorer returned HTTP ${response.status}.`);
   return response.json();
 }
-const [grid] = await read(
-  "grids?select=id,row_criteria,column_criteria,sports!inner(slug)&sports.slug=eq.football&scheduled_for=eq.2026-09-02&published_at=not.is.null",
+const grids = await read(
+  "grids?select=id,scheduled_for,row_criteria,column_criteria,sports!inner(slug)&sports.slug=eq.football&scheduled_for=in.(2026-09-01,2026-09-02)&published_at=not.is.null",
 );
+for (const date of ["2026-09-01", "2026-09-02"]) {
+const grid = grids.find((candidate) => candidate.scheduled_for === date);
 if (!grid) throw new Error("The published football grid was unavailable.");
 const ids = [...grid.row_criteria, ...grid.column_criteria];
 const labels = new Map(
@@ -27,7 +29,11 @@ const labels = new Map(
     c.label,
   ]),
 );
-const tests = [
+const tests = date === "2026-09-01" ? [
+  ["Won the Champions League", "Managed by Jose Mourinho", true],
+  ["100+ Premier League appearances", "Managed by Jose Mourinho", true],
+  ["Won the Champions League", "Represented France", false],
+] : [
   ["Played for Chelsea", "Won the Champions League", true],
   ["Played for Chelsea", "100+ Premier League appearances", true],
   ["Represented France", "Won the Champions League", false],
@@ -45,8 +51,9 @@ for (const [row, col, expected] of tests) {
     const passed =
       answer?.accepted === expected && (!expected || answer.athlete_name === "Didier Drogba");
     console.log(
-      `${passed ? "PASS" : "FAIL"} | ${row} × ${col} | ${guess} | expected ${expected}, received ${answer?.accepted}`,
+      `${passed ? "PASS" : "FAIL"} | ${date} | ${row} × ${col} | ${guess} | expected ${expected}, received ${answer?.accepted}`,
     );
     if (!passed) process.exitCode = 1;
   }
+}
 }
