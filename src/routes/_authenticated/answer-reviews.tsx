@@ -1,11 +1,16 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { z } from "zod";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated/answer-reviews")({
+  validateSearch: (raw: Record<string, unknown>): { report?: string } => {
+    const result = z.string().uuid().safeParse(raw["report"]);
+    return result.success ? { report: result.data } : {};
+  },
   head: () => ({
     meta: [{ title: "Your answer reviews — Fanzeno" }, { name: "robots", content: "noindex" }],
   }),
@@ -21,10 +26,11 @@ type Filter = "all" | keyof typeof labels;
 type Cursor = { id: string; created_at: string };
 
 function AnswerReviews() {
+  const { report: reportId } = Route.useSearch();
   const { user } = useAuth();
   const [filter, setFilter] = useState<Filter>("all");
   const reports = useInfiniteQuery({
-    queryKey: ["my-grid-reports", user?.id, "history", filter],
+    queryKey: ["my-grid-reports", user?.id, "history", reportId ?? filter],
     enabled: !!user,
     initialPageParam: null as Cursor | null,
     queryFn: async ({ pageParam }) => {
@@ -32,7 +38,8 @@ function AnswerReviews() {
         .from("answer_reports")
         .select("id,grid_id,cell_index,guess,reason,status,created_at,grids(sports(slug,name))")
         .eq("reporter_id", user!.id);
-      if (filter !== "all") query = query.eq("status", filter);
+      if (reportId) query = query.eq("id", reportId);
+      else if (filter !== "all") query = query.eq("status", filter);
       if (pageParam)
         query = query.or(
           `created_at.lt.${pageParam.created_at},and(created_at.eq.${pageParam.created_at},id.lt.${pageParam.id})`,
@@ -40,7 +47,7 @@ function AnswerReviews() {
       const { data } = await query
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
-        .limit(21)
+        .limit(reportId ? 1 : 21)
         .throwOnError();
       const items = data.slice(0, 20);
       return { items, next: data.length > 20 ? items[19] : null };
@@ -53,26 +60,38 @@ function AnswerReviews() {
       <Link to="/profile" className="inline-flex min-h-11 items-center text-primary underline">
         Player dashboard
       </Link>
-      <h1 className="mt-2 text-4xl">Your answer reviews</h1>
+      <h1 className="mt-2 text-4xl">
+        {reportId ? "Answer review decision" : "Your answer reviews"}
+      </h1>
       <p className="mt-2 text-sm text-muted-foreground">
         Track the guesses you sent to the editorial team. A decision records the review outcome.
         Game scores are recorded separately.
       </p>
-      <label className="mt-5 flex flex-wrap items-center gap-2">
-        Report status
-        <select
-          value={filter}
-          onChange={(e) => setFilter(e.target.value as Filter)}
-          className="min-h-11 rounded-lg border bg-background px-3"
+      {reportId ? (
+        <Link
+          to="/answer-reviews"
+          search={{}}
+          className="mt-3 inline-flex min-h-11 items-center text-primary underline"
         >
-          <option value="all">All reports</option>
-          {Object.entries(labels).map(([value, label]) => (
-            <option value={value} key={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
+          View all answer reviews
+        </Link>
+      ) : (
+        <label className="mt-5 flex flex-wrap items-center gap-2">
+          Report status
+          <select
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as Filter)}
+            className="min-h-11 rounded-lg border bg-background px-3"
+          >
+            <option value="all">All reports</option>
+            {Object.entries(labels).map(([value, label]) => (
+              <option value={value} key={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {reports.isPending ? (
         <p role="status" className="mt-4">
           Loading reviews…
@@ -84,9 +103,11 @@ function AnswerReviews() {
         </div>
       ) : !items.length ? (
         <p className="panel mt-4 p-4">
-          {filter === "all"
-            ? "You haven’t submitted an answer for review yet."
-            : "No reports with this status."}
+          {reportId
+            ? "This report is unavailable for this account."
+            : filter === "all"
+              ? "You haven’t submitted an answer for review yet."
+              : "No reports with this status."}
         </p>
       ) : (
         <ul className="mt-4 space-y-3">
