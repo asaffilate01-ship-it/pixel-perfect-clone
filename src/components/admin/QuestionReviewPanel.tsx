@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { BookOpenCheck, Check, ExternalLink, Flag, Gem, ShieldCheck, Undo2, X } from "lucide-react";
@@ -8,17 +8,25 @@ import { Input } from "@/components/ui/input";
 
 type Status = "pending" | "verified";
 
-async function fetchQuestions(status: Status) {
-  const { data, error } = await supabase
+type Cursor = { created_at: string; id: string };
+async function fetchQuestions(status: Status, cursor: Cursor | null) {
+  let query = supabase
     .from("question_bank")
     .select(
-      "id, prompt_i18n, clue_i18n, answer_display_i18n, answer_rule, category_key, format_key, difficulty_percentile, source_url, source_title, reviewed_at, verification_status, sports!inner(name)",
+      "id, created_at, prompt_i18n, clue_i18n, answer_display_i18n, answer_rule, category_key, format_key, difficulty_percentile, source_id, source_url, source_title, reviewed_at, verification_status, sports!inner(name)",
     )
-    .eq("verification_status", status)
+    .eq("verification_status", status);
+  if (cursor)
+    query = query.or(
+      `created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id})`,
+    );
+  const { data, error } = await query
     .order("created_at", { ascending: false })
-    .limit(80);
+    .order("id", { ascending: false })
+    .limit(26);
   if (error) throw error;
-  return data ?? [];
+  const items = data.slice(0, 25);
+  return { items, next: data.length > 25 ? items[24] : undefined };
 }
 
 function en(v: unknown) {
@@ -51,13 +59,22 @@ async function fetchAnswerChallenges(): Promise<AnswerChallenge[]> {
 /** Provenance-gated question review: publish only when a source URL and accepted answers exist (v0.20). */
 export function QuestionReviewPanel() {
   const [status, setStatus] = useState<Status>("pending");
-  const { data, isLoading, refetch } = useQuery({
+  const questions = useInfiniteQuery({
     queryKey: ["admin-questions", status],
-    queryFn: () => fetchQuestions(status),
+    initialPageParam: null as Cursor | null,
+    queryFn: ({ pageParam }) => fetchQuestions(status, pageParam),
+    getNextPageParam: (page) => page.next,
   });
+  const { isLoading, isError, refetch } = questions;
+  const data = questions.data?.pages.flatMap((page) => page.items);
   const [busy, setBusy] = useState<string | null>(null);
-  const [grantEmail, setGrantEmail] = useState("");
-  const { data: challenges, refetch: refetchChallenges } = useQuery({
+  const [grantName, setGrantName] = useState("");
+  const {
+    data: challenges,
+    isPending: challengesLoading,
+    isError: challengesError,
+    refetch: refetchChallenges,
+  } = useQuery({
     queryKey: ["answer-challenges"],
     queryFn: fetchAnswerChallenges,
   });
@@ -76,23 +93,32 @@ export function QuestionReviewPanel() {
   };
 
   const grant = async () => {
-    const term = grantEmail.trim();
-    if (!term) return;
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("id, display_name")
-      .ilike("display_name", term)
-      .maybeSingle();
-    if (!profile) {
-      toast.error("No player with that display name");
-      return;
+    const term = grantName.trim();
+    if (!term || busy) return;
+    setBusy("grant");
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, display_name")
+        .eq("display_name", term)
+        .limit(2);
+      if (error) throw error;
+      if (!data?.length) return void toast.error("No player has that exact display name.");
+      if (data.length > 1)
+        return void toast.error("More than one player has this name. Choose a unique recipient.");
+      const profile = data[0]!;
+      const result = await supabase.rpc("grant_pro_lifetime", {
+        p_user_id: profile.id,
+        p_reason: "ops console grant",
+      });
+      if (result.error) throw result.error;
+      toast.success(`Lifetime Pro granted to ${profile.display_name}`);
+      setGrantName("");
+    } catch {
+      toast.error("Couldn’t complete the grant. Check the player’s entitlement before retrying.");
+    } finally {
+      setBusy(null);
     }
-    const { error } = await supabase.rpc("grant_pro_lifetime", {
-      p_user_id: profile.id,
-      p_reason: "ops console grant",
-    });
-    if (error) toast.error(error.message);
-    else toast.success(`Lifetime Pro granted to ${profile.display_name}`);
   };
 
   const resolveChallenge = async (id: string, accept: boolean) => {
@@ -118,10 +144,23 @@ export function QuestionReviewPanel() {
           <Flag className="size-4 text-gold" />
           <span className="font-display text-xl">Answer challenges</span>
           <span className="ml-auto rounded-full bg-gold/10 px-2 py-1 text-xs font-bold text-gold">
-            {(challenges ?? []).length} pending
+            {challenges ? `${challenges.length === 100 ? "100+" : challenges.length} pending` : "—"}
           </span>
         </div>
-        {(challenges ?? []).length === 0 && (
+        {challengesLoading && (
+          <p role="status" className="p-4">
+            Loading answer challenges…
+          </p>
+        )}
+        {challengesError && (
+          <div role="alert" className="p-4">
+            Couldn’t refresh challenges.{" "}
+            <Button variant="outline" onClick={() => void refetchChallenges()}>
+              Retry challenges
+            </Button>
+          </div>
+        )}
+        {!challengesError && challenges?.length === 0 && (
           <p className="px-5 py-4 text-sm text-muted-foreground">
             No challenged answers awaiting review.
           </p>
@@ -146,15 +185,17 @@ export function QuestionReviewPanel() {
             <div className="mt-3 flex gap-2">
               <Button
                 size="sm"
-                disabled={busy === challenge.id}
+                className="min-h-11"
+                disabled={busy !== null}
                 onClick={() => void resolveChallenge(challenge.id, true)}
               >
                 <Check className="size-4" /> Accept answer
               </Button>
               <Button
                 size="sm"
+                className="min-h-11"
                 variant="outline"
-                disabled={busy === challenge.id}
+                disabled={busy !== null}
                 onClick={() => void resolveChallenge(challenge.id, false)}
               >
                 <X className="size-4" /> Reject
@@ -173,6 +214,7 @@ export function QuestionReviewPanel() {
               <Button
                 key={s}
                 size="sm"
+                className="min-h-11"
                 variant={status === s ? "default" : "outline"}
                 onClick={() => setStatus(s)}
               >
@@ -182,13 +224,21 @@ export function QuestionReviewPanel() {
           </div>
         </div>
         {isLoading && <p className="px-5 py-4 text-sm text-muted-foreground">Loading…</p>}
-        {!isLoading && (data ?? []).length === 0 && (
+        {isError && !questions.isFetchNextPageError && (
+          <div role="alert" className="p-4">
+            Couldn’t refresh the question bank.{" "}
+            <Button variant="outline" onClick={() => void refetch()}>
+              Retry questions
+            </Button>
+          </div>
+        )}
+        {!isError && !isLoading && data?.length === 0 && (
           <p className="px-5 py-4 text-sm text-muted-foreground">Nothing {status} right now.</p>
         )}
         {(data ?? []).map((q) => {
           const accepted = ((q.answer_rule as { accepted?: string[] } | null)?.accepted ??
             []) as string[];
-          const ready = Boolean(q.source_url) && accepted.length > 0;
+          const ready = Boolean(q.source_id && q.source_url) && accepted.length > 0;
           return (
             <div key={q.id} className="px-5 py-4">
               <div className="flex flex-wrap items-start gap-3">
@@ -207,6 +257,9 @@ export function QuestionReviewPanel() {
                       </>
                     )}
                   </p>
+                  {!q.source_id && (
+                    <p className="text-xs text-destructive">Source record missing</p>
+                  )}
                   {en(q.clue_i18n) && (
                     <p className="text-xs text-muted-foreground">Clue: {en(q.clue_i18n)}</p>
                   )}
@@ -226,7 +279,8 @@ export function QuestionReviewPanel() {
                 {status === "pending" ? (
                   <Button
                     size="sm"
-                    disabled={!ready || busy === q.id}
+                    className="min-h-11"
+                    disabled={!ready || busy !== null}
                     onClick={() => void act(q.id, "publish_question")}
                   >
                     <ShieldCheck className="size-4" /> Publish
@@ -234,8 +288,9 @@ export function QuestionReviewPanel() {
                 ) : (
                   <Button
                     size="sm"
+                    className="min-h-11"
                     variant="outline"
-                    disabled={busy === q.id}
+                    disabled={busy !== null}
                     onClick={() => void act(q.id, "unpublish_question")}
                   >
                     <Undo2 className="size-4" /> Unpublish
@@ -245,6 +300,25 @@ export function QuestionReviewPanel() {
             </div>
           );
         })}
+        {questions.isFetchNextPageError && (
+          <p role="alert" className="px-5 py-2">
+            Older questions could not be loaded.
+          </p>
+        )}
+        {questions.hasNextPage && (
+          <Button
+            variant="outline"
+            className="m-4 min-h-11"
+            disabled={questions.isFetching}
+            onClick={() => void questions.fetchNextPage({ cancelRefetch: false })}
+          >
+            {questions.isFetchingNextPage
+              ? "Loading older questions…"
+              : questions.isFetchNextPageError
+                ? "Retry older questions"
+                : "Load older questions"}
+          </Button>
+        )}
       </div>
 
       <div className="panel mt-5 p-5">
@@ -258,12 +332,12 @@ export function QuestionReviewPanel() {
         </p>
         <div className="mt-3 flex gap-2">
           <Input
-            value={grantEmail}
-            onChange={(e) => setGrantEmail(e.target.value)}
-            placeholder="Player display name"
+            value={grantName}
+            onChange={(e) => setGrantName(e.target.value)}
+            placeholder="Exact player display name"
             aria-label="Player display name"
           />
-          <Button onClick={() => void grant()} disabled={!grantEmail.trim()}>
+          <Button onClick={() => void grant()} disabled={busy !== null || !grantName.trim()}>
             Grant
           </Button>
         </div>
