@@ -44,8 +44,14 @@ async def audit_question_bank() -> CheckResult:
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
 async def check_drogba_scoring() -> CheckResult:
-    """Check the live public scorer for both Drogba spellings on two Chelsea cells and one France control."""
+    """Check the live public scorer for both Drogba spellings across two grids, including France negative controls."""
     return await run_check("--env-file=.env", "scripts/check-reviewed-football-grid.mjs")
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+async def check_offline_publication() -> CheckResult:
+    """Compare published practice games, scripts and styles with this checkout."""
+    return await run_check("scripts/check-offline-publication.mjs")
 
 
 if __name__ == "__main__":

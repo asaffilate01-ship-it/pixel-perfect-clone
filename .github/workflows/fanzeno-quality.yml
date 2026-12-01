@@ -25,6 +25,8 @@ jobs:
         run: bunx tsc --noEmit
       - name: Build production client and server
         run: bun run build
+      - name: Verify both offline games are packaged intact
+        run: diff -r public/practice .output/public/practice
 
   saved-grid-scoring:
     runs-on: ubuntu-latest
