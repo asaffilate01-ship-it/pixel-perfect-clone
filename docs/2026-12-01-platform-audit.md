@@ -14,10 +14,12 @@
 ## Comparisons and implementation choices
 
 - Sporcle distinguishes creators from editors and curators. Fanzeno should document who owns publication and entitlement decisions before expanding the role matrix. [Sporcle Support](https://support.sporcle.com/hc/en-us/articles/34080259890701-Is-there-a-limit-to-the-number-of-quizzes-I-can-create)
-- Lichess exposes dedicated puzzle history and training dashboard operations. Fanzeno already has grid history. A cross-mode activity view covering clues and multiplayer remains a competitive gap. [Lichess API](https://lichess-org.github.io/api/)
+- Lichess exposes dedicated puzzle history and training dashboard operations. Fanzeno already has grid history. Player profiles now also expose Clue Ladder rounds and room history. A training dashboard showing progress across sessions remains a competitive gap. [Lichess API](https://lichess-org.github.io/api/)
 - The MCP Python SDK and OpenAI Agents SDK support structured outputs. A model could draft a disputed-answer summary from the check output and cited evidence. Evaluate drafts against adjudicated disputes, including wrong-but-plausible names and correct aliases, before enabling a provider. Keep publishing and scoring with the existing authorised services. [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) · [OpenAI Agents SDK](https://github.com/openai/openai-agents-python)
 - Database row policies provide enforcement at the data boundary. UI role checks control presentation. [Supabase row-level security](https://supabase.com/features/row-level-security)
 
 ## Production acceptance
 
-Apply the reviewed answer migration in the Fanzeno Lovable project and run `npm run check:live-answers`. Acceptance requires both Drogba spellings to pass both Chelsea intersections and fail the France control. Verify the published client and the database separately.
+The public football scorer passed all 12 cases on 1 December. Both Drogba spellings passed the qualifying cells on the 1 and 2 September grids and failed their France controls. The broader automated content audit checks aliases, links and conflicts. Factual verification still depends on reviewing each source.
+
+The arcade lists Kit Pairs and Score School with an offline filter. Desktop Chromium at 320, 768 and 1440 CSS pixels passed keyboard board entry, offline navigation between games, drill submission and saved-result recovery against local static assets. All nine practice URLs returned HTTP 404 on the public Lovable site. A current server score and a current web client are separate release checks. After publishing, run `node scripts/check-offline-publication.mjs` and verify a first visit and offline relaunch on physical iOS and Android devices.

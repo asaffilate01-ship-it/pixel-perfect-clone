@@ -9,6 +9,7 @@
     <script type="module" src="./training.js"></script>
   </head>
   <body>
+    <a class="skip-game" href="#game">Skip to game</a>
     <header>
       <a class="brand" href="/" data-online-href="/">FANZENO<span>.</span></a
       ><a href="./index.html">Kit Pairs</a><a href="/arcade" data-online-href="/arcade">Back to arcade ↗</a>
@@ -25,7 +26,7 @@
         <button id="retry-offline" type="button" hidden>Retry offline download</button>
         <p id="save-status" role="status"></p>
       </section>
-      <section class="table drills" aria-label="Training round">
+      <section id="game" tabindex="-1" class="table drills" aria-label="Training round">
         <label for="sport">Practice pack</label>
         <select id="sport">
           <option value="cricket">Cricket</option>

@@ -1,5 +1,5 @@
 // This worker controls only the public practice directory. Account pages and API data never enter this cache.
-const cacheName = "fanzeno-kit-pairs-v4";
+const cacheName = "fanzeno-kit-pairs-v5";
 const files = [
   "index.html",
   "practice.css",
@@ -10,13 +10,25 @@ const files = [
   "training.js",
   "drills.js",
 ].map((file) => new URL(file, self.registration.scope).href);
+async function validAsset(file, response) {
+  if (!response?.ok || response.redirected) return false;
+  const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (file.endsWith(".js")) return /^(?:application|text)\/(?:javascript|ecmascript)$/.test(type);
+  if (file.endsWith(".css")) return type === "text/css";
+  const title = file.endsWith("/index.html") ? "Kit Pairs" : "Score School";
+  return type === "text/html" && (await response.clone().text()).includes("<title>" + title + " · Fanzeno practice</title>");
+}
+
+async function download(cache, urls) {
+  const responses = await Promise.all(urls.map(async (file) => {
+    const response = await fetch(file, { cache: "reload", redirect: "error" });
+    if (!(await validAsset(file, response))) throw new Error("Invalid practice asset: " + file);
+    return response;
+  }));
+  await Promise.all(urls.map((file, i) => cache.put(file, responses[i])));
+}
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(cacheName)
-      .then((cache) => cache.addAll(files))
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil(caches.open(cacheName).then((cache) => download(cache, files)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (event) => {
   event.waitUntil(
@@ -52,11 +64,11 @@ self.addEventListener("message", (event) => {
     let ready = false;
     try {
       const cache = await caches.open(cacheName);
-      const entries = await Promise.all(files.map((file) => cache.match(file)));
+      const entries = await Promise.all(files.map(async (file) => validAsset(file, await cache.match(file))));
       const missing = files.filter((_, index) => !entries[index]);
       if (missing.length) {
         if (!event.data.repair) return;
-        await cache.addAll(missing);
+        await download(cache, missing);
       }
       ready = true;
     } finally {
