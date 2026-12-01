@@ -81,4 +81,4 @@ $("next").onclick = () => {
   $("prompt").focus();
 };
 render();
-void prepareOffline($("offline"), "training.html");
+void prepareOffline($("offline"));

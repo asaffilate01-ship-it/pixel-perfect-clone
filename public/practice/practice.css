@@ -301,3 +301,7 @@ h2 {
   background: var(--mint);
   color: #0c2a19;
 }
+
+header a[aria-disabled="true"] {
+  color: #abb5af;
+}

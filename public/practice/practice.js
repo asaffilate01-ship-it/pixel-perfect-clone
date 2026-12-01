@@ -139,4 +139,4 @@ $("restart").onclick = () => restart(game.players);
 $("players").onchange = () => restart(Number($("players").value));
 render();
 
-void prepareOffline($("offline"), "index.html");
+void prepareOffline($("offline"));

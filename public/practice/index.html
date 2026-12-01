@@ -10,8 +10,8 @@
   </head>
   <body>
     <header>
-      <a class="brand" href="/">FANZENO<span>.</span></a
-      ><a href="./training.html">Score School</a><a href="/arcade">Back to arcade ↗</a>
+      <a class="brand" href="/" data-online-href="/">FANZENO<span>.</span></a
+      ><a href="./training.html">Score School</a><a href="/arcade" data-online-href="/arcade">Back to arcade ↗</a>
     </header>
     <main>
       <section class="intro">
@@ -23,6 +23,7 @@
         </p>
         <p id="challenge-status" role="status"></p>
         <p id="offline" role="status">Preparing this board for offline play…</p>
+        <button id="retry-offline" type="button" hidden>Retry offline download</button>
         <p id="save-status" role="status"></p>
       </section>
       <section class="table" aria-label="Kit Pairs game">
