@@ -34,6 +34,7 @@
           <option value="darts">Darts</option>
         </select>
         <p class="eyebrow" id="stage"></p>
+        <progress id="pack-progress" max="3" value="0" aria-label="Drills answered"></progress>
         <h2 id="prompt" tabindex="-1"></h2>
         <form id="entry">
           <label for="answer">Your answer</label
@@ -48,6 +49,12 @@
           /><button>Check answer</button>
         </form>
         <p id="result" role="status"></p>
+        <section id="review" aria-labelledby="review-heading" hidden>
+          <h3 id="review-heading">Drill breakdown</h3>
+          <ul id="review-list"></ul>
+        </section>
+        <button id="retry-drill" hidden>Practise missed drill</button>
+        <button id="back-review" hidden>Back to breakdown</button>
         <button id="next" hidden>Next drill</button>
         <p class="footnote">Solo · Unranked · Progress saved on this device</p>
         <noscript>Enable JavaScript to play the drills.</noscript>
