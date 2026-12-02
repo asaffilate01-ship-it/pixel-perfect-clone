@@ -33,6 +33,7 @@ export const Route = createFileRoute("/_authenticated/notifications")({
 });
 
 const ICONS: Record<Notification["kind"], LucideIcon> = {
+  result: Trophy,
   turn: Dices,
   room: Radio,
   daily: Sparkles,
@@ -43,6 +44,12 @@ const ICONS: Record<Notification["kind"], LucideIcon> = {
 };
 
 const TOGGLES: { key: keyof NotificationPrefs; label: string; sub: string; icon: LucideIcon }[] = [
+  {
+    key: "match_results",
+    label: "Match results",
+    sub: "Add a scorecard to your inbox when your multiplayer match finishes",
+    icon: Trophy,
+  },
   {
     key: "match_turns",
     label: "Match turns",
@@ -106,6 +113,7 @@ function NotificationsPage() {
             ["all", "All alerts"],
             ["unread", "Unread"],
             ["turn", "Turns"],
+            ["result", "Match results"],
             ["room", "Room invitations"],
             ["reviews", "Answer reviews"],
           ] as const
@@ -157,7 +165,9 @@ function NotificationsPage() {
                 ? "No room invitations yet."
                 : filter === "reviews"
                   ? "No answer review decisions yet."
-                  : "No turn alerts yet."}
+                  : filter === "result"
+                    ? "No match results yet."
+                    : "No turn alerts yet."}
           </p>
         )}
         {items.map((n) => {
