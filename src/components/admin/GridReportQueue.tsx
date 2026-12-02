@@ -21,7 +21,7 @@ export function GridReportQueue() {
     queryFn: async ({ pageParam }) => {
       let query = supabase
         .from("answer_reports")
-        .select("id,grid_id,cell_index,guess,reason,decision_note,created_at")
+        .select("*")
         .eq("status", filter);
       if (pageParam) {
         const op = ascending ? "gt" : "lt";
@@ -72,7 +72,7 @@ export function GridReportQueue() {
     mutationFn: async ({ id, status, note }: { id: string; status: Decision; note: string }) => {
       const { data } = await supabase
         .from("answer_reports")
-        .update({ status, decision_note: note.trim() || null })
+        .update(note.trim() ? { status, decision_note: note.trim() } : { status })
         .eq("id", id)
         .eq("status", "open")
         .select("id")
@@ -170,7 +170,7 @@ export function GridReportQueue() {
                       />
                     )}
                   {r.decision_note && <p className="whitespace-pre-wrap break-words">Editorial explanation · {r.decision_note}</p>}
-                  {filter === "open" && (
+                  {filter === "open" && Object.hasOwn(r, "decision_note") && (
                     <label className="grid gap-1">
                       Explanation for the player (optional)
                       <textarea className="min-h-20 w-full rounded-lg border bg-background p-2" maxLength={600}
