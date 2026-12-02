@@ -2038,6 +2038,7 @@ export type Database = {
       notification_preferences: {
         Row: {
           daily_challenge: boolean
+          match_results: boolean
           match_turns: boolean
           product_news: boolean
           quiet_end: string
@@ -2053,6 +2054,7 @@ export type Database = {
         }
         Insert: {
           daily_challenge?: boolean
+          match_results?: boolean
           match_turns?: boolean
           product_news?: boolean
           quiet_end?: string
@@ -2068,6 +2070,7 @@ export type Database = {
         }
         Update: {
           daily_challenge?: boolean
+          match_results?: boolean
           match_turns?: boolean
           product_news?: boolean
           quiet_end?: string

@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 
 export type Notification = {
   id: string;
-  kind: "turn" | "room" | "daily" | "streak" | "tournament" | "achievement" | "system";
+  kind: "result" | "turn" | "room" | "daily" | "streak" | "tournament" | "achievement" | "system";
   title: string;
   body: string;
   route: string | null;
@@ -16,6 +16,7 @@ export type Notification = {
 };
 
 export type NotificationPrefs = {
+  match_results: boolean;
   match_turns: boolean;
   room_invites: boolean;
   daily_challenge: boolean;
@@ -30,6 +31,7 @@ export type NotificationPrefs = {
 };
 
 export const DEFAULT_PREFS: NotificationPrefs = {
+  match_results: false,
   match_turns: true,
   room_invites: true,
   daily_challenge: true,
@@ -85,7 +87,7 @@ export function useInboxBell() {
   return { unread: count.data ?? 0 };
 }
 
-export type InboxFilter = "all" | "unread" | "turn" | "room" | "reviews";
+export type InboxFilter = "all" | "unread" | "turn" | "room" | "result" | "reviews";
 const pageSize = 25;
 type Cursor = Pick<Notification, "created_at" | "id">;
 
@@ -106,7 +108,7 @@ export function useNotifications(filter: InboxFilter) {
         .select("id, kind, title, body, route, report_id:payload->>report_id, read_at, created_at")
         .eq("user_id", id!);
       if (filter === "unread") request = request.is("read_at", null);
-      if (filter === "room" || filter === "turn") request = request.eq("kind", filter);
+      if (filter === "room" || filter === "turn" || filter === "result") request = request.eq("kind", filter);
       if (filter === "reviews")
         request = request.eq("kind", "system").eq("route", "/answer-reviews");
       if (pageParam) {
