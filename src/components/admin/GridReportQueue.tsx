@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ type Decision = "accepted" | "rejected";
 export function GridReportQueue() {
   const { user } = useAuth();
   const [filter, setFilter] = useState("open");
+  const [note, setNote] = useState("");
   const [selected, setSelected] = useState("");
   const client = useQueryClient();
   const key = ["staff-grid-reports", user?.id];
@@ -19,7 +21,7 @@ export function GridReportQueue() {
     queryFn: async ({ pageParam }) => {
       let query = supabase
         .from("answer_reports")
-        .select("id,grid_id,cell_index,guess,reason,created_at")
+        .select("id,grid_id,cell_index,guess,reason,decision_note,created_at")
         .eq("status", filter);
       if (pageParam) {
         const op = ascending ? "gt" : "lt";
@@ -59,6 +61,7 @@ export function GridReportQueue() {
         guess: report.guess,
       });
       return {
+        sport: grid.sport.slug,
         row: grid.rows[Math.floor(report.cell_index / 3)],
         col: grid.cols[report.cell_index % 3],
         match,
@@ -66,16 +69,17 @@ export function GridReportQueue() {
     },
   });
   const decision = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: Decision }) => {
+    mutationFn: async ({ id, status, note }: { id: string; status: Decision; note: string }) => {
       const { data } = await supabase
         .from("answer_reports")
-        .update({ status })
+        .update({ status, decision_note: note.trim() || null })
         .eq("id", id)
         .eq("status", "open")
         .select("id")
         .throwOnError();
       if (!data.length) throw new Error("This report was already reviewed.");
     },
+    onSuccess: () => client.invalidateQueries({ queryKey: ["my-grid-reports", user?.id] }),
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
   return (
@@ -91,6 +95,7 @@ export function GridReportQueue() {
           className="min-h-11 rounded-lg border bg-background px-2"
           value={filter}
           onChange={(e) => {
+            setNote("");
             setFilter(e.target.value);
             setSelected("");
             decision.reset();
@@ -117,6 +122,7 @@ export function GridReportQueue() {
                 className="min-h-11 w-full break-words text-left text-primary"
                 aria-expanded={r.id === selected}
                 onClick={() => {
+                  setNote("");
                   setSelected(r.id === selected ? "" : r.id);
                   decision.reset();
                 }}
@@ -137,6 +143,12 @@ export function GridReportQueue() {
                       <strong>
                         {details.data.row} × {details.data.col}
                       </strong>
+                      {r.grid_id && r.cell_index != null && (
+                        <Link className="flex min-h-11 items-center text-primary underline" to="/play/$sport"
+                          params={{ sport: details.data.sport }} search={{ grid: r.grid_id, square: r.cell_index + 1 }}>
+                          Open reported square
+                        </Link>
+                      )}
                       <p>
                         {details.data.match.accepted
                           ? `Currently accepted as ${details.data.match.athlete_name}.`
@@ -157,18 +169,26 @@ export function GridReportQueue() {
                         guess={report.guess ?? ""}
                       />
                     )}
+                  {r.decision_note && <p className="whitespace-pre-wrap break-words">Editorial explanation · {r.decision_note}</p>}
+                  {filter === "open" && (
+                    <label className="grid gap-1">
+                      Explanation for the player (optional)
+                      <textarea className="min-h-20 w-full rounded-lg border bg-background p-2" maxLength={600}
+                        value={note} disabled={decision.isPending} onChange={e => setNote(e.target.value)} />
+                    </label>
+                  )}
                   {filter === "open" && (
                     <div className="flex flex-wrap gap-2">
                       <Button
                         disabled={decision.isPending}
-                        onClick={() => decision.mutate({ id: r.id, status: "accepted" })}
+                        onClick={() => decision.mutate({ id: r.id, status: "accepted", note })}
                       >
                         Accept report
                       </Button>
                       <Button
                         disabled={decision.isPending}
                         variant="outline"
-                        onClick={() => decision.mutate({ id: r.id, status: "rejected" })}
+                        onClick={() => decision.mutate({ id: r.id, status: "rejected", note })}
                       >
                         Decline report
                       </Button>

@@ -188,6 +188,7 @@ export type Database = {
         Row: {
           cell_index: number | null
           created_at: string
+          decision_note: string | null
           grid_id: string | null
           guess: string | null
           id: string
@@ -198,6 +199,7 @@ export type Database = {
         Insert: {
           cell_index?: number | null
           created_at?: string
+          decision_note?: string | null
           grid_id?: string | null
           guess?: string | null
           id?: string
@@ -208,6 +210,7 @@ export type Database = {
         Update: {
           cell_index?: number | null
           created_at?: string
+          decision_note?: string | null
           grid_id?: string | null
           guess?: string | null
           id?: string
