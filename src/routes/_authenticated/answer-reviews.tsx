@@ -37,7 +37,7 @@ function AnswerReviews() {
     queryFn: async ({ pageParam }) => {
       let query = supabase
         .from("answer_reports")
-        .select("id,grid_id,cell_index,guess,reason,status,decision_note,created_at,grids(sports(slug,name))")
+        .select("*,grids(sports(slug,name))")
         .eq("reporter_id", user!.id);
       if (reportId) query = query.eq("id", reportId);
       else if (filter !== "all") query = query.eq("status", filter);
