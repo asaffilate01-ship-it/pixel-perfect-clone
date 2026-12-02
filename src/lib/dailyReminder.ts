@@ -15,6 +15,7 @@ export function dailyReminder(
   { sport = "football", days = "daily" }: { sport?: DailySport; days?: ReminderDays } = {},
 ) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error("Choose a valid time");
+  if (!Number.isFinite(now.getTime())) throw new Error("Choose a valid start date");
   const [hours, minutes] = time.split(":").map(Number);
   const next = new Date(now);
   next.setHours(hours!, minutes!, 0, 0);
@@ -22,6 +23,7 @@ export function dailyReminder(
   while (
     next <= now ||
     next.getHours() !== hours ||
+    next.getMinutes() !== minutes ||
     (days === "weekdays" && (next.getDay() === 0 || next.getDay() === 6))
   ) {
     next.setDate(next.getDate() + 1);

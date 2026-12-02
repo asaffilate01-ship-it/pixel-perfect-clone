@@ -7,6 +7,7 @@ test("daily calendar reminder rolls to tomorrow after the selected local time", 
   assert.match(ics, /RRULE:FREQ=DAILY\r\n/);
   assert.match(ics, /BEGIN:VALARM\r\n/);
   assert.throws(() => dailyReminder("24:15", "https://example.test"));
+  assert.throws(() => dailyReminder("08:30", "https://example.test", new Date(NaN)));
 });
 
 test("weekday reminder starts on the next eligible day and opens the selected daily grid", () => {
