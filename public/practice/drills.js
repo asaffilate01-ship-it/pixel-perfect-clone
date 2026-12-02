@@ -106,3 +106,20 @@ export function packReview(sport, round) {
     return { label, index, status: correct ? "Correct first time" : recovered ? "Correct on retry" : "To practise" };
   });
 }
+
+// Each bit records a correct first attempt at one of the three drill levels.
+export const historyLimit = 10;
+
+export function recentPacks(sport, round) {
+  const previous = Array.isArray(round.history)
+    ? round.history.filter(mask => Number.isInteger(mask) && mask >= 0 && mask < 2 ** levels.length)
+    : [];
+  if (round.reviewed !== levels.length) return previous.slice(0, historyLimit);
+  const mask = round.answers.reduce((bits, answer, index) =>
+    answer === drill(sport, round.seed, index).answer ? bits | (1 << index) : bits, 0);
+  return [mask, ...previous].slice(0, historyLimit);
+}
+
+export function nextPack(sport, completed) {
+  return { ...newRound(), history: recentPacks(sport, completed) };
+}
