@@ -3,6 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
+import { reportSquare } from "@/lib/gridReports";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -61,7 +62,7 @@ function AnswerReviews() {
         Player dashboard
       </Link>
       <h1 className="mt-2 text-4xl">
-        {reportId ? "Answer review decision" : "Your answer reviews"}
+        {reportId ? "Your answer review" : "Your answer reviews"}
       </h1>
       <p className="mt-2 text-sm text-muted-foreground">
         Track the guesses you sent to the editorial team. A decision records the review outcome.
@@ -136,9 +137,9 @@ function AnswerReviews() {
                   className="mt-1 inline-flex min-h-11 items-center text-primary underline"
                   to="/play/$sport"
                   params={{ sport: report.grids.sports.slug }}
-                  search={{ grid: report.grid_id }}
+                  search={{ grid: report.grid_id, square: reportSquare((report.cell_index ?? -1) + 1) }}
                 >
-                  Open puzzle
+                  {reportSquare((report.cell_index ?? -1) + 1) ? "View reported square" : "Open puzzle"}
                 </Link>
               )}
             </li>
