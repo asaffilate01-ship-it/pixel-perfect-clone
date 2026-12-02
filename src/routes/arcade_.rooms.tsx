@@ -74,6 +74,11 @@ function RoomsPage() {
   const [difficulty, setDifficulty] = useState(2);
   const { code: invited } = Route.useSearch();
   const [code, setCode] = useState(invited ?? "");
+  const [joinError, setJoinError] = useState("");
+  useEffect(() => {
+    setCode(invited ?? "");
+    setJoinError("");
+  }, [invited]);
   const [busy, setBusy] = useState<"create" | "join" | null>(null);
   const [searching, setSearching] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -105,8 +110,13 @@ function RoomsPage() {
 
   const join = async () => {
     const clean = code.trim().toUpperCase();
-    if (clean.length < 6) {
-      toast.error("Enter a room code like FZ-9K2P");
+    if (!/^FZ-[A-Z0-9]{4}$/.test(clean)) {
+      setJoinError("Enter the full room code, for example FZ-9K2P.");
+      return;
+    }
+    setJoinError("");
+    if (!user) {
+      await navigate({ to: "/auth", search: { next: "/arcade/rooms?code=" + clean } });
       return;
     }
     setBusy("join");
@@ -114,7 +124,7 @@ function RoomsPage() {
       const { room } = await arcadeRoomAction({ data: { action: "join", code: clean } });
       if (room) void navigate({ to: "/arcade/rooms/$id", params: { id: room.id } });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not join room");
+      setJoinError(e instanceof Error ? e.message : "Could not join room. Please try again.");
     } finally {
       setBusy(null);
     }
@@ -216,11 +226,15 @@ function RoomsPage() {
           Have an invite?
         </p>
         <h2 className="mt-1 text-2xl">Join with a room code</h2>
-        <div className="mt-4 flex gap-2">
+        <form className="mt-4 flex flex-wrap gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (!loading && !busy && !searching && !cancelling && !cancelFailed) void join();
+        }}>
           <input
             value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            onKeyDown={(e) => e.key === "Enter" && user && !busy && !searching && !cancelling && !cancelFailed && void join()}
+            onChange={(e) => { setCode(e.target.value.toUpperCase()); setJoinError(""); }}
+            aria-invalid={!!joinError}
+            aria-describedby={joinError ? "room-join-error" : undefined}
             maxLength={9}
             placeholder="FZ-9K2P"
             aria-label="Room code"
@@ -228,12 +242,13 @@ function RoomsPage() {
           />
           <Button
             className="h-12 px-6 font-bold uppercase tracking-[0.14em]"
-            disabled={!user || busy !== null || searching || cancelling || cancelFailed}
-            onClick={() => void join()}
+            disabled={loading || busy !== null || searching || cancelling || cancelFailed}
+            type="submit"
           >
-            {busy === "join" ? "Joining…" : "Join"}
+            {busy === "join" ? "Joining…" : user || loading ? "Join" : "Sign in to join"}
           </Button>
-        </div>
+        </form>
+        {joinError && <p id="room-join-error" role="alert" className="mt-2 text-sm text-destructive">{joinError}</p>}
         <p className="mt-3 text-xs text-muted-foreground">
           Free players can join a Pro host&apos;s invited private game.
         </p>

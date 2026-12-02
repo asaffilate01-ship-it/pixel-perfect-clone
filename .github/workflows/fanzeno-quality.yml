@@ -63,3 +63,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -f tests/sql/answer_review_alerts.sql
+      - name: Verify multiplayer invitation and seat recovery
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/resume_arcade_room.sql
