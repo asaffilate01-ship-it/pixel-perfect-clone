@@ -333,14 +333,15 @@ function MyRooms({ userId }: { userId: string }) {
       )}
       {seats?.map(({ room_id, seat, points, correct_answers, arcade_rooms: room }) =>
         past ? (
-          <div key={room_id} className="mt-3 border-t border-border py-3">
+          <Link key={room_id} to="/arcade/rooms/$id" params={{ id: room_id }} className="mt-3 block min-h-11 border-t border-border py-3">
             <strong>
               {modeName(room.mode_slug)} · {room.code}
             </strong>
             <p className="text-sm text-muted-foreground">
               {correct_answers} correct · {points} points
             </p>
-          </div>
+            <span className="text-sm text-primary">View match results →</span>
+          </Link>
         ) : (
           <Link
             key={room_id}

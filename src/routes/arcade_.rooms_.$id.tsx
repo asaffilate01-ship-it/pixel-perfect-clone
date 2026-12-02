@@ -16,7 +16,7 @@ import { Avatar, AvatarPicker } from "@/components/game/AvatarPicker";
 import { RoomQuickChat } from "@/components/game/RoomQuickChat";
 import { ConnectionBanner, PresenceDot } from "@/components/game/RoomPresence";
 import { useArcadePresence } from "@/hooks/useArcadePresence";
-import { canEditRoomSeat, isRoomSeatReady } from "@/lib/roomLifecycle";
+import { canEditRoomSeat, isArcadeRoomComplete, isRoomSeatReady } from "@/lib/roomLifecycle";
 
 export const Route = createFileRoute("/arcade_/rooms_/$id")({
   head: () => ({
@@ -49,28 +49,35 @@ function RoomLobby() {
     isError: roomError,
     refetch: retryRoom,
   } = useQuery({
-    queryKey: ["arcade-room", id],
+    queryKey: ["arcade-room", id, user?.id],
     queryFn: () => fetchRoom(id),
     enabled: !!user,
-    refetchInterval: 8_000, // Poll fallback if the realtime subscription misses an update.
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return isArcadeRoomComplete(status) || status === "cancelled" ? false : 8_000;
+    },
   });
+  const completed = isArcadeRoomComplete(room?.status);
+  const liveRoom = room?.status === "lobby" || room?.status === "active";
   const {
     data: players = [],
+    isPending: playersPending,
     isError: playersError,
     refetch: retryPlayers,
   } = useQuery({
-    queryKey: ["arcade-room-players", id],
+    queryKey: ["arcade-room-players", id, user?.id, completed],
     queryFn: () => fetchRoomPlayers(id),
-    enabled: !!user,
-    refetchInterval: 8_000,
+    enabled: !!user && (liveRoom || completed),
+    refetchInterval: liveRoom ? 8_000 : false,
   });
-  const { data: sports = [] } = useQuery({ queryKey: ["sports"], queryFn: fetchSports });
+  const { data: sports = [] } = useQuery({ queryKey: ["sports"], queryFn: fetchSports, enabled: room?.status === "lobby" });
   const { data: competitions = [] } = useQuery({
     queryKey: ["competitions"],
     queryFn: fetchCompetitions,
+    enabled: room?.status === "lobby",
   });
   const [busy, setBusy] = useState(false);
-  const presence = useArcadePresence(user ? id : undefined, user?.id);
+  const presence = useArcadePresence(user && liveRoom ? id : undefined, user?.id);
 
   const me = players.find((p) => p.user_id === user?.id);
   const isHost = room?.host_id === user?.id;
@@ -88,7 +95,7 @@ function RoomLobby() {
   };
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !liveRoom) return;
     const refresh = () => {
       void qc.invalidateQueries({ queryKey: ["arcade-room-players", id] });
       void qc.invalidateQueries({ queryKey: ["arcade-room", id] });
@@ -114,7 +121,7 @@ function RoomLobby() {
       void supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, user]);
+  }, [id, user, liveRoom]);
 
   useEffect(() => {
     if (room?.status === "active") launch(room.mode_slug);
@@ -174,11 +181,11 @@ function RoomLobby() {
     );
   }
 
-  if (user && roomLoading && !room) {
+  if (loading || (user && roomLoading && !room)) {
     return (
       <Shell title="Private room">
         <div role="status" className="panel mt-6 p-5 text-sm text-muted-foreground">
-          Loading the room and reserving your seat…
+          Loading room…
         </div>
       </Shell>
     );
@@ -205,6 +212,44 @@ function RoomLobby() {
             This room no longer exists or isn&apos;t available to your account.
           </p>
           <Button asChild className="mt-4"><Link to="/arcade/rooms">Browse rooms</Link></Button>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (room && (completed || room.status === "cancelled")) {
+    return (
+      <Shell title={completed ? "Match results" : "Room cancelled"}>
+        <section className="panel mt-6 p-5">
+          <h2 className="text-2xl">{modeName(room.mode_slug)}</h2>
+          <p className="text-sm text-muted-foreground">Room {room.code}</p>
+          {completed && (
+            playersError ? (
+              <div className="mt-4" role="alert">
+                <p>Couldn’t load the final scores.</p>
+                <Button variant="outline" className="mt-2" onClick={() => void retryPlayers()}>Retry scores</Button>
+              </div>
+            ) : playersPending ? (
+              <p role="status" className="mt-4">Loading final scores…</p>
+            ) : players.length ? (
+              <ul aria-label="Final scores by player" className="mt-4 divide-y divide-border">
+                {players.map(player => (
+                  <li key={player.user_id} className="flex items-center gap-3 py-3">
+                    <Avatar id={player.avatar_id} />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words font-bold">{player.display_name}{player.user_id === user?.id && " (you)"}</p>
+                      <p className="text-sm text-muted-foreground">{player.correct_answers} correct</p>
+                    </div>
+                    <strong className="shrink-0 text-primary">{player.points} pts</strong>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="mt-4">No final scores are available for this room.</p>
+          )}
+        </section>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <Button asChild><Link to="/arcade/rooms">Browse rooms</Link></Button>
+          <Button variant="outline" asChild><Link to="/profile">Player profile</Link></Button>
         </div>
       </Shell>
     );
