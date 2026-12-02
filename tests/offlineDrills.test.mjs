@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { drill, sports, levels, newRound, packReview, validRound } from "../public/practice/drills.js";
+import { drill, sports, levels, newRound, nextPack, recentPacks, packReview, validRound } from "../public/practice/drills.js";
 
 test("every training pack replays the same three solvable scenarios from a saved seed", () => {
   for (const sport of sports) {
@@ -58,5 +58,24 @@ test("review preserves the original score across legacy saves and successful ret
     assert.deepEqual(statuses(), ["Correct first time", "To practise", "To practise"]);
     assert.deepEqual(packReview(sport, { ...round, reviewed: 2 }), []);
     assert.deepEqual(round.answers, [drill(sport, seed, 0).answer, 999, 999]);
+  }
+});
+
+test("completed packs retain first attempts across new rounds, retries and older saves", () => {
+  for (const sport of sports) {
+    let round = newRound();
+    assert.deepEqual(recentPacks(sport, round), []);
+    for (let i = 0; i < 12; i++) {
+      round.answers = levels.map((_, level) => level === i % 3 ? drill(sport, round.seed, level).answer : 999);
+      round.reviewed = levels.length;
+      round.recovered = [0, 1, 2];
+      const before = recentPacks(sport, round);
+      assert.equal(before[0], 1 << (i % 3));
+      assert.equal(before.length, Math.min(i + 1, 10));
+      round = nextPack(sport, round);
+      assert.deepEqual(recentPacks(sport, JSON.parse(JSON.stringify(round))), before);
+    }
+    round.history = [null, 8, 0, 7, -1];
+    assert.deepEqual(recentPacks(sport, round), [0, 7]);
   }
 });
