@@ -1,19 +1,28 @@
 import { useState } from "react";
 import { CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { dailyReminder } from "@/lib/dailyReminder";
+import { dailySports, type DailySport } from "@/lib/editorialWeek";
+import { useQuizPrefs } from "@/lib/quizPrefs";
+import { dailyReminder, reminderSportNames, type ReminderDays } from "@/lib/dailyReminder";
 
 export function DailyReminder() {
+  const { prefs } = useQuizPrefs();
+  const [selectedSport, setSelectedSport] = useState<DailySport | null>(null);
+  const sport = selectedSport ?? dailySports.find((s) => s === prefs.sport) ?? "football";
+  const [days, setDays] = useState<ReminderDays>("daily");
   const [time, setTime] = useState("18:00");
   const [downloaded, setDownloaded] = useState(false);
   function download() {
-    const file = new Blob([dailyReminder(time, window.location.origin)], {
-      type: "text/calendar;charset=utf-8",
-    });
+    const file = new Blob(
+      [dailyReminder(time, window.location.origin, new Date(), { sport, days })],
+      {
+        type: "text/calendar;charset=utf-8",
+      },
+    );
     const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "fanzeno-daily-grid.ics";
+    link.download = `fanzeno-${sport}-grid.ics`;
     document.body.append(link);
     link.click();
     link.remove();
@@ -26,9 +35,40 @@ export function DailyReminder() {
         Daily play reminder
       </h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        Add a recurring ten-minute game to your calendar. Choose a local time.
+        Choose when to play. Your calendar reminder opens the selected sport’s daily grid.
       </p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 text-xs font-bold">
+          Sport
+          <select
+            className="min-h-11 rounded-md border bg-surface px-3 text-base"
+            value={sport}
+            onChange={(e) => {
+              setSelectedSport(e.target.value as DailySport);
+              setDownloaded(false);
+            }}
+          >
+            {dailySports.map((s) => (
+              <option key={s} value={s}>
+                {reminderSportNames[s]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1 text-xs font-bold">
+          Repeat
+          <select
+            className="min-h-11 rounded-md border bg-surface px-3 text-base"
+            value={days}
+            onChange={(e) => {
+              setDays(e.target.value as ReminderDays);
+              setDownloaded(false);
+            }}
+          >
+            <option value="daily">Every day</option>
+            <option value="weekdays">Monday to Friday</option>
+          </select>
+        </label>
         <label className="grid gap-1 text-xs font-bold">
           Local time
           <input
