@@ -48,6 +48,12 @@ async def check_drogba_scoring() -> CheckResult:
     return await run_check("--env-file=.env", "scripts/check-reviewed-football-grid.mjs")
 
 
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def audit_score_school() -> CheckResult:
+    """Run local scoring, saved-round and missed-drill regression checks for all three sports."""
+    return await run_check("--test", "tests/offlineDrills.test.mjs")
+
+
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
 async def check_offline_publication() -> CheckResult:
     """Compare published practice games, scripts and styles with this checkout."""

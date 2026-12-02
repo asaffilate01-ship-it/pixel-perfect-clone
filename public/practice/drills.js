@@ -96,3 +96,13 @@ export function drill(sport, seed, level) {
   }
   throw new Error("Unknown practice pack");
 }
+
+// Keep first attempts intact when a player revisits a completed pack.
+export function packReview(sport, round) {
+  if (!validRound(round) || round.reviewed !== levels.length) return [];
+  return levels.map((label, index) => {
+    const correct = round.answers[index] === drill(sport, round.seed, index).answer;
+    const recovered = Array.isArray(round.recovered) && round.recovered.includes(index);
+    return { label, index, status: correct ? "Correct first time" : recovered ? "Correct on retry" : "To practise" };
+  });
+}

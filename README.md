@@ -40,7 +40,7 @@ For a local MCP client, set the stdio command to `uv` with arguments
 The machine needs Node 22+ on its PATH. The server uses the checkout containing the script.
 
 Editors can ask their assistant to run `audit_question_bank` for seed consistency
-or `check_drogba_scoring` for the public scorer regression. Use `check_offline_publication` to compare published practice assets with this checkout by content type and bytes. All three return a pass flag
+or `check_drogba_scoring` for the public scorer regression. Use `check_offline_publication` to compare published practice assets with this checkout by content type and bytes. Use `audit_score_school` for local drill maths, saved rounds and first-attempt scoring. All four return a pass flag
 and the underlying check output. The first checks source-link presence. Verifying the
 sporting fact still requires reading the source. The second uses the project's public
 configuration in `.env`. These checks never change questions, publish answers or call a model.

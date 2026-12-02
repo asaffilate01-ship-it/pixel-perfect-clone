@@ -1,8 +1,9 @@
-import { drill, levels, newRound, sports, validRound } from "./drills.js";
+import { drill, levels, newRound, packReview, sports, validRound } from "./drills.js";
 import { prepareOffline } from "./offline.js";
 
 const $ = (id) => document.getElementById(id);
 const rounds = new Map();
+let retryIndex = null;
 let sport = "cricket";
 try {
   const last = localStorage.getItem("fanzeno:drills:last");
@@ -33,16 +34,39 @@ function render() {
   const done = reviewed === levels.length;
   const answered = answers.length > reviewed;
   $("sport").value = sport;
+  $("pack-progress").value = answers.length;
+  $("pack-progress").hidden = retryIndex !== null;
   $("stage").textContent = done
     ? "Pack complete"
     : `Drill ${reviewed + 1} of 3 · ${levels[reviewed]}`;
   $("entry").hidden = done || answered;
   $("next").hidden = !done && !answered;
   $("answer").value = "";
+  $("review").hidden = !done || retryIndex !== null;
+  $("retry-drill").hidden = true;
+  $("back-review").hidden = retryIndex === null;
   if (done) {
-    const score = answers.filter((n, i) => n === drill(sport, seed, i).answer).length;
-    $("prompt").textContent = `${score} of 3 correct`;
-    $("result").textContent = "Play another round or choose a different sport.";
+    const rows = packReview(sport, round());
+    if (retryIndex !== null) {
+      $("stage").textContent = "Practice retry · " + levels[retryIndex];
+      $("prompt").textContent = drill(sport, seed, retryIndex).prompt;
+      $("entry").hidden = false;
+      $("next").hidden = true;
+      $("result").textContent = "";
+      return;
+    }
+    const score = rows.filter(row => row.status === "Correct first time").length;
+    $("prompt").textContent = score + " of 3 correct first time";
+    $("review-list").replaceChildren(...rows.map(row => {
+      const item = document.createElement("li");
+      const status = document.createElement("strong");
+      status.textContent = row.status;
+      item.append(row.label, status);
+      return item;
+    }));
+    const remaining = rows.filter(row => row.status === "To practise").length;
+    $("retry-drill").hidden = remaining === 0;
+    $("result").textContent = remaining ? "Revisit the drills you missed." : "All three drills mastered.";
     $("next").textContent = "New round";
     return;
   }
@@ -54,6 +78,7 @@ function render() {
   $("next").textContent = reviewed === levels.length - 1 ? "See result" : "Next drill";
 }
 $("sport").onchange = () => {
+  retryIndex = null;
   sport = $("sport").value;
   save();
   render();
@@ -61,6 +86,22 @@ $("sport").onchange = () => {
 $("entry").onsubmit = (event) => {
   event.preventDefault();
   const r = round();
+  if (retryIndex !== null) {
+    if (!$("entry").reportValidity()) return;
+    const question = drill(sport, r.seed, retryIndex);
+    if (Number($("answer").value) !== question.answer) {
+      $("result").textContent = "Try again. " + question.working;
+      $("answer").select();
+      return;
+    }
+    const recovered = Array.isArray(r.recovered) ? r.recovered : [];
+    r.recovered = [...new Set([...recovered, retryIndex])];
+    retryIndex = null;
+    save();
+    render();
+    $("prompt").focus();
+    return;
+  }
   if (
     r.answers.length !== r.reviewed ||
     r.reviewed === levels.length ||
@@ -71,6 +112,18 @@ $("entry").onsubmit = (event) => {
   save();
   render();
   $("next").focus();
+};
+$("retry-drill").onclick = () => {
+  const missed = packReview(sport, round()).find(row => row.status === "To practise");
+  if (!missed) return;
+  retryIndex = missed.index;
+  render();
+  $("prompt").focus();
+};
+$("back-review").onclick = () => {
+  retryIndex = null;
+  render();
+  $("retry-drill").focus();
 };
 $("next").onclick = () => {
   const r = round();

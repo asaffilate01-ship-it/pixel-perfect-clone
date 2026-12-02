@@ -1,5 +1,5 @@
 // This worker controls only the public practice directory. Account pages and API data never enter this cache.
-const cacheName = "fanzeno-kit-pairs-v5";
+const cacheName = "fanzeno-kit-pairs-v6";
 const files = [
   "index.html",
   "practice.css",
