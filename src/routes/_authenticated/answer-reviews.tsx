@@ -37,7 +37,7 @@ function AnswerReviews() {
     queryFn: async ({ pageParam }) => {
       let query = supabase
         .from("answer_reports")
-        .select("id,grid_id,cell_index,guess,reason,status,created_at,grids(sports(slug,name))")
+        .select("id,grid_id,cell_index,guess,reason,status,decision_note,created_at,grids(sports(slug,name))")
         .eq("reporter_id", user!.id);
       if (reportId) query = query.eq("id", reportId);
       else if (filter !== "all") query = query.eq("status", filter);
@@ -132,6 +132,12 @@ function AnswerReviews() {
               <p className="mt-1 break-words text-sm text-muted-foreground">
                 {report.reason.replace(/^Player requested review: /, "")}
               </p>
+              {report.decision_note && (
+                <div className="mt-3 rounded-lg border border-border p-3">
+                  <h3 className="font-semibold">Editorial explanation</h3>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm">{report.decision_note}</p>
+                </div>
+              )}
               {report.grid_id && report.grids?.sports && (
                 <Link
                   className="mt-1 inline-flex min-h-11 items-center text-primary underline"
