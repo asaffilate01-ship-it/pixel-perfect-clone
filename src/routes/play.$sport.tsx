@@ -1,5 +1,5 @@
 import { GridAnswerReport } from "@/components/game/GridAnswerReport";
-import { rejectedGuesses } from "@/lib/gridReports";
+import { rejectedGuesses, reportSquare } from "@/lib/gridReports";
 import { hasLine, pickCpuAnswer, type Owner } from "@/lib/gridCpu";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/dialog";
 
 type PlaySearch = {
+  square?: number | undefined;
   mode?: PlayMode;
   grid?: string;
   difficulty?: number;
@@ -62,6 +63,7 @@ export const Route = createFileRoute("/play/$sport")({
     const out: PlaySearch = {};
     if (MODES.includes(raw["mode"] as PlayMode)) out.mode = raw["mode"] as PlayMode;
     if (typeof raw["grid"] === "string" && raw["grid"]) out.grid = raw["grid"];
+    if (out.grid) out.square = reportSquare(raw["square"]);
     const d = Number(raw["difficulty"]);
     if (d >= 1 && d <= 4) out.difficulty = d;
     return out;
@@ -521,6 +523,12 @@ function PlayPage() {
         </div>
       )}
 
+      {search.square && search.grid === grid.id && (
+        <p id="reported-square" className="panel mx-2 mt-5 border-gold/50 p-3 text-sm">
+          <strong className="text-gold">Reported square {search.square}</strong>
+          {" · "}{grid.rows[Math.floor((search.square - 1) / 3)]} × {grid.cols[(search.square - 1) % 3]}
+        </p>
+      )}
       <div className="board-stage mx-2 mt-6 sm:mx-3">
         <div className="board-tilt board-rim board-wood p-3 sm:p-5">
           <div className="relative grid grid-cols-[repeat(4,minmax(0,1fr))] gap-x-1.5 gap-y-1.5">
@@ -554,12 +562,13 @@ function PlayPage() {
                       key={index}
                       type="button"
                       aria-label={`Square ${index + 1}: ${rowLabel} × ${grid.cols[c]}. ${cell.status === "empty" ? "Open" : cell.athlete ?? cell.guess}`}
+                      aria-describedby={search.square === index + 1 && search.grid === grid.id ? "reported-square" : undefined}
                       disabled={locked}
                       onClick={() => {
                         setActive(index);
                         setGuess("");
                       }}
-                      className={`relative aspect-square p-2 text-center text-[0.7rem] font-semibold transition-all ${c !== 2 ? "border-r-[3px]" : ""} ${r !== 2 ? "border-b-[3px]" : ""} border-black/50 ${
+                      className={`relative aspect-square ${search.square === index + 1 && search.grid === grid.id ? "ring-2 ring-inset ring-gold" : ""} p-2 text-center text-[0.7rem] font-semibold transition-all ${c !== 2 ? "border-r-[3px]" : ""} ${r !== 2 ? "border-b-[3px]" : ""} border-black/50 ${
                         cell.status === "wrong"
                           ? "bg-[color-mix(in_oklab,var(--wood-dark)_88%,black)] shadow-[inset_0_3px_8px_rgba(0,0,0,0.65)]"
                           : "bg-[color-mix(in_oklab,var(--wood-dark)_75%,black)] shadow-[inset_0_3px_8px_rgba(0,0,0,0.55)] hover:bg-[color-mix(in_oklab,var(--wood-dark)_65%,black)] disabled:opacity-90"

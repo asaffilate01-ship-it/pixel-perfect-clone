@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { gridReportId } from "@/lib/gridReports";
+import { gridReportId, reportGuessKey } from "@/lib/gridReports";
 import type { GridPuzzle } from "@/lib/fanzeno";
 
 export function GridAnswerReport({
@@ -23,7 +23,7 @@ export function GridAnswerReport({
     queryFn: async () => {
       const { data } = await supabase
         .from("answer_reports")
-        .select("cell_index,guess,status")
+        .select("id,cell_index,guess,status")
         .eq("reporter_id", userId)
         .eq("grid_id", grid.id)
         .throwOnError();
@@ -35,7 +35,7 @@ export function GridAnswerReport({
   const previous = reports.data?.find(
     (r) =>
       r.cell_index === selected.cell &&
-      r.guess?.trim().toLowerCase() === selected.guess.trim().toLowerCase(),
+      r.guess != null && reportGuessKey(r.guess) === reportGuessKey(selected.guess),
   );
   const submit = useMutation({
     mutationFn: async () => {
@@ -108,8 +108,9 @@ export function GridAnswerReport({
         <Link
           className="inline-flex min-h-11 items-center text-primary underline"
           to="/answer-reviews"
+          search={{ report: previous.id }}
         >
-          View my answer reviews
+          View this answer review
         </Link>
       )}
       {submit.isError && <p role="alert">Couldn’t confirm submission. You can safely retry.</p>}
