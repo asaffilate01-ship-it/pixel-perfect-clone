@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { supportsMatchResults, type InboxFilter } from "@/lib/inboxSettings";
 import { useAuth } from "@/hooks/useAuth";
 
 export type Notification = {
@@ -87,7 +88,6 @@ export function useInboxBell() {
   return { unread: count.data ?? 0 };
 }
 
-export type InboxFilter = "all" | "unread" | "turn" | "room" | "result" | "reviews";
 const pageSize = 25;
 type Cursor = Pick<Notification, "created_at" | "id">;
 
@@ -171,7 +171,10 @@ export function useNotificationPrefs() {
         .eq("user_id", id!)
         .maybeSingle()
         .throwOnError();
-      return { ...DEFAULT_PREFS, ...data };
+      const canSetMatchResults = await supportsMatchResults(data, () =>
+        supabase.from("notification_preferences").select("match_results").limit(0),
+      );
+      return { prefs: { ...DEFAULT_PREFS, ...data }, canSetMatchResults };
     },
   });
   const save = useMutation({
@@ -187,11 +190,15 @@ export function useNotificationPrefs() {
         .throwOnError();
       return data;
     },
-    onSuccess: (data) => client.setQueryData(key, data),
+    onSuccess: (data) => client.setQueryData(key, {
+      prefs: { ...DEFAULT_PREFS, ...data },
+      canSetMatchResults: Object.hasOwn(data, "match_results"),
+    }),
     onError: () => toast.error("Couldn’t save your alert preference. Try again."),
   });
   return {
-    prefs: query.data ?? DEFAULT_PREFS,
+    prefs: query.data?.prefs ?? DEFAULT_PREFS,
+    canSetMatchResults: query.data?.canSetMatchResults ?? false,
     update: save.mutate,
     loaded: !!query.data && !save.isPending,
     isError: query.isError,
