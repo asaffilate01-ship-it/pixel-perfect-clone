@@ -1,3 +1,4 @@
+import { DailyGridArchive } from "@/components/game/DailyGridArchive";
 import { GridAnswerReport } from "@/components/game/GridAnswerReport";
 import { rejectedGuesses, reportSquare } from "@/lib/gridReports";
 import { hasLine, pickCpuAnswer, type Owner } from "@/lib/gridCpu";
@@ -121,7 +122,7 @@ function PlayPage() {
     queryFn: async () => {
       if (search.grid) {
         const g = await fetchGridById(search.grid);
-        return g ? { ...g, scopeFallback: false } : null;
+        return g && g.sport.slug === sport ? { ...g, scopeFallback: false } : null;
       }
       const daily = await fetchDailyGrid(sport, { competitionId });
       if (!daily || !battle || !user) return daily;
@@ -427,12 +428,12 @@ function PlayPage() {
   if (!grid) {
     return (
       <PageShell>
-        <h1 className="text-3xl">No grid published yet</h1>
+        <h1 className="text-3xl">{search.grid ? "Grid unavailable" : "No grid published yet"}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {sport} doesn&apos;t have a live puzzle right now. Try football, cricket or NBA.
+          {search.grid ? "This puzzle could not be found for this sport." : `${sport} doesn’t have a live puzzle right now. Try football, cricket or NBA.`}
         </p>
         <Button asChild className="mt-6">
-          <Link to="/">Back home</Link>
+          {search.grid ? <Link to="/play/$sport" params={{ sport }} search={{}}>Open latest daily grid</Link> : <Link to="/">Back home</Link>}
         </Button>
       </PageShell>
     );
@@ -642,6 +643,9 @@ function PlayPage() {
         </Button>
       </div>
 
+      {mode === "daily" && (
+        <DailyGridArchive sport={sport} name={grid.sport.name} gridId={grid.id} specific={!!search.grid} />
+      )}
       {user && reviewable.length > 0 && <GridAnswerReport key={user.id + grid.id + mode} grid={grid} userId={user.id} attempts={reviewable} />}
 
       {revealed && (
