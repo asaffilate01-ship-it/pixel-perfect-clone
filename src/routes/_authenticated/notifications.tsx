@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { useState } from "react";
+import { inboxSearch } from "@/lib/inboxSettings";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Bell, BellOff, Check, Dices, Flame, Radio, Sparkles, Trophy } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -9,12 +9,12 @@ import { Switch } from "@/components/ui/switch";
 import {
   useNotificationPrefs,
   useNotifications,
-  type InboxFilter,
   type Notification,
   type NotificationPrefs,
 } from "@/lib/notifications";
 
 export const Route = createFileRoute("/_authenticated/notifications")({
+  validateSearch: inboxSearch,
   head: () => ({
     meta: [
       { title: "Notifications — Fanzeno" },
@@ -73,7 +73,7 @@ function timeAgo(iso: string) {
 }
 
 function NotificationsPage() {
-  const [filter, setFilter] = useState<InboxFilter>("all");
+  const { filter = "all" } = Route.useSearch();
   const {
     items,
     unread,
@@ -88,7 +88,7 @@ function NotificationsPage() {
     moreError,
     loadMore,
   } = useNotifications(filter);
-  const { prefs, update, loaded, isError: prefsError, retry } = useNotificationPrefs();
+  const { prefs, update, loaded, canSetMatchResults, isError: prefsError, retry } = useNotificationPrefs();
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-8">
@@ -120,13 +120,19 @@ function NotificationsPage() {
         ).map(([value, label]) => (
           <Button
             key={value}
-            type="button"
+            asChild
             variant={filter === value ? "default" : "outline"}
-            aria-pressed={filter === value}
             className="min-h-11"
-            onClick={() => setFilter(value)}
           >
-            {label}
+            <Link
+              to="/notifications"
+              search={value === "all" ? {} : { filter: value }}
+              resetScroll={false}
+              aria-current={filter === value ? "page" : undefined}
+              activeOptions={{ exact: true, includeSearch: true }}
+            >
+              {label}
+            </Link>
           </Button>
         ))}
       </div>
@@ -255,6 +261,7 @@ function NotificationsPage() {
         )}
         <div className={`panel mt-4 divide-y divide-border/70 ${loaded ? "" : "opacity-60"}`}>
           {TOGGLES.map((t) => {
+            if (t.key === "match_results" && !canSetMatchResults) return null;
             const Icon = t.icon;
             return (
               <label key={t.key} className="flex cursor-pointer items-center gap-3 p-4">
