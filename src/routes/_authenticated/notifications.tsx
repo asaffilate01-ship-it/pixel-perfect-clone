@@ -250,6 +250,11 @@ function NotificationsPage() {
         )}
       </section>
 
+      {filter === "reviews" && (
+        <Link to="/answer-reviews" className="mt-2 inline-flex min-h-11 items-center text-primary underline">
+          View your submitted answer reviews
+        </Link>
+      )}
       <DailyReminder />
       <section className="mt-10">
         <p className="eyebrow">Settings</p>

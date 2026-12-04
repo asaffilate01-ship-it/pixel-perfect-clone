@@ -1,5 +1,13 @@
 import type { CellState } from "./fanzeno";
 
+export const reviewNoteLimit = 500;
+
+export function gridReportReason(row: string, column: string, note: string) {
+  const criteria = `Player requested review: ${row} × ${column}`;
+  const trimmed = note.trim().slice(0, reviewNoteLimit);
+  return trimmed ? `${criteria}\n\nPlayer note: ${trimmed}` : criteria;
+}
+
 export function reportSquare(value: unknown): number | undefined {
   if (typeof value !== "number" && !(typeof value === "string" && /^[1-9]$/.test(value))) return;
   const square = Number(value);

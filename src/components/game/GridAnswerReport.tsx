@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { gridReportId, reportGuessKey } from "@/lib/gridReports";
+import { gridReportId, gridReportReason, reportGuessKey, reviewNoteLimit } from "@/lib/gridReports";
 import type { GridPuzzle } from "@/lib/fanzeno";
 
 export function GridAnswerReport({
@@ -16,6 +16,7 @@ export function GridAnswerReport({
   attempts: { cell: number; guess: string }[];
 }) {
   const [selection, setSelection] = useState("");
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const client = useQueryClient();
   const key = ["my-grid-reports", userId, grid.id];
   const reports = useQuery({
@@ -32,6 +33,8 @@ export function GridAnswerReport({
   });
   const value = (a: (typeof attempts)[number]) => JSON.stringify([a.cell, a.guess]);
   const selected = attempts.find((a) => value(a) === selection) ?? attempts[0]!;
+  const selectedKey = value(selected);
+  const note = notes[selectedKey] ?? "";
   const previous = reports.data?.find(
     (r) =>
       r.cell_index === selected.cell &&
@@ -50,7 +53,7 @@ export function GridAnswerReport({
             grid_id: grid.id,
             cell_index: cell,
             guess,
-            reason: `Player requested review: ${grid.rows[Math.floor(cell / 3)]} × ${grid.cols[cell % 3]}`,
+            reason: gridReportReason(grid.rows[Math.floor(cell / 3)]!, grid.cols[cell % 3]!, note),
           },
           { onConflict: "id", ignoreDuplicates: true },
         )
@@ -87,6 +90,25 @@ export function GridAnswerReport({
       <p className="my-2 text-sm">
         {grid.rows[Math.floor(selected.cell / 3)]} × {grid.cols[selected.cell % 3]}
       </p>
+      {reports.isSuccess && !previous && (
+        <label className="mb-3 grid gap-1 text-sm font-semibold">
+          Why does this answer fit? (optional)
+          <textarea
+            rows={3}
+            maxLength={reviewNoteLimit}
+            disabled={submit.isPending}
+            value={note}
+            onChange={(e) => {
+              const text = e.target.value;
+              setNotes((drafts) => ({ ...drafts, [selectedKey]: text }));
+            }}
+            className="rounded-lg border bg-background px-3 py-2 text-base font-normal"
+          />
+          <span className="text-xs font-normal text-muted-foreground">
+            Include a season, event or source that helps the editor check your answer. {note.length}/{reviewNoteLimit}
+          </span>
+        </label>
+      )}
       {reports.isError ? (
         <Button variant="outline" onClick={() => void reports.refetch()}>
           Retry review status

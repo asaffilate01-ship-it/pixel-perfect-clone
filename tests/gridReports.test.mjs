@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gridReportId, rejectedGuesses, reportSquare } from "../src/lib/gridReports.ts";
+import { gridReportReason, gridReportId, rejectedGuesses, reportSquare } from "../src/lib/gridReports.ts";
 
 test("saved and battle rejections remain associated with the right square", () => {
   assert.deepEqual(
@@ -45,4 +45,12 @@ test("equivalent submitted spellings produce one review option per cell", async 
     { cell: 0, guess: "Ｄrogba" }, { cell: 1, guess: "Drogba" }
   ]);
   assert.equal(await gridReportId("p", "g", 0, "Ｄrogba"), await gridReportId("p", "g", 0, "Drogba"));
+});
+
+test("editorial reports retain both criteria with or without a player note", () => {
+  const base = "Player requested review: Chelsea × Champions League winner";
+  const reason = note => gridReportReason("Chelsea", "Champions League winner", note);
+  assert.equal(reason("  "), base);
+  assert.equal(reason("  See the 2012 final.  "), base + "\n\nPlayer note: See the 2012 final.");
+  assert.equal(reason("x".repeat(550)), base + "\n\nPlayer note: " + "x".repeat(500));
 });
