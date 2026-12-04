@@ -133,7 +133,7 @@ export function GridReportQueue() {
               </button>
               {r.id === selected && (
                 <div className="space-y-2 pb-3 text-sm">
-                  <p className="break-words">{r.reason}</p>
+                  <p className="whitespace-pre-wrap break-words">{r.reason}</p>
                   {details.isPending ? (
                     <p>Checking the current key…</p>
                   ) : details.isError ? (

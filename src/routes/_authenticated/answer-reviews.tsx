@@ -129,7 +129,7 @@ function AnswerReviews() {
                   .filter(Boolean)
                   .join(" · ")}
               </p>
-              <p className="mt-1 break-words text-sm text-muted-foreground">
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">
                 {report.reason.replace(/^Player requested review: /, "")}
               </p>
               {report.decision_note && (
