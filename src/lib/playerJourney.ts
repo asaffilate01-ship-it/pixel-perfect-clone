@@ -31,6 +31,17 @@ export function parseRoomLaunch(raw: Record<string, unknown>): { sport?: string;
   };
 }
 
+/** Preserve the selected room setup through email or OAuth sign-in. */
+export function roomReturnPath(sport: unknown, difficulty: unknown, code?: string): string {
+  const launch = parseRoomLaunch({ sport, difficulty });
+  const query = new URLSearchParams();
+  if (launch.sport) query.set("sport", launch.sport);
+  if (launch.difficulty) query.set("difficulty", String(launch.difficulty));
+  const invite = code?.trim().toUpperCase().slice(0, 9);
+  if (invite) query.set("code", invite);
+  return "/arcade/rooms" + (query.size ? "?" + query.toString() : "");
+}
+
 export type MobileSection = "home" | "arcade" | "rooms" | "ranks" | "more";
 export function mobileSection(pathname: string): MobileSection {
   const path = pathname.replace(/\/+$/, "") || "/";

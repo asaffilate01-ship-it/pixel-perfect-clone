@@ -53,11 +53,11 @@ export function MobileTabBar() {
           <nav aria-label="More destinations" className="mt-4 grid gap-2 sm:grid-cols-2">
             {user ? (
               <>
-                <SheetClose asChild><Link className="play-lane" to="/profile"><User className="size-4" /> Your dashboard</Link></SheetClose>
-                <SheetClose asChild><Link className="play-lane" to="/notifications"><Bell className="size-4" /> Notifications</Link></SheetClose>
+                <SheetClose asChild><Link className="play-lane" to="/profile"><User className="size-4" aria-hidden /> <span>Your dashboard</span></Link></SheetClose>
+                <SheetClose asChild><Link className="play-lane" to="/notifications"><Bell className="size-4" aria-hidden /> <span>Notifications</span></Link></SheetClose>
               </>
             ) : (
-              <SheetClose asChild><Link className="play-lane" to="/auth"><User className="size-4" /> Sign in</Link></SheetClose>
+              <SheetClose asChild><Link className="play-lane" to="/auth"><User className="size-4" aria-hidden /> <span>Sign in</span></Link></SheetClose>
             )}
             {isStaff && <SheetClose asChild><Link className="play-lane" to="/admin">Staff operations</Link></SheetClose>}
             {moreLinks.map((item) => (
@@ -75,7 +75,7 @@ export function MobileTabBar() {
             {user && (
               <SheetClose asChild>
                 <button type="button" className="play-lane text-left" onClick={() => void signOut()}>
-                  <LogOut className="size-4" /> Sign out
+                  <LogOut className="size-4" aria-hidden /> <span>Sign out</span>
                 </button>
               </SheetClose>
             )}

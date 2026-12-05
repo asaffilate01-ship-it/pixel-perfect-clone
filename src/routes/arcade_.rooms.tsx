@@ -22,7 +22,7 @@ import { arcadeRoomAction } from "@/lib/arcadeRooms.functions";
 import { useAuth } from "@/hooks/useAuth";
 import { useEntitlements } from "@/lib/entitlements";
 import { useQuizPrefs } from "@/lib/quizPrefs";
-import { parseRoomLaunch } from "@/lib/playerJourney";
+import { parseRoomLaunch, roomReturnPath } from "@/lib/playerJourney";
 
 type Search = { code?: string; sport?: string; difficulty?: number };
 
@@ -123,7 +123,7 @@ function RoomsPage() {
     }
     setJoinError("");
     if (!user) {
-      await navigate({ to: "/auth", search: { next: "/arcade/rooms?code=" + clean } });
+      await navigate({ to: "/auth", search: { next: roomReturnPath(matchSport, difficulty, clean) } });
       return;
     }
     setBusy("join");
@@ -221,7 +221,7 @@ function RoomsPage() {
             in.
           </p>
           <Button asChild className="mt-4">
-            <Link to="/auth" search={{ next: code.trim() ? `/arcade/rooms?code=${encodeURIComponent(code.trim().toUpperCase())}` : "/arcade/rooms" }}>
+            <Link to="/auth" search={{ next: roomReturnPath(matchSport, difficulty, code) }}>
               Sign in to play online
             </Link>
           </Button>
@@ -370,7 +370,7 @@ function RoomsPage() {
 
       {!loading && !user ? (
         <Button asChild size="lg" className="mt-6 w-full font-bold uppercase tracking-[0.14em]">
-          <Link to="/auth" search={{ next: code.trim() ? `/arcade/rooms?code=${encodeURIComponent(code.trim().toUpperCase())}` : "/arcade/rooms" }}>
+          <Link to="/auth" search={{ next: roomReturnPath(matchSport, difficulty, code) }}>
             Sign in to host a room <ArrowRight className="size-4" />
           </Link>
         </Button>
