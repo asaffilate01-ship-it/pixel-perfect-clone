@@ -25,6 +25,7 @@ import { EntityScopePicker } from "@/components/game/EntityScopePicker";
 import { SportPicker } from "@/components/game/SportPicker";
 import { SportIcon } from "@/lib/sportCatalog";
 import { Button } from "@/components/ui/button";
+import { changeCompetition, changeSport } from "@/lib/playerJourney";
 
 export const Route = createFileRoute("/filters")({
   head: () => ({
@@ -160,7 +161,7 @@ function Filters() {
         sports={sports ?? []}
         value={draft.sport}
         onChange={(slug) =>
-          setDraft({ ...draft, sport: slug, competitionId: null, competitionName: null, team: null, person: null })
+          setDraft(changeSport(draft, slug))
         }
       />
 
@@ -203,7 +204,7 @@ function Filters() {
       <div className="space-y-2">
         <ScopeRow
           on={draft.competitionId === null}
-          onClick={() => setDraft({ ...draft, competitionId: null, competitionName: null })}
+          onClick={() => setDraft(changeCompetition(draft, null, null))}
           badge={
             <span className="grid size-10 place-items-center rounded-xl bg-primary/15">
               <Globe className="size-5 text-primary" />
@@ -252,7 +253,7 @@ function Filters() {
                       key={c.id}
                       on={draft.competitionId === c.id}
                       onClick={() =>
-                        setDraft({ ...draft, competitionId: c.id, competitionName: c.name })
+                        setDraft(changeCompetition(draft, c.id, c.name))
                       }
                       badge={
                         <span className="grid size-10 place-items-center rounded-xl bg-surface-strong text-[0.6rem] font-black tracking-wide">

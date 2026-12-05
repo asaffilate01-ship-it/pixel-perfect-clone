@@ -21,12 +21,16 @@ import { createMatchmakingSearch } from "@/lib/matchmakingSearch";
 import { arcadeRoomAction } from "@/lib/arcadeRooms.functions";
 import { useAuth } from "@/hooks/useAuth";
 import { useEntitlements } from "@/lib/entitlements";
+import { useQuizPrefs } from "@/lib/quizPrefs";
+import { parseRoomLaunch, roomReturnPath } from "@/lib/playerJourney";
 
-type Search = { code?: string };
+type Search = { code?: string; sport?: string; difficulty?: number };
 
 export const Route = createFileRoute("/arcade_/rooms")({
-  validateSearch: (raw: Record<string, unknown>): Search =>
-    typeof raw["code"] === "string" && raw["code"] ? { code: raw["code"].toUpperCase() } : {},
+  validateSearch: (raw: Record<string, unknown>): Search => ({
+    ...parseRoomLaunch(raw),
+    ...(typeof raw["code"] === "string" && raw["code"] ? { code: raw["code"].toUpperCase() } : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Online arcade rooms — Fanzeno" },
@@ -71,8 +75,10 @@ function RoomsPage() {
   const { pro } = useEntitlements();
   const [mode, setMode] = useState<(typeof MODES)[number]["slug"]>("quiz-snakes-ladders");
   const [players, setPlayers] = useState(4);
-  const [difficulty, setDifficulty] = useState(2);
-  const { code: invited } = Route.useSearch();
+  const { code: invited, sport: requestedSport, difficulty: requestedDifficulty } = Route.useSearch();
+  const { prefs } = useQuizPrefs();
+  const [chosenDifficulty, setDifficulty] = useState<number | null>(null);
+  const difficulty = chosenDifficulty ?? requestedDifficulty ?? 2;
   const [code, setCode] = useState(invited ?? "");
   const [joinError, setJoinError] = useState("");
   useEffect(() => {
@@ -83,7 +89,8 @@ function RoomsPage() {
   const [searching, setSearching] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelFailed, setCancelFailed] = useState(false);
-  const [matchSport, setMatchSport] = useState("football");
+  const [chosenSport, setMatchSport] = useState<string | null>(null);
+  const matchSport = chosenSport ?? requestedSport ?? prefs.sport;
   const { data: sports = [], isLoading: sportsLoading, isError: sportsError } = useQuery({
     queryKey: ["sports"],
     queryFn: fetchSports,
@@ -116,7 +123,7 @@ function RoomsPage() {
     }
     setJoinError("");
     if (!user) {
-      await navigate({ to: "/auth", search: { next: "/arcade/rooms?code=" + clean } });
+      await navigate({ to: "/auth", search: { next: roomReturnPath(matchSport, difficulty, clean) } });
       return;
     }
     setBusy("join");
@@ -214,7 +221,7 @@ function RoomsPage() {
             in.
           </p>
           <Button asChild className="mt-4">
-            <Link to="/auth" search={{ next: code.trim() ? `/arcade/rooms?code=${encodeURIComponent(code.trim().toUpperCase())}` : "/arcade/rooms" }}>
+            <Link to="/auth" search={{ next: roomReturnPath(matchSport, difficulty, code) }}>
               Sign in to play online
             </Link>
           </Button>
@@ -314,7 +321,7 @@ function RoomsPage() {
         disabled={sportsLoading || sportsError || searching || cancelling || cancelFailed || sports.length === 0}
         className="h-12 w-full rounded-xl border border-border bg-surface px-4 text-sm font-semibold text-foreground disabled:opacity-60"
       >
-        {sports.length === 0 && <option value="football">Loading sports…</option>}
+        {!selectedSportId && <option value={matchSport} disabled>{sportsLoading ? "Loading sports…" : "Select an available sport"}</option>}
         {sports.map((sport) => (
           <option key={sport.id} value={sport.slug}>{sport.name}</option>
         ))}
@@ -363,7 +370,7 @@ function RoomsPage() {
 
       {!loading && !user ? (
         <Button asChild size="lg" className="mt-6 w-full font-bold uppercase tracking-[0.14em]">
-          <Link to="/auth" search={{ next: code.trim() ? `/arcade/rooms?code=${encodeURIComponent(code.trim().toUpperCase())}` : "/arcade/rooms" }}>
+          <Link to="/auth" search={{ next: roomReturnPath(matchSport, difficulty, code) }}>
             Sign in to host a room <ArrowRight className="size-4" />
           </Link>
         </Button>

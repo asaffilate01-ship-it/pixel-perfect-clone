@@ -20,6 +20,7 @@ import { scopeLabel, useQuizPrefs } from "@/lib/quizPrefs";
 import { Button } from "@/components/ui/button";
 import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
 import { useAuth } from "@/hooks/useAuth";
+import { changeCompetition, changeSport, GRID_SPORTS } from "@/lib/playerJourney";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -52,10 +53,10 @@ function Home() {
   const setSport = (slug: string) => {
     setSportLocal(slug);
     if (slug !== prefs.sport) {
-      void setPrefs({ ...prefs, sport: slug, competitionId: null, competitionName: null });
+      void setPrefs(changeSport(prefs, slug));
     }
   };
-  const playable = new Set(["football", "cricket", "nba"]);
+  const playable = new Set<string>(GRID_SPORTS);
   const sportName = sports?.find((s) => s.slug === sport)?.name;
   const canPlaySelectedSport = playable.has(sport);
 
@@ -161,14 +162,7 @@ function Home() {
             playable={playable}
             onSportChange={setSport}
             onCompetitionChange={(competitionId, competitionName) =>
-              void setPrefs({
-                ...prefs,
-                sport,
-                competitionId,
-                competitionName,
-                team: null,
-                person: null,
-              })
+              void setPrefs(changeCompetition(changeSport(prefs, sport), competitionId, competitionName))
             }
           />
         </div>

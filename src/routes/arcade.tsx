@@ -21,6 +21,8 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
 import { useEntitlements } from "@/lib/entitlements";
+import { useQuizPrefs } from "@/lib/quizPrefs";
+import { gridSportOrDefault } from "@/lib/playerJourney";
 import { Button } from "@/components/ui/button";
 import { GAME_ART, GAME_FILTERS, TONE_GRADIENT, TONE_TEXT, type GameArt } from "@/lib/gameCatalog";
 import statCards from "@/assets/games/stat-cards.jpg";
@@ -118,6 +120,8 @@ function Arcade() {
     enabled: filter !== "offline",
   });
   const { pro } = useEntitlements();
+  const { prefs } = useQuizPrefs();
+  const gridSport = gridSportOrDefault(prefs.sport);
   const navigate = Route.useNavigate();
   const setFilter = (category: ArcadeFilter) => void navigate({search: q ? {category, q} : {category}, resetScroll: false});
   const setQ = (value: string) => void navigate({search: {category: filter, q: value}, replace: true, resetScroll: false});
@@ -290,7 +294,9 @@ function Arcade() {
           const art = GAME_ART[mode.slug] ?? FALLBACK_ART;
           const isPro = mode.access_tier === "pro";
           const locked = isPro && !pro;
-          const route = ROUTES[mode.slug];
+          const route: ModeRoute | undefined = mode.slug === "tic-tac-toe"
+            ? { to: "/modes/$sport", params: { sport: gridSport } }
+            : ROUTES[mode.slug];
           const playable = !!route;
           const players =
             mode.min_players === mode.max_players
@@ -349,7 +355,7 @@ function Arcade() {
                   <span className="inline-flex items-center gap-1">
                     <Clock className="size-3" /> {art.time}
                   </span>
-                  <span>{art.kindLabel}</span>
+                  <span>{mode.slug === "tic-tac-toe" ? `${art.kindLabel} · ${gridSport.toUpperCase()}` : art.kindLabel}</span>
                 </span>
                 <span
                   className={`mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-xl text-xs font-black uppercase tracking-[0.16em] transition-colors ${
