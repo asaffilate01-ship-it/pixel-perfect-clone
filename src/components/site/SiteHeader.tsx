@@ -3,11 +3,12 @@ import { Bell, Languages, LogOut, Shield, User } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { useInboxBell } from "@/lib/notifications";
+import { useQuizPrefs } from "@/lib/quizPrefs";
 import wordmark from "@/assets/fanzeno-wordmark.png";
 
 const nav = [
   { to: "/", label: "Home" },
-  { to: "/clue/$sport", label: "Clue", params: { sport: "football" } },
+  { to: "/clue/$sport", label: "Clue" },
   { to: "/compete", label: "Arena" },
   { to: "/arcade", label: "Arcade" },
   { to: "/arcade/rooms", label: "Rooms" },
@@ -19,6 +20,7 @@ const nav = [
 export function SiteHeader() {
   const { user, isStaff, displayName, signOut } = useAuth();
   const { unread } = useInboxBell();
+  const { prefs } = useQuizPrefs();
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur-lg">
@@ -33,13 +35,13 @@ export function SiteHeader() {
           />
         </Link>
 
-        <nav className="ml-4 hidden items-center gap-1 lg:flex">
+        <nav className="ml-2 hidden min-w-0 items-center gap-0 lg:flex xl:ml-4 xl:gap-1">
           {nav.map((item) => (
             <Link
               key={item.to}
               to={item.to}
-              params={("params" in item ? item.params : undefined) as never}
-              className="inline-flex min-h-11 items-center rounded-md px-2 py-2 text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground"
+              params={(item.to === "/clue/$sport" ? { sport: prefs.sport } : undefined) as never}
+              className="inline-flex min-h-11 items-center rounded-md px-1.5 py-2 text-xs font-bold uppercase tracking-[0.08em] xl:px-2 xl:tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground"
               activeProps={{ className: "text-primary" }}
               activeOptions={{ exact: item.to === "/" || item.to === "/arcade" }}
             >
@@ -87,7 +89,7 @@ export function SiteHeader() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-11"
+                className="hidden size-11 lg:inline-flex"
                 aria-label="Sign out"
                 onClick={() => void signOut()}
               >

@@ -40,7 +40,7 @@ function ModesPage() {
         <p className="text-[0.62rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">
           Question difficulty
         </p>
-        <div className="mt-3 grid grid-cols-4 gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {DIFFICULTIES.map((d) => (
             <button
               key={d.level}
@@ -89,15 +89,15 @@ function ModesPage() {
         />
         <ModeRow
           icon={<Shuffle className="size-5 text-primary" />}
-          title="Random online rival"
-          sub="Match with a similarly rated player worldwide."
-          onClick={() => void navigate({ to: "/compete" })}
+          title="Random online arcade rival"
+          sub="Find a live quiz race or Mastermind opponent using this sport and difficulty. Live grid battles are not yet offered here."
+          onClick={() => void navigate({ to: "/arcade/rooms", search: { sport, difficulty: level } })}
         />
         <ModeRow
           icon={<UserPlus className="size-5 text-primary" />}
-          title="Chosen player"
-          sub="Invite a friend, enter a room code, or share a private challenge."
-          onClick={() => void navigate({ to: "/compete" })}
+          title="Share a grid with a friend"
+          sub="Create or enter a shared daily-grid code. Both players solve the same published puzzle independently."
+          onClick={() => void navigate({ to: "/compete", search: { sport } })}
         />
       </div>
 

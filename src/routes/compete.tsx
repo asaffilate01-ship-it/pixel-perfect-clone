@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Copy, Swords, Users } from "lucide-react";
 import { createRoom, fetchDailyGrid, findRoom } from "@/lib/fanzeno";
@@ -8,8 +8,11 @@ import { useQuizPrefs } from "@/lib/quizPrefs";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isGridSport } from "@/lib/playerJourney";
 
 export const Route = createFileRoute("/compete")({
+  validateSearch: (raw: Record<string, unknown>): { sport?: string } =>
+    isGridSport(raw["sport"]) ? { sport: raw["sport"] } : {},
   head: () => ({
     meta: [
       { title: "Arena — duel friends on the Fanzeno grid" },
@@ -38,17 +41,14 @@ function Compete() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { prefs, hydrated } = useQuizPrefs();
-  const [sport, setSport] = useState("football");
+  const { sport: requestedSport } = Route.useSearch();
+  const [chosenSport, setSport] = useState<string | null>(null);
+  const sport = chosenSport ?? requestedSport ?? (hydrated && isGridSport(prefs.sport) ? prefs.sport : "football");
   const [code, setCode] = useState("");
   const [created, setCreated] = useState<{ code: string; gridId: string; sport: string } | null>(
     null,
   );
   const [busy, setBusy] = useState(false);
-
-  // Rooms follow the player's saved quiz coverage by default.
-  useEffect(() => {
-    if (hydrated && sports.some((s) => s.slug === prefs.sport)) setSport(prefs.sport);
-  }, [hydrated, prefs.sport]);
 
   const competitionId = prefs.sport === sport ? prefs.competitionId : null;
   const gridQuery = useQuery({
@@ -132,7 +132,7 @@ function Compete() {
               <button
                 key={s.slug}
                 type="button"
-                onClick={() => setSport(s.slug)}
+                onClick={() => { setSport(s.slug); setCreated(null); }}
                 className={`rounded-full border px-3 py-1.5 text-[0.66rem] font-bold uppercase tracking-[0.12em] ${
                   sport === s.slug
                     ? "border-primary bg-primary/15 text-foreground"
@@ -143,7 +143,7 @@ function Compete() {
               </button>
             ))}
           </div>
-          <Button className="mt-5 w-full" onClick={() => void host()} disabled={busy}>
+          <Button className="mt-5 w-full" onClick={() => void host()} disabled={busy || gridQuery.isPending}>
             Get grid code
           </Button>
           {created && (
