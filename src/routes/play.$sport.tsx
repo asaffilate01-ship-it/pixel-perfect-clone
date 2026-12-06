@@ -493,7 +493,7 @@ function PlayPage() {
             Playing as a guest — sign in to save streaks, points and ranks.
           </span>
           <Button asChild size="sm" variant="outline" className="ml-auto">
-            <Link to="/auth">Sign in</Link>
+            <Link to="/auth" search={{ next: "/play/" + encodeURIComponent(sport) + "?" + new URLSearchParams({ grid: grid.id, mode, difficulty: String(difficulty) }).toString() }}>Sign in</Link>
           </Button>
         </div>
       )}

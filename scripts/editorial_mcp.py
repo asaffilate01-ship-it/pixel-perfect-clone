@@ -97,5 +97,11 @@ async def preflight_question_draft(draft: DraftInput) -> DraftPreflight:
     return DraftPreflight.model_validate(json.loads(stdout))
 
 
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def audit_competitive_navigation() -> CheckResult:
+    """Run local rank paging, competition selection, integrity display and invitation validation regressions."""
+    return await run_check("--experimental-strip-types", "--test", "tests/competitiveView.test.mjs")
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")

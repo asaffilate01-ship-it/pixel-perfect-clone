@@ -382,6 +382,7 @@ export async function findRoom(code: string) {
 
 export type LeaderRow = {
   userId: string;
+  sportId: string;
   name: string;
   rating: number;
   played: number;
@@ -390,34 +391,72 @@ export type LeaderRow = {
   sport: string;
 };
 
-export async function fetchLeaderboard(sportId?: string): Promise<LeaderRow[]> {
-  let query = supabase
-    .from("player_ratings")
+export async function fetchLeaderboardPage(sportId: string | undefined, page: number, signal?: AbortSignal) {
+  const { GRID_RATING_SEASON, rankPageRange, splitRankPage } = await import("@/lib/competitiveView");
+  const { from, to } = rankPageRange(page);
+  let query = supabase.from("player_ratings")
     .select("user_id, rating, played, best_score, streak, sport_id, sports!inner(name)")
+    .eq("season", GRID_RATING_SEASON)
     .order("rating", { ascending: false })
-    .limit(25);
+    .order("user_id", { ascending: true })
+    .order("sport_id", { ascending: true })
+    .range(from, to);
   if (sportId) query = query.eq("sport_id", sportId);
+  if (signal) query = query.abortSignal(signal);
+  const { data, error } = await query;
+  if (error) throw error;
+  const { rows, hasNext } = splitRankPage(data ?? [], page);
+  const names = new Map<string, string>();
+  let namesUnavailable = false;
+  if (rows.length) {
+    let profiles = supabase.from("profiles").select("id, display_name").in("id", [...new Set(rows.map(row => row.user_id))]);
+    if (signal) profiles = profiles.abortSignal(signal);
+    const result = await profiles;
+    namesUnavailable = !!result.error;
+    for (const person of result.data ?? []) names.set(person.id, person.display_name ?? "Anonymous fan");
+  }
+  return {
+    rows: rows.map((row): LeaderRow => ({
+      userId: row.user_id,
+      sportId: row.sport_id,
+      name: names.get(row.user_id) ?? "Anonymous fan",
+      rating: row.rating,
+      played: row.played,
+      bestScore: row.best_score,
+      streak: row.streak,
+      sport: (row.sports as unknown as { name: string }).name,
+    })),
+    hasNext,
+    namesUnavailable,
+  };
+}
+
+/** Keep the existing first-page helper available for older callers. */
+export async function fetchLeaderboard(sportId?: string): Promise<LeaderRow[]> {
+  return (await fetchLeaderboardPage(sportId, 1)).rows;
+}
+
+export async function fetchPersonalRatings(userId: string, sportId?: string, signal?: AbortSignal) {
+  const { GRID_RATING_SEASON, rankFromHigherCount } = await import("@/lib/competitiveView");
+  let query = supabase.from("player_ratings")
+    .select("sport_id,rating,played,best_score,streak,sports!inner(name)")
+    .eq("season", GRID_RATING_SEASON).eq("user_id", userId)
+    .order("rating", { ascending: false }).order("sport_id", { ascending: true });
+  if (sportId) query = query.eq("sport_id", sportId);
+  if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
   if (error) throw error;
   const rows = data ?? [];
-  const ids = [...new Set(rows.map((r) => r.user_id))];
-  const names = new Map<string, string>();
-  if (ids.length) {
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, display_name")
-      .in("id", ids);
-    for (const p of profiles ?? []) names.set(p.id, p.display_name ?? "Anonymous fan");
+  let rank: number | null = null;
+  if (sportId && rows[0]) {
+    let higher = supabase.from("player_ratings").select("user_id", { head: true, count: "exact" })
+      .eq("season", GRID_RATING_SEASON).eq("sport_id", sportId).gt("rating", rows[0].rating);
+    if (signal) higher = higher.abortSignal(signal);
+    const result = await higher;
+    if (result.error) throw result.error;
+    rank = rankFromHigherCount(result.count);
   }
-  return rows.map((r) => ({
-    userId: r.user_id,
-    name: names.get(r.user_id) ?? "Anonymous fan",
-    rating: r.rating,
-    played: r.played,
-    bestScore: r.best_score,
-    streak: r.streak,
-    sport: (r.sports as unknown as { name: string }).name,
-  }));
+  return { rows, rank };
 }
 
 export async function fetchMyGame(gridId: string, userId: string, mode: PersistedMode = "daily") {

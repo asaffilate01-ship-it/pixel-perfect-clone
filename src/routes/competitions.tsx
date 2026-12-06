@@ -1,183 +1,98 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Award, CalendarDays, ScrollText, ShieldCheck, Trophy } from "lucide-react";
+import { Award, CalendarDays, ChevronRight, ScrollText, ShieldCheck, Trophy } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { competitionStatus, parseDivision, parsePublicSlug, selectCompetition, verifiedStanding, visibleCompetitions, type DivisionFilter } from "@/lib/competitiveView";
 
+type CompetitionSearch = { division?: DivisionFilter; event?: string };
 export const Route = createFileRoute("/competitions")({
-  head: () => ({
-    meta: [
-      { title: "Monthly skill competitions — Fanzeno" },
-      {
-        name: "description",
-        content: "Open and Pro monthly divisions with server-verified scores, integrity review and recognition prizes. Free entry always available.",
-      },
-      { property: "og:title", content: "Monthly skill competitions — Fanzeno" },
-      { property: "og:description", content: "Server-verified monthly leaderboards with free entry." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
+  validateSearch: (raw: Record<string, unknown>): CompetitionSearch => ({
+    ...(parseDivision(raw["division"]) !== "all" ? { division: parseDivision(raw["division"]) } : {}),
+    ...(parsePublicSlug(raw["event"]) ? { event: parsePublicSlug(raw["event"]) } : {}),
   }),
+  head: () => ({ meta: [{ title: "Monthly skill competitions — Fanzeno" }, { name: "description", content: "Published monthly divisions, verified standings and competition history." }] }),
   component: CompetitionsPage,
 });
 
-async function fetchCompetitions() {
-  const { data, error } = await supabase
-    .from("monthly_competitions")
-    .select("id, slug, name, division, starts_at, ends_at, prize_type, prize_description, official_rules_url, minimum_age, free_entry_available, status, scoring_rules")
-    .order("starts_at", { ascending: false });
+async function fetchCompetitions(signal: AbortSignal) {
+  const { data, error } = await supabase.from("monthly_competitions")
+    .select("id,slug,name,division,starts_at,ends_at,prize_type,prize_description,official_rules_url,minimum_age,free_entry_available,status,scoring_rules")
+    .in("status", ["open", "review", "final"])
+    .order("starts_at", { ascending: false }).order("slug", { ascending: true }).abortSignal(signal);
   if (error) throw error;
   return data ?? [];
 }
-
-async function fetchScores(competitionId: string) {
-  const { data, error } = await supabase
-    .from("monthly_competition_scores")
-    .select("user_id, verified_points, verified_wins, verified_games, integrity_status")
-    .eq("competition_id", competitionId)
-    .order("verified_points", { ascending: false })
-    .limit(50);
+async function fetchScores(id: string, signal: AbortSignal) {
+  const { data, error } = await supabase.from("monthly_competition_scores")
+    .select("user_id,verified_points,verified_wins,verified_games,tie_break_ms,integrity_status")
+    .eq("competition_id", id).eq("integrity_status", "verified")
+    .order("verified_points", { ascending: false }).order("verified_wins", { ascending: false })
+    .order("tie_break_ms", { ascending: true }).order("user_id", { ascending: true }).limit(50).abortSignal(signal);
   if (error) throw error;
-  const rows = data ?? [];
-  const ids = rows.map((r) => r.user_id).filter((x): x is string => !!x);
+  const rows = (data ?? []).filter(row => verifiedStanding(row.integrity_status));
   const names = new Map<string, string>();
-  if (ids.length) {
-    const { data: profiles } = await supabase.from("profiles").select("id, display_name").in("id", ids);
+  if (rows.length) {
+    const { data: profiles } = await supabase.from("profiles").select("id,display_name").in("id", rows.map(row => row.user_id)).abortSignal(signal);
     for (const p of profiles ?? []) names.set(p.id, p.display_name ?? "Anonymous fan");
   }
-  return rows.map((r) => ({ ...r, name: names.get(r.user_id ?? "") ?? "Player" }));
+  return rows.map(row => ({ ...row, name: names.get(row.user_id) ?? "Anonymous fan" }));
 }
-
+async function fetchMyScore(id: string, userId: string, signal: AbortSignal) {
+  const { data, error } = await supabase.from("monthly_competition_scores")
+    .select("verified_points,verified_wins,verified_games,integrity_status")
+    .eq("competition_id", id).eq("user_id", userId).abortSignal(signal).maybeSingle();
+  if (error) throw error;
+  return data;
+}
 function fmt(iso: string) {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
-
-function competitionStatus(c: {status:string;starts_at:string;ends_at:string}, now: number) {
-  if (c.status !== "open") return c.status;
-  if (Date.parse(c.ends_at) <= now) return "ended";
-  if (Date.parse(c.starts_at) > now) return "upcoming";
-  return "open";
+function safeRules(value: string) {
+  try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password ? url.href : null; } catch { return null; }
 }
-
 function CompetitionsPage() {
-  const { user } = useAuth();
-  const { data: comps, isLoading, isError, refetch } = useQuery({ queryKey: ["monthly-competitions"], queryFn: fetchCompetitions });
+  const { user, loading: authLoading } = useAuth();
+  const { division = "all", event } = Route.useSearch();
+  const comps = useQuery({ queryKey: ["monthly-competitions"], queryFn: ({ signal }) => fetchCompetitions(signal) });
   const now = Date.now();
-  const current = comps?.find(c => competitionStatus(c, now) === "open");
-  const live = current ?? comps?.[0];
-  const { data: scores, isLoading: scoresLoading, isError: scoresError, refetch: retryScores } = useQuery({
-    queryKey: ["monthly-scores", live?.id],
-    queryFn: () => fetchScores(live!.id),
-    enabled: !!live,
-  });
+  const filtered = visibleCompetitions(comps.data ?? [], division);
+  const selected = selectCompetition(filtered, event, now);
+  const status = selected ? competitionStatus(selected, now) : null;
+  const scores = useQuery({ queryKey: ["monthly-verified-scores", selected?.id], queryFn: ({ signal }) => fetchScores(selected!.id, signal), enabled: !!selected });
+  const own = useQuery({ queryKey: ["monthly-own-score", selected?.id, user?.id], queryFn: ({ signal }) => fetchMyScore(selected!.id, user!.id, signal), enabled: !!selected && !!user && !authLoading });
+  const rules = selected ? safeRules(selected.official_rules_url) : null;
 
-  return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-10">
-      <p className="eyebrow">Competitive play</p>
-      <h1 className="mt-3 text-5xl">Monthly skill competition</h1>
-      <p className="mt-3 max-w-xl text-sm text-muted-foreground">
-        Points come only from server-validated online games. Every leader stays under integrity review until eligibility
-        and anti-cheat checks pass — nobody can write their own score.
-      </p>
-
-      {isLoading && <div className="panel mt-6 h-40 animate-pulse" aria-hidden />}
-
-      {isError && <Button className="mt-6" onClick={() => void refetch()}>Couldn’t load competitions. Retry</Button>}
-      {comps && !current && <p className="mt-6 text-sm text-gold">No competition is open for play right now.</p>}
-      {live && (
-        <section className="panel stadium-line mt-6 p-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[0.58rem] font-black uppercase tracking-[0.16em] ${live.division === "pro" ? "border-gold/40 bg-gold/10 text-gold" : "border-primary/40 bg-primary/10 text-primary"}`}>
-                <Trophy className="size-3" /> {live.division} division · {competitionStatus(live, now)}
-              </span>
-              <h2 className="mt-3 text-3xl">{live.name}</h2>
-              <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                <CalendarDays className="size-3.5" /> {fmt(live.starts_at)} – {fmt(live.ends_at)}
-              </p>
-            </div>
-            <div className="text-right text-xs text-muted-foreground">
-              <p className="flex items-center justify-end gap-1.5">
-                <Award className="size-3.5 text-gold" /> {live.prize_type} prize
-              </p>
-              <p className="mt-1 max-w-56">{live.prize_description}</p>
-            </div>
-          </div>
-
+  return <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-10">
+    <header className="panel border-primary/30 bg-gradient-to-br from-primary/10 via-surface to-background p-5 sm:p-7">
+      <p className="eyebrow">Competitive play</p><h1 className="mt-2 text-4xl sm:text-5xl">Monthly competitions</h1>
+      <p className="mt-3 max-w-xl text-sm text-muted-foreground">Browse published divisions and previous results. Points come from server-validated online games. Public standings contain integrity-verified entries only.</p>
+      <nav className="mt-4 flex flex-wrap gap-2" aria-label="Competition division">{(["all","open","pro"] as const).map(value => <Button asChild key={value} variant={division === value ? "default" : "outline"}><Link to="/competitions" search={value === "all" ? {} : { division: value }} aria-current={division === value ? "page" : undefined}>{value === "all" ? "All divisions" : value === "open" ? "Open" : "Pro"}</Link></Button>)}</nav>
+    </header>
+    {comps.isPending ? <p role="status" className="panel mt-5 p-5">Loading competitions…</p> : comps.isError ? <div role="alert" className="panel mt-5 p-5"><p>Competitions could not refresh.</p><Button className="mt-3" onClick={() => void comps.refetch()}>Retry</Button></div> : <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(15rem,20rem)_minmax(0,1fr)]">
+      <nav aria-label="Select competition" className="panel p-4">
+        <h2 className="text-2xl">Events</h2>
+        {!filtered.some(c => competitionStatus(c, now) === "open") && <p className="mt-2 text-xs text-gold">No competition in this division is open right now.</p>}
+        {filtered.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No published events in this division.</p> : <div className="mt-3 grid max-h-[28rem] gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-1">
+          {filtered.map(c => <Link key={c.id} to="/competitions" search={{ ...(division === "all" ? {} : { division }), event: c.slug }} resetScroll={false} aria-current={selected?.id === c.id ? "page" : undefined} className={`flex min-h-16 items-center gap-2 rounded-xl border p-3 ${selected?.id === c.id ? "border-primary bg-primary/10" : "border-border hover:border-primary/60"}`}><span className="min-w-0 flex-1"><strong className="block break-words text-sm">{c.name}</strong><small className="block text-muted-foreground">{c.division} · {competitionStatus(c, now)} · {fmt(c.starts_at)}</small></span><ChevronRight className="size-4 shrink-0 text-primary" aria-hidden /></Link>)}
+        </div>}
+      </nav>
+      {!selected ? <section className="panel p-5"><h2 className="text-2xl">{event ? "Event unavailable" : "Choose a competition"}</h2><p className="mt-2 text-sm text-muted-foreground">{event ? "This event is not published in the selected division." : "Published competitions will appear here."}</p>{event && <Button asChild variant="outline" className="mt-3"><Link to="/competitions" search={division === "all" ? {} : { division }}>Show available events</Link></Button>}</section> :
+        <section className="panel min-w-0 p-4 sm:p-6" aria-label={selected.name}>
+          <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><span className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-bold uppercase text-primary"><Trophy className="size-3" />{selected.division} · {status}</span><h2 className="mt-3 break-words text-3xl">{selected.name}</h2><p className="mt-2 flex items-start gap-2 text-xs text-muted-foreground"><CalendarDays className="size-4 shrink-0" />{fmt(selected.starts_at)} – {fmt(selected.ends_at)} (UTC)</p></div><div className="max-w-xs text-xs text-muted-foreground"><p className="flex items-center gap-1"><Award className="size-4 text-gold" />{selected.prize_type} prize</p><p className="mt-1">{selected.prize_description}</p></div></div>
           <div className="mt-5 grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">
-            <p className="flex items-start gap-2 rounded-xl border border-border bg-surface/60 p-3">
-              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" /> Scores are calculated server-side from verified game events.
-            </p>
-            <p className="flex items-start gap-2 rounded-xl border border-border bg-surface/60 p-3">
-              <ScrollText className="mt-0.5 size-4 shrink-0 text-primary" /> {live.free_entry_available ? "Free entry route available" : "Entry restricted"} · {live.minimum_age}+ only.
-            </p>
-            <a
-              href={live.official_rules_url}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-start gap-2 rounded-xl border border-border bg-surface/60 p-3 hover:border-primary/60"
-            >
-              <ScrollText className="mt-0.5 size-4 shrink-0 text-primary" /> Read the official rules
-            </a>
+            <p className="flex items-start gap-2 rounded-xl border border-border p-3"><ShieldCheck className="size-4 shrink-0 text-primary" />Server-verified scores and integrity checks</p>
+            <p className="flex items-start gap-2 rounded-xl border border-border p-3"><ScrollText className="size-4 shrink-0 text-primary" />{selected.free_entry_available ? "Free entry route available" : "Entry restricted"} · {selected.minimum_age}+ only</p>
+            {rules ? <a href={rules} target="_blank" rel="noopener noreferrer" className="flex items-start gap-2 rounded-xl border border-border p-3 hover:border-primary"><ScrollText className="size-4 shrink-0 text-primary" />Official rules</a> : <p className="rounded-xl border border-border p-3">Official rules link unavailable</p>}
           </div>
-
-          <div className="mt-6">
-            <h3 className="text-xl">Verified standings</h3>
-            {scoresLoading ? <p role="status">Loading standings…</p> : scoresError ? <Button variant="outline" onClick={() => void retryScores()}>Retry standings</Button> : (scores ?? []).length === 0 ? (
-              <p className="mt-2 text-sm text-muted-foreground">
-                No verified scores for this competition.
-              </p>
-            ) : (
-              <ol className="mt-3 divide-y divide-border/70">
-                {(scores ?? []).map((row, i) => (
-                  <li key={row.user_id} className={`flex items-center gap-3 py-2.5 ${row.user_id === user?.id ? "text-primary" : ""}`}>
-                    <span className="w-6 font-display text-xl text-muted-foreground">{i + 1}</span>
-                    <span className="flex-1 text-sm font-semibold">{row.name}</span>
-                    {row.integrity_status !== "verified" && (
-                      <span className="text-[0.58rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">{row.integrity_status}</span>
-                    )}
-                    <span className="text-xs text-muted-foreground">{row.verified_wins}W · {row.verified_games}G</span>
-                    <span className="font-display text-xl">{row.verified_points}</span>
-                  </li>
-                ))}
-              </ol>
-            )}
+          {user && !authLoading && <div className="mt-4 rounded-xl border border-primary/30 bg-primary/10 p-4"><h3 className="text-lg">Your competition record</h3>{own.isPending ? <p role="status" className="text-sm">Loading your record…</p> : own.isError ? <p role="alert" className="text-sm">Record unavailable. <button className="min-h-11 text-primary underline" onClick={() => void own.refetch()}>Retry</button></p> : own.data ? <><p className="mt-1 text-sm font-semibold">{own.data.verified_points} points · {own.data.verified_wins} wins · {own.data.verified_games} games</p><p className="mt-1 text-xs text-muted-foreground">Integrity status: {own.data.integrity_status}. Only verified records appear in public standings.</p></> : <p className="text-sm text-muted-foreground">No competition record for this account yet.</p>}</div>}
+          <div className="mt-6"><h3 className="text-2xl">Verified standings</h3><p className="mt-1 text-xs text-muted-foreground">Top 50 verified entries, ordered by points, wins and recorded tie-break time. Display position is not a prize award.</p>
+            {scores.isPending ? <p role="status" className="mt-3">Loading standings…</p> : scores.isError ? <div role="alert" className="mt-3"><p>Standings could not load.</p><Button variant="outline" onClick={() => void scores.refetch()}>Retry standings</Button></div> : scores.data.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No integrity-verified entries for this competition.</p> : <ol className="mt-3 divide-y divide-border/70">{scores.data.map((row,i) => <li key={row.user_id} className={`flex min-h-14 items-center gap-3 py-3 ${row.user_id === user?.id ? "text-primary" : ""}`}><span className="w-6 shrink-0 font-display text-xl text-muted-foreground">{i+1}</span><span className="min-w-0 flex-1"><strong className="block break-words text-sm">{row.name}{row.user_id === user?.id ? " (you)" : ""}</strong><small className="block text-muted-foreground">{row.verified_wins} wins · {row.verified_games} games</small></span><strong className="shrink-0 font-display text-xl tabular-nums">{row.verified_points}</strong></li>)}</ol>}
           </div>
-
-          <div className="mt-5 flex flex-wrap gap-2">
-            <Button asChild className="font-bold uppercase tracking-[0.14em]">
-              <Link to="/arcade/rooms">Play an online room</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link to="/leaderboard">Season ranks</Link>
-            </Button>
-          </div>
-        </section>
-      )}
-
-      {comps && comps.length > 1 && (
-        <section className="mt-8">
-          <h2 className="text-2xl">Past and upcoming</h2>
-          <div className="mt-3 space-y-2">
-            {comps.filter((c) => c.id !== live?.id).map((c) => (
-              <div key={c.id} className="panel flex items-center gap-3 p-4">
-                <span className="flex-1">
-                  <span className="block font-display text-xl">{c.name}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {fmt(c.starts_at)} – {fmt(c.ends_at)} · {c.division} · {competitionStatus(c, now)}
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <p className="mt-8 text-xs text-muted-foreground">
-        Prizes are recognition-only for now. Cash or merchandise prizes require published rules, an eligible-country list and a
-        genuine free entry route, and are never gated behind the Pro purchase.
-      </p>
-    </div>
-  );
+          <div className="mt-5 flex flex-wrap gap-2">{status === "open" && <Button asChild><Link to="/arcade/rooms">Play online</Link></Button>}<Button asChild variant="outline"><Link to="/leaderboard">Season ranks</Link></Button></div>
+        </section>}
+    </div>}
+    <p className="mt-6 text-xs text-muted-foreground">Recognition prizes only for now. Prize eligibility and official results depend on published rules and integrity review.</p>
+  </div>;
 }
