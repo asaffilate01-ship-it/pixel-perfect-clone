@@ -360,7 +360,7 @@ function LadderGame({
       )}
       {!userId && (
         <p className="mt-4 text-xs text-muted-foreground">
-          <Link to="/auth" className="text-primary underline">
+          <Link to="/auth" search={{next: `/clue/${encodeURIComponent(sport)}`}} className="text-primary underline">
             Sign in
           </Link>{" "}
           to save your clue ladder results.

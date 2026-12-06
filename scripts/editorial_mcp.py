@@ -109,5 +109,11 @@ async def audit_private_progression() -> CheckResult:
     return await run_check("--experimental-strip-types", "--test", "tests/privateProgression.test.mjs")
 
 
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def audit_practice_reliability() -> CheckResult:
+    """Run local grid retry, practice clock and editorial decision tests; never modify player scores."""
+    return await run_check("--experimental-strip-types", "--test", "tests/gridBattleRetry.test.mjs", "tests/practiceSession.test.mjs")
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")

@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { QuestionDraftPreflight } from "@/components/admin/QuestionDraftPreflight";
+import { reviewDecisionNote } from "@/lib/practiceSession";
 
 type Status = "pending" | "verified";
 
@@ -70,6 +71,7 @@ export function QuestionReviewPanel() {
   const data = questions.data?.pages.flatMap((page) => page.items);
   const [busy, setBusy] = useState<string | null>(null);
   const [grantName, setGrantName] = useState("");
+  const [decisionNotes, setDecisionNotes] = useState<Record<string,string>>({});
   const {
     data: challenges,
     isPending: challengesLoading,
@@ -123,19 +125,20 @@ export function QuestionReviewPanel() {
   };
 
   const resolveChallenge = async (id: string, accept: boolean) => {
+    if (busy) return;
+    const note = reviewDecisionNote(decisionNotes[id] ?? "", accept);
+    if (!note) { toast.error("Add a review reason before rejecting this answer."); return; }
     setBusy(id);
-    const { error } = await rpc("resolve_answer_challenge", {
-      p_challenge_id: id,
-      p_accept: accept,
-      p_note: accept ? "Approved in ops console" : "Rejected in ops console",
-    });
-    setBusy(null);
-    if (error) toast.error(error.message);
-    else {
+    try {
+      const { error } = await rpc("resolve_answer_challenge", { p_challenge_id: id, p_accept: accept, p_note: note });
+      if (error) throw new Error(error.message);
       toast.success(accept ? "Answer added to the accepted set" : "Challenge rejected");
+      setDecisionNotes(current => { const next = {...current}; delete next[id]; return next; });
       void refetchChallenges();
       if (accept) void refetch();
-    }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Review could not be confirmed. Refresh before retrying.");
+    } finally { setBusy(null); }
   };
 
   return (
@@ -146,7 +149,7 @@ export function QuestionReviewPanel() {
           <Flag className="size-4 text-gold" />
           <span className="font-display text-xl">Answer challenges</span>
           <span className="ml-auto rounded-full bg-gold/10 px-2 py-1 text-xs font-bold text-gold">
-            {challenges ? `${challenges.length === 100 ? "100+" : challenges.length} pending` : "—"}
+            {challengesLoading ? "Loading…" : challengesError ? "Unavailable" : challenges ? `${challenges.length === 100 ? "100+" : challenges.length} shown` : "—"}
           </span>
         </div>
         {challengesLoading && (
@@ -167,7 +170,8 @@ export function QuestionReviewPanel() {
             No challenged answers awaiting review.
           </p>
         )}
-        {(challenges ?? []).map((challenge) => (
+        {challenges?.length === 100 && <p className="px-5 py-3 text-xs text-gold">Showing the first 100 pending reports. Resolve items to load more.</p>}
+        {(challengesError ? [] : challenges ?? []).map((challenge) => (
           <div key={challenge.id} className="px-5 py-4">
             <p className="text-[0.6rem] font-black uppercase tracking-[0.16em] text-muted-foreground">
               {challenge.sport} · {challenge.category_key ?? "general"} · reported{" "}
@@ -184,7 +188,9 @@ export function QuestionReviewPanel() {
                 <strong>{challenge.canonical_answer}</strong>
               </p>
             </div>
-            <div className="mt-3 flex gap-2">
+            <label htmlFor={`review-note-${challenge.id}`} className="mt-3 block text-xs font-semibold">Review explanation (required to reject)</label>
+            <textarea id={`review-note-${challenge.id}`} value={decisionNotes[challenge.id] ?? ""} onChange={e=>setDecisionNotes(current=>({...current,[challenge.id]:e.target.value}))} maxLength={500} disabled={busy!==null} rows={2} className="mt-1 w-full resize-y rounded-xl border border-border bg-background px-3 py-2 text-sm" placeholder="Explain the evidence and decision." />
+            <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 size="sm"
                 className="min-h-11"
@@ -197,7 +203,7 @@ export function QuestionReviewPanel() {
                 size="sm"
                 className="min-h-11"
                 variant="outline"
-                disabled={busy !== null}
+                disabled={busy !== null || !reviewDecisionNote(decisionNotes[challenge.id] ?? "",false)}
                 onClick={() => void resolveChallenge(challenge.id, false)}
               >
                 <X className="size-4" /> Reject

@@ -34,12 +34,12 @@ export const Route = createFileRoute("/filters")({
       {
         name: "description",
         content:
-          "Scope every Fanzeno quiz to a single league, cup, tour or era — EPL, Champions League, IPL, Six Nations, NBA, majors and more.",
+          "Choose a preferred sport and competition for supported grids, and save other interests for future modes.",
       },
       { property: "og:title", content: "Quiz filters — pick your league and era | Fanzeno" },
       {
         property: "og:description",
-        content: "Whole sport or one competition. One filter drives grids, Clue Ladder and Arena rooms.",
+        content: "Sport and competition scope for supported grids; other interests are saved preferences.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -127,7 +127,7 @@ function Filters() {
           <ChevronLeft className="size-5" />
         </Button>
         <div>
-          <p className="eyebrow">Personalise every quiz</p>
+          <p className="eyebrow">Supported quiz preferences</p>
           <h1 className="mt-1 text-4xl">Choose your coverage</h1>
         </div>
       </div>
@@ -278,7 +278,7 @@ function Filters() {
 
       {sport && (
         <>
-          <SectionLabel>4 · Team or person (optional)</SectionLabel>
+          <SectionLabel>4 · Team or person (saved interests)</SectionLabel>
           <div className="space-y-2">
             <EntityScopePicker
               sportId={sport.id}
@@ -300,7 +300,7 @@ function Filters() {
         </>
       )}
 
-      <SectionLabel>5 · Question focus</SectionLabel>
+      <SectionLabel>5 · Question focus (saved interest)</SectionLabel>
       <div className="flex flex-wrap gap-2">
         {QUESTION_FOCUS.map((f) => {
           const on = (draft.focus ?? "Mixed") === f;
@@ -321,7 +321,7 @@ function Filters() {
         })}
       </div>
 
-      <SectionLabel>6 · Era</SectionLabel>
+      <SectionLabel>6 · Era (saved interest)</SectionLabel>
       <div className="flex flex-wrap gap-2">
         {ERAS.map((e) => {
           const on = draft.era === e.id;
@@ -345,9 +345,7 @@ function Filters() {
       <div className="mt-6 flex gap-3 rounded-2xl border border-gold/40 bg-gold/8 p-4 text-xs leading-relaxed text-gold/90">
         <Sparkles className="size-4 shrink-0 text-gold" />
         <p>
-          This choice applies to grids, Clue Ladder, Arena rooms and your recommended feed. You can
-          change it before any game. When a competition has no dedicated puzzle yet, you get the
-          whole-sport puzzle instead.
+          Sport and competition preferences apply to supported Daily 9 and Endless grids. Team, person, focus and era are saved interests, not universal gameplay filters. If a competition has no dedicated grid, the game labels the whole-sport fallback.
         </p>
       </div>
 

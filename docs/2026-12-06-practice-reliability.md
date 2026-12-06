@@ -1,0 +1,10 @@
+# Outstanding PR reconciliation and practice reliability — 6 December 2026
+
+PR #3: reconcile its intended missed-square behaviour with newer main, preserve server validation and saved-grid recovery, extract tested rejection history, prevent duplicate submissions. PR #46: merge only outstanding intent, keeping all newer privacy, account, entitlement, room, profile and editorial pagination logic. Do not restore its obsolete redirects, broad profile reads, or older data types.
+
+- Connect Four explicit Start, locked setup, optional untimed practice, wall-clock countdown, CPU terminology, immediate draw decision, no fabricated rating deltas. Verified individual answers may contribute to existing server arcade counters; a local board result does not award grid rating.
+- Clue and Endless sign-in continuation, Endless network/catalogue states and retry, honest supported filters.
+- Mobile button sizing, textual live presence and truthful background timer warnings. Staff review explanations required before rejecting; existing 100-item cap shown. Existing question cursor pagination remains.
+- Read-only MCP practice audit; three retry tests and four clock/decision tests. No live database mutations, new provider costs or Lovable credits.
+- Competitive inspiration: Lichess Puzzle Streak (https://lichess.org/streak) distinguishes deliberate untimed practice; Sporcle challenge history (https://support.sporcle.com/hc/en-us/articles/34080386114573-What-is-a-Challenge-and-how-does-it-work) supports future persistent rivalries. MCP Python SDK (https://github.com/modelcontextprotocol/python-sdk) informs structured read-only regression tools; pinned dependency unchanged.
+- Remaining: true server-owned ranked grid duels, durable friendships and tournaments, model generation with independent evidence review, production publish verification, physical device and authenticated acceptance. Timed practice may count time during question loading; untimed is available as the lower-pressure choice.
