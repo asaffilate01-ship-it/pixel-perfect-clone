@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { CURRENT_RATING_SEASON, ratingPageRange, splitRatingPage, rankFromHigherCount, pagedRatingRanks } from "@/lib/competitiveHub";
 
 export type Sport = {
   id: string;
@@ -126,6 +127,7 @@ export async function fetchDailyGrid(
       )
       .eq("sports.slug", slug)
       .not("published_at", "is", null)
+      .lte("scheduled_for", new Date().toISOString().slice(0, 10))
       .order("scheduled_for", { ascending: false })
       .limit(1);
 
@@ -348,37 +350,6 @@ export async function generateEndlessGrid(args: {
   return data as string;
 }
 
-export type Owner = "p1" | "p2";
-const LINES = [
-  [0, 1, 2],
-  [3, 4, 5],
-  [6, 7, 8],
-  [0, 3, 6],
-  [1, 4, 7],
-  [2, 5, 8],
-  [0, 4, 8],
-  [2, 4, 6],
-];
-/** Grid Battle win check: three claimed squares in a row, column or diagonal. */
-export function hasLine(owners: (Owner | undefined)[], who: Owner): boolean {
-  return LINES.some((line) => line.every((i) => owners[i] === who));
-}
-/** Simple tactical pick: win if possible, otherwise block, otherwise centre/random. */
-export function tacticalPick(owners: (Owner | undefined)[], me: Owner): number | null {
-  const free = owners.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
-  if (!free.length) return null;
-  const other: Owner = me === "p1" ? "p2" : "p1";
-  for (const who of [me, other]) {
-    for (const line of LINES) {
-      const mine = line.filter((i) => owners[i] === who).length;
-      const empty = line.filter((i) => !owners[i]);
-      if (mine === 2 && empty.length === 1) return empty[0]!;
-    }
-  }
-  if (!owners[4]) return 4;
-  return free[Math.floor(Math.random() * free.length)]!;
-}
-
 export async function fetchReveal(gridId: string): Promise<Record<number, string[]>> {
   const { data, error } = await supabase.rpc("fz_reveal", { p_grid: gridId });
   if (error) throw error;
@@ -412,6 +383,7 @@ export async function findRoom(code: string) {
 
 export type LeaderRow = {
   userId: string;
+  sportId: string;
   name: string;
   rating: number;
   played: number;
@@ -420,34 +392,42 @@ export type LeaderRow = {
   sport: string;
 };
 
-export async function fetchLeaderboard(sportId?: string): Promise<LeaderRow[]> {
-  let query = supabase
-    .from("player_ratings")
-    .select("user_id, rating, played, best_score, streak, sport_id, sports!inner(name)")
-    .order("rating", { ascending: false })
-    .limit(25);
-  if (sportId) query = query.eq("sport_id", sportId);
+/** Rank by server-recorded S1 values; strictly greater ratings determine shared rank. */
+export async function fetchRatingRank(rating: number, sportId?: string, signal?: AbortSignal) {
+  // Ratings are private per player; the server returns only the count of higher ratings.
+  let query = supabase.rpc("fz_rating_higher_count", {
+    p_season: CURRENT_RATING_SEASON, p_rating: rating, p_sport_id: (sportId ?? null) as unknown as string,
+  });
+  if (signal) query = query.abortSignal(signal);
+  const result = await query;
+  if (result.error) throw result.error;
+  return rankFromHigherCount(result.data);
+}
+
+export async function fetchLeaderboardPage(sportId: string | undefined, page: number, signal?: AbortSignal) {
+  const { from, to } = ratingPageRange(page);
+  // Ratings and profiles are private per player; the server returns display names and ranking fields only.
+  let query = supabase.rpc("fz_leaderboard_page", {
+    p_season: CURRENT_RATING_SEASON, p_sport_id: (sportId ?? null) as unknown as string,
+    p_offset: from, p_limit: to - from + 1,
+  });
+  if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
   if (error) throw error;
-  const rows = data ?? [];
-  const ids = [...new Set(rows.map((r) => r.user_id))];
-  const names = new Map<string, string>();
-  if (ids.length) {
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, display_name")
-      .in("id", ids);
-    for (const p of profiles ?? []) names.set(p.id, p.display_name ?? "Anonymous fan");
-  }
-  return rows.map((r) => ({
-    userId: r.user_id,
-    name: names.get(r.user_id) ?? "Anonymous fan",
-    rating: r.rating,
-    played: r.played,
-    bestScore: r.best_score,
-    streak: r.streak,
-    sport: (r.sports as unknown as { name: string }).name,
+  const { rows, hasNext } = splitRatingPage(data ?? [], page);
+  const firstRank = page > 1 && rows[0] ? await fetchRatingRank(rows[0].rating, sportId, signal) : 1;
+  // A changing leaderboard is not a transactional snapshot. Refuse an inconsistent page instead of inventing ranks.
+  if (firstRank === null || firstRank > from + 1) throw new Error("Ratings changed while loading. Refresh standings.");
+  const mapped = rows.map((row): LeaderRow => ({
+    userId: row.user_id, sportId: row.sport_id, name: row.display_name ?? "Anonymous fan",
+    rating: row.rating, played: row.played, bestScore: row.best_score, streak: row.streak,
+    sport: row.sport_name,
   }));
+  return { rows: mapped, ranks: pagedRatingRanks(mapped, page, firstRank), hasNext, namesUnavailable: false };
+}
+
+export async function fetchLeaderboard(sportId?: string): Promise<LeaderRow[]> {
+  return (await fetchLeaderboardPage(sportId, 1)).rows;
 }
 
 export async function fetchMyGame(gridId: string, userId: string, mode: PersistedMode = "daily") {
@@ -457,13 +437,15 @@ export async function fetchMyGame(gridId: string, userId: string, mode: Persiste
     .eq("grid_id", gridId)
     .eq("player_one", userId)
     .eq("mode", mode)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
   if (!game) return null;
   const { data: moves } = await supabase
     .from("game_moves")
     .select("cell_index, guess, accepted, athlete_id")
     .eq("game_id", game.id)
-    .order("created_at");
+    .order("id")
+    .throwOnError();
   return { ...game, moves: moves ?? [] };
 }
 

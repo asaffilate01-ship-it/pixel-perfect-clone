@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#10251d" />
+    <title>Kit Pairs · Fanzeno practice</title>
+    <link rel="stylesheet" href="./practice.css" />
+    <script type="module" src="./practice.js"></script>
+  </head>
+  <body>
+    <a class="skip-game" href="#game">Skip to game</a>
+    <header>
+      <a class="brand" href="/" data-online-href="/">FANZENO<span>.</span></a
+      ><a href="./training.html">Score School</a><a href="/arcade" data-online-href="/arcade">Back to arcade ↗</a>
+    </header>
+    <main>
+      <section class="intro">
+        <p class="eyebrow">Offline practice</p>
+        <h1>Kit <em>Pairs.</em></h1>
+        <p>
+          Turn over two shirts to find a matching pair. Play solo in as few turns as possible, or
+          share the board. Find a pair and you take another turn.
+        </p>
+        <p id="challenge-status" role="status"></p>
+        <p id="offline" role="status">Preparing this board for offline play…</p>
+        <button id="retry-offline" type="button" hidden>Retry offline download</button>
+        <p id="save-status" role="status"></p>
+      </section>
+      <section id="game" tabindex="-1" class="table" aria-label="Kit Pairs game">
+        <div class="toolbar">
+          <label
+            >Players
+            <select id="players">
+              <option value="1">Solo</option>
+              <option value="2">Two players</option>
+            </select></label
+          ><button id="restart">New game</button>
+        </div>
+        <div class="score">
+          <h2 id="turn">Your board</h2>
+          <span id="score"></span>
+        </div>
+        <div id="board" aria-label="Kit cards"></div>
+        <p id="feedback" role="status"></p>
+        <button id="advance" hidden>Cover cards</button>
+        <button id="share" hidden>Share this score and board</button>
+        <input id="share-url" hidden readonly aria-label="Challenge link" />
+        <a id="exit-challenge" href="./index.html" hidden>Return to my practice board</a>
+        <p class="footnote">Unranked · Played on this device</p>
+        <noscript>Enable JavaScript to play Kit Pairs.</noscript>
+      </section>
+    </main>
+  </body>
+</html>

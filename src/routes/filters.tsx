@@ -25,7 +25,7 @@ import { EntityScopePicker } from "@/components/game/EntityScopePicker";
 import { SportPicker } from "@/components/game/SportPicker";
 import { SportIcon } from "@/lib/sportCatalog";
 import { Button } from "@/components/ui/button";
-import { useAuth } from "@/hooks/useAuth";
+import { changeCompetition, changeSport } from "@/lib/playerJourney";
 
 export const Route = createFileRoute("/filters")({
   head: () => ({
@@ -34,12 +34,12 @@ export const Route = createFileRoute("/filters")({
       {
         name: "description",
         content:
-          "Choose a preferred sport and competition for supported Fanzeno grids, and save other interests for upcoming modes.",
+          "Choose a preferred sport and competition for supported grids, and save other interests for future modes.",
       },
       { property: "og:title", content: "Quiz filters — pick your league and era | Fanzeno" },
       {
         property: "og:description",
-        content: "Save the sport and competition for supported grids. Other interests are personal preferences.",
+        content: "Sport and competition scope for supported grids; other interests are saved preferences.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -51,7 +51,6 @@ export const Route = createFileRoute("/filters")({
 function Filters() {
   const navigate = useNavigate();
   const { prefs, hydrated, setPrefs } = useQuizPrefs();
-  const { user } = useAuth();
   const { data: sports } = useQuery({ queryKey: ["sports"], queryFn: fetchSports });
   const { data: competitions } = useQuery({
     queryKey: ["competitions"],
@@ -85,8 +84,10 @@ function Filters() {
   const save = async () => {
     setSaving(true);
     try {
-      await setPrefs(draft);
-      toast.success(user ? "Preferences synced to your account." : "Preferences saved on this device.");
+      const result = await setPrefs(draft);
+      if (result === "session") { toast.error("Preferences kept for this session only. Storage or sync is unavailable."); return; }
+      if (result === "device") toast("Preferences saved on this device.");
+      else toast.success("Quiz preferences synced to your account.");
       await navigate({ to: "/" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save preferences.");
@@ -150,7 +151,7 @@ function Filters() {
         <Button
           size="sm"
           className="ml-auto font-bold uppercase tracking-[0.14em]"
-          disabled={saving}
+          disabled={saving || !hydrated}
           onClick={() => void save()}
         >
           Save
@@ -162,7 +163,7 @@ function Filters() {
         sports={sports ?? []}
         value={draft.sport}
         onChange={(slug) =>
-          setDraft({ ...draft, sport: slug, competitionId: null, competitionName: null, team: null, person: null })
+          setDraft(changeSport(draft, slug))
         }
       />
 
@@ -205,7 +206,7 @@ function Filters() {
       <div className="space-y-2">
         <ScopeRow
           on={draft.competitionId === null}
-          onClick={() => setDraft({ ...draft, competitionId: null, competitionName: null })}
+          onClick={() => setDraft(changeCompetition(draft, null, null))}
           badge={
             <span className="grid size-10 place-items-center rounded-xl bg-primary/15">
               <Globe className="size-5 text-primary" />
@@ -254,7 +255,7 @@ function Filters() {
                       key={c.id}
                       on={draft.competitionId === c.id}
                       onClick={() =>
-                        setDraft({ ...draft, competitionId: c.id, competitionName: c.name })
+                        setDraft(changeCompetition(draft, c.id, c.name))
                       }
                       badge={
                         <span className="grid size-10 place-items-center rounded-xl bg-surface-strong text-[0.6rem] font-black tracking-wide">
@@ -344,10 +345,7 @@ function Filters() {
       <div className="mt-6 flex gap-3 rounded-2xl border border-gold/40 bg-gold/8 p-4 text-xs leading-relaxed text-gold/90">
         <Sparkles className="size-4 shrink-0 text-gold" />
         <p>
-          Sport and competition preferences are used by supported Daily 9 and Endless grid requests.
-          Team, person, question focus and era are saved as interests, but do not yet restrict every
-          game. If there is no dedicated grid for a competition, the whole-sport fallback is labelled
-          in the game.
+          Sport and competition preferences apply to supported Daily 9 and Endless grids. Team, person, focus and era are saved interests, not universal gameplay filters. If a competition has no dedicated grid, the game labels the whole-sport fallback.
         </p>
       </div>
 

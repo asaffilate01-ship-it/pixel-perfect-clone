@@ -19,6 +19,7 @@ import { Route as FiltersRouteImport } from './routes/filters'
 import { Route as LeaderboardRouteImport } from './routes/leaderboard'
 import { Route as UpgradeRouteImport } from './routes/upgrade'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
+import { Route as AuthenticatedAnswerReviewsRouteImport } from './routes/_authenticated/answer-reviews'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
@@ -85,6 +86,12 @@ const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAnswerReviewsRoute =
+  AuthenticatedAnswerReviewsRouteImport.update({
+    id: '/answer-reviews',
+    path: '/answer-reviews',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedNotificationsRoute =
   AuthenticatedNotificationsRouteImport.update({
     id: '/notifications',
@@ -177,6 +184,7 @@ export interface FileRoutesByFullPath {
   '/leaderboard': typeof LeaderboardRoute
   '/upgrade': typeof UpgradeRoute
   '/admin': typeof AuthenticatedAdminRoute
+  '/answer-reviews': typeof AuthenticatedAnswerReviewsRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/profile': typeof AuthenticatedProfileRoute
@@ -204,6 +212,7 @@ export interface FileRoutesByTo {
   '/leaderboard': typeof LeaderboardRoute
   '/upgrade': typeof UpgradeRoute
   '/admin': typeof AuthenticatedAdminRoute
+  '/answer-reviews': typeof AuthenticatedAnswerReviewsRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/profile': typeof AuthenticatedProfileRoute
@@ -233,6 +242,7 @@ export interface FileRoutesById {
   '/leaderboard': typeof LeaderboardRoute
   '/upgrade': typeof UpgradeRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
+  '/_authenticated/answer-reviews': typeof AuthenticatedAnswerReviewsRoute
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
@@ -262,6 +272,7 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/upgrade'
     | '/admin'
+    | '/answer-reviews'
     | '/notifications'
     | '/onboarding'
     | '/profile'
@@ -289,6 +300,7 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/upgrade'
     | '/admin'
+    | '/answer-reviews'
     | '/notifications'
     | '/onboarding'
     | '/profile'
@@ -317,6 +329,7 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/upgrade'
     | '/_authenticated/admin'
+    | '/_authenticated/answer-reviews'
     | '/_authenticated/notifications'
     | '/_authenticated/onboarding'
     | '/_authenticated/profile'
@@ -430,6 +443,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AuthenticatedAdminRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/answer-reviews': {
+      id: '/_authenticated/answer-reviews'
+      path: '/answer-reviews'
+      fullPath: '/answer-reviews'
+      preLoaderRoute: typeof AuthenticatedAnswerReviewsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/notifications': {
@@ -549,6 +569,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
+  AuthenticatedAnswerReviewsRoute: typeof AuthenticatedAnswerReviewsRoute
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
@@ -556,6 +577,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRoute,
+  AuthenticatedAnswerReviewsRoute: AuthenticatedAnswerReviewsRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,

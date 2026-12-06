@@ -39,10 +39,11 @@ Deno.serve(async (request) => {
       .from("avatar_render_jobs")
       .select("id,source_path,requested_settings,status")
       .eq("id", body.jobId)
+      .eq("user_id", authData.user.id)
       .eq("status", "queued")
       .maybeSingle();
     job = result.data;
-    if (!job) return json({ error: "Queued job not found" }, 404);
+    if (!job || !job.source_path.startsWith(authData.user.id + "/")) return json({ error: "Queued job not found" }, 404);
     const claimed = await admin
       .from("avatar_render_jobs")
       .update({ status: "processing" })
@@ -93,11 +94,13 @@ Deno.serve(async (request) => {
     });
     if (saved.error) throw new Error("render_upload_failed");
     const avatarUrl = admin.storage.from("avatar-renders").getPublicUrl(renderedPath).data.publicUrl;
-    await admin.from("profiles").update({ avatar_url: avatarUrl }).eq("id", authData.user.id);
-    await admin
+    const profile = await admin.from("profiles").update({ avatar_url: avatarUrl }).eq("id", authData.user.id).select("id").single();
+    if (profile.error) throw new Error("profile_update_failed");
+    const completed = await admin
       .from("avatar_render_jobs")
       .update({ status: "complete", rendered_path: renderedPath, completed_at: new Date().toISOString() })
       .eq("id", job.id);
+    if (completed.error) throw new Error("job_update_failed");
     return json({ avatarUrl });
   } catch (error) {
     if (job && claimedJob)
@@ -108,8 +111,8 @@ Deno.serve(async (request) => {
     return json({ error: "Portrait rendering failed" }, 502);
   } finally {
     if (job && claimedJob) {
-      await admin.storage.from("avatar-sources").remove([job.source_path]);
-      await admin
+      const removed = await admin.storage.from("avatar-sources").remove([job.source_path]);
+      if (!removed.error) await admin
         .from("avatar_render_jobs")
         .update({ source_deleted_at: new Date().toISOString() })
         .eq("id", job.id);

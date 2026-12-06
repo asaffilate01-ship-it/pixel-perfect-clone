@@ -1,10 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import type { QuizPrefs } from "@/lib/quizPrefs";
 import {
   ArrowRight,
-  Flame,
-  Gamepad2,
+  WifiOff,
   Gem,
   Grid3x3,
   Infinity as InfinityIcon,
@@ -14,12 +15,15 @@ import {
   Users,
   Zap,
 } from "lucide-react";
+import { GridDisplay } from "@/components/game/GridDisplay";
+import { ResumePlay } from "@/components/game/ResumePlay";
 import { fetchSports } from "@/lib/fanzeno";
 import { SportCascadePicker } from "@/components/game/SportCascadePicker";
 import { scopeLabel, useQuizPrefs } from "@/lib/quizPrefs";
 import { Button } from "@/components/ui/button";
 import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
 import { useAuth } from "@/hooks/useAuth";
+import { changeCompetition, changeSport, GRID_SPORTS } from "@/lib/playerJourney";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -28,7 +32,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Nine squares. Two criteria. One answer that proves you know your sport. Play today's football, cricket and NBA grids free.",
+          "Nine squares. Two criteria. One answer that proves you know your sport. Play football, cricket and NBA grids.",
       },
       { property: "og:title", content: "Fanzeno — Play the daily sports grid" },
       {
@@ -44,23 +48,28 @@ function Home() {
   const navigate = useNavigate();
   const { data: sports } = useQuery({ queryKey: ["sports"], queryFn: fetchSports });
   const { prefs, hydrated, setPrefs } = useQuizPrefs();
-  const { user, onboarded } = useAuth();
+  const { user, onboarded, loading: authLoading } = useAuth();
   const [sport, setSportLocal] = useState("football");
   useEffect(() => {
     if (hydrated) setSportLocal(prefs.sport);
   }, [hydrated, prefs.sport]);
+  const persist = async (next: QuizPrefs) => {
+    const saved = await setPrefs(next);
+    if (saved === "session") toast.error("Preferences kept for this session only. Storage or sync is unavailable.");
+    else if (user && saved === "device") toast("Preferences saved on this device; account sync unavailable.");
+  };
   const setSport = (slug: string) => {
     setSportLocal(slug);
     if (slug !== prefs.sport) {
-      void setPrefs({ ...prefs, sport: slug, competitionId: null, competitionName: null });
+      void persist(changeSport(prefs, slug));
     }
   };
-  const playable = new Set(["football", "cricket", "nba"]);
+  const playable = new Set<string>(GRID_SPORTS);
   const sportName = sports?.find((s) => s.slug === sport)?.name;
   const canPlaySelectedSport = playable.has(sport);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-10">
+    <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:py-8">
       <SideAdRail placement="home" />
       {user && onboarded === false && (
         <Link
@@ -72,85 +81,72 @@ function Home() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block font-display text-xl">Finish setting up your arena</span>
-            <span className="block text-xs text-muted-foreground">Name, avatar, sports and difficulty — four quick steps.</span>
+            <span className="block text-xs text-muted-foreground">
+              Name, avatar, sports and difficulty — four quick steps.
+            </span>
           </span>
           <ArrowRight className="size-4 shrink-0 text-primary" />
         </Link>
       )}
-      <section className="panel stadium-line relative overflow-hidden p-6 sm:p-10">
-        <p className="eyebrow">The global sports grid</p>
-        <h1 className="mt-4 max-w-2xl text-5xl sm:text-7xl">
-          Know the game.
-          <br />
-          <span className="text-primary">Own the grid.</span>
-        </h1>
-        <p className="mt-5 max-w-lg text-base text-muted-foreground">
-          Nine squares. Two criteria. One answer that proves you know your sport — checked against a
-          real athlete database, never a guess-anything demo.
-        </p>
-        <div className="mt-8 flex flex-wrap items-center gap-3">
-          <Button
-            size="lg"
-            onClick={() => navigate({ to: "/play/$sport", params: { sport } })}
-            disabled={!canPlaySelectedSport}
-            className="font-bold uppercase tracking-[0.14em]"
-          >
-            {canPlaySelectedSport ? "Play today’s grid" : "Grid not available yet"}
-            {canPlaySelectedSport && <ArrowRight className="size-4" aria-hidden />}
-          </Button>
-          <Button asChild size="lg" variant="outline" className="uppercase tracking-[0.14em]">
-            <Link to="/compete">Play online</Link>
-          </Button>
-        </div>
-        {!canPlaySelectedSport && (
-          <p role="status" className="mt-4 max-w-lg text-sm text-gold">
-            {sportName ?? "This sport"} doesn&apos;t have a published daily grid yet. Choose Football,
-            Cricket or NBA to play now, or explore other games in the arcade.
+      <section className="play-hero">
+        <div className="hero-copy">
+          <p className="eyebrow">Daily sports trivia</p>
+          <h1 className="hero-title">
+            The daily <span>nine.</span>
+          </h1>
+          <p className="mt-4 max-w-sm text-base text-muted-foreground">
+            Name an athlete who fits both clues in each square. How many of the nine can you fill?
           </p>
-        )}
-        <div className="mt-7 flex flex-wrap gap-5 text-xs font-semibold text-muted-foreground">
-          <span className="flex items-center gap-1.5">
-            <Flame className="size-4 text-gold" /> Daily streaks
-          </span>
-          <span>{sports?.length ? `${sports.length} sports in the catalogue` : "Multiple sports"}</span>
-          <span>Server-validated answers</span>
+          <div className="mt-6 flex flex-wrap gap-2">
+            <Button
+              size="lg"
+              className="min-h-11 font-bold"
+              disabled={!canPlaySelectedSport}
+              onClick={() => navigate({ to: "/play/$sport", params: { sport } })}
+            >
+              {canPlaySelectedSport ? "Play the latest grid" : "Grid unavailable"} <ArrowRight />
+            </Button>
+            <Button asChild size="lg" variant="outline" className="min-h-11">
+              <Link to="/arcade">Explore arcade</Link>
+            </Button>
+          </div>
+          <p className="mt-4 text-xs text-muted-foreground" role="status">
+            {canPlaySelectedSport
+              ? `Selected sport · ${sportName ?? (sport === "nba" ? "NBA" : sport.charAt(0).toUpperCase() + sport.slice(1))}`
+              : "Choose Football, Cricket or NBA below to play the daily grid."}
+          </p>
         </div>
+        <GridDisplay />
       </section>
 
-      <Link
-        to="/clue/$sport"
-        params={{ sport }}
-        className="panel mt-4 flex items-center gap-4 p-5 transition-colors hover:border-primary/60"
-      >
-        <span className="grid size-11 place-items-center rounded-xl bg-primary/12">
-          <Thermometer className="size-5 text-primary" />
-        </span>
-        <span className="flex-1">
-          <span className="eyebrow block">New daily mode</span>
-          <span className="mt-1 block font-display text-2xl">Clue Ladder</span>
-          <span className="block text-xs text-muted-foreground">
-            Five clues, obscure to obvious. Hot-or-cold guesses.
-          </span>
-        </span>
-        <ArrowRight className="size-5 text-muted-foreground" />
-      </Link>
+      {user && !authLoading && <ResumePlay key={user.id} userId={user.id} />}
 
-      <Link
-        to="/arcade"
-        className="panel mt-4 flex items-center gap-4 p-5 transition-colors hover:border-gold/60"
-      >
-        <span className="grid size-11 place-items-center rounded-xl bg-gold/15">
-          <Gamepad2 className="size-5 text-gold" />
-        </span>
-        <span className="flex-1">
-          <span className="eyebrow block text-gold">Fanzeno arcade</span>
-          <span className="mt-1 block font-display text-2xl">Tactical games</span>
-          <span className="block text-xs text-muted-foreground">
-            Connect Four, Territory, 501, Tower, Draft and more.
+      <nav aria-label="Choose how to play" className="play-lanes">
+        <Link to="/clue/$sport" params={{ sport }} className="play-lane">
+          <Thermometer />
+          <span>
+            <strong>Clue Ladder</strong>
+            <small>Solo · Five clues</small>
           </span>
-        </span>
-        <ArrowRight className="size-5 text-muted-foreground" />
-      </Link>
+          <ArrowRight />
+        </Link>
+        <Link to="/arcade/rooms" className="play-lane">
+          <Users />
+          <span>
+            <strong>Play with friends</strong>
+            <small>Online · Join or host a room</small>
+          </span>
+          <ArrowRight />
+        </Link>
+        <a href="/practice/index.html" className="play-lane">
+          <WifiOff />
+          <span>
+            <strong>Offline practice</strong>
+            <small>Kit Pairs · Solo or pass &amp; play</small>
+          </span>
+          <ArrowRight />
+        </a>
+      </nav>
 
       <TopAdBanner placement="home" />
 
@@ -176,7 +172,7 @@ function Home() {
             playable={playable}
             onSportChange={setSport}
             onCompetitionChange={(competitionId, competitionName) =>
-              void setPrefs({ ...prefs, sport, competitionId, competitionName, team: null, person: null })
+              void persist(changeCompetition(changeSport(prefs, sport), competitionId, competitionName))
             }
           />
         </div>
@@ -227,7 +223,9 @@ function Home() {
         </span>
         <span className="flex-1">
           <span className="block font-display text-xl">Fanzeno Pro</span>
-          <span className="block text-xs text-muted-foreground">Lifetime ad-free pass · checkout coming soon.</span>
+          <span className="block text-xs text-muted-foreground">
+            Lifetime ad-free pass · checkout coming soon.
+          </span>
         </span>
         <span className="font-display text-xl text-gold">£4.99 planned</span>
       </Link>
@@ -252,16 +250,26 @@ function ModeCard({
 }) {
   const content = (
     <>
-      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/12">{icon}</span>
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/12">
+        {icon}
+      </span>
       <span>
         <span className="block font-display text-xl tracking-wide">{title}</span>
         <span className="block text-xs text-muted-foreground">{sub}</span>
-        {disabled && <span className="mt-1 block text-xs font-semibold text-gold">Not yet available for this sport</span>}
+        {disabled && (
+          <span className="mt-1 block text-xs font-semibold text-gold">
+            Not yet available for this sport
+          </span>
+        )}
       </span>
     </>
   );
   if (disabled) {
-    return <div className="panel flex items-start gap-4 p-5 opacity-75" aria-disabled="true">{content}</div>;
+    return (
+      <div className="panel flex items-start gap-4 p-5 opacity-75" aria-disabled="true">
+        {content}
+      </div>
+    );
   }
   return (
     <Link

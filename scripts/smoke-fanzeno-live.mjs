@@ -7,6 +7,8 @@ import fs from "node:fs";
 import process from "node:process";
 import { extractFanzenoReleaseMarker, isExpectedReleaseOnAllRoutes } from "./release-marker.mjs";
 
+import { checkOfflinePublication } from "./check-offline-publication.mjs";
+
 const base = (process.env.FANZENO_LIVE_URL || "https://amerfangame.lovable.app").replace(/\/$/, "");
 const requiredMarker = extractFanzenoReleaseMarker(
   fs.readFileSync(new URL("../src/routes/__root.tsx", import.meta.url), "utf8"),
@@ -40,6 +42,8 @@ for (const path of routes) {
 
 const reachable = results.every((item) => item.ok && item.has_fanzeno_brand);
 const currentRelease = isExpectedReleaseOnAllRoutes(results);
+const practiceAssets = await checkOfflinePublication(base);
+const practicePublished = practiceAssets.every(asset => asset.matchesCheckout);
 const summary = {
   checked_at: new Date().toISOString(),
   target: base,
@@ -48,6 +52,8 @@ const summary = {
   reachable,
   current_release_published: currentRelease,
   endpoints: results,
+  practice_release_published: practicePublished,
+  practice_assets: practiceAssets,
 };
 console.log(JSON.stringify(summary, null, 2));
 fs.writeFileSync("fanzeno-live-smoke.json", JSON.stringify(summary, null, 2) + "\n");
@@ -58,6 +64,8 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     `Required release: \`${requiredMarker}\``,
     `Status: **${!reachable ? "SITE UNVERIFIED" : currentRelease ? "NEW RELEASE VISIBLE" : "SITE REACHABLE, OLD RELEASE"}**`,
     "",
+    `Offline practice assets matching this checkout: **${practiceAssets.filter(asset => asset.matchesCheckout).length}/${practiceAssets.length}**`,
+    "",
     "| Route | HTTP | Fanzeno brand | Release marker |",
     "|---|---:|---|---|",
     ...results.map((item) =>
@@ -67,4 +75,4 @@ if (process.env.GITHUB_STEP_SUMMARY) {
   ];
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
 }
-if (process.env.ENFORCE_LIVE === "true" && (!reachable || !currentRelease)) process.exitCode = 1;
+if (process.env.ENFORCE_LIVE === "true" && (!reachable || !currentRelease || !practicePublished)) process.exitCode = 1;

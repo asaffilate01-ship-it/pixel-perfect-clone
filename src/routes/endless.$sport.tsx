@@ -12,7 +12,7 @@ type EndlessSearch = { difficulty?: number };
 export const Route = createFileRoute("/endless/$sport")({
   validateSearch: (raw: Record<string, unknown>): EndlessSearch => {
     const d = Number(raw["difficulty"]);
-    return d >= 1 && d <= 4 ? { difficulty: d } : {};
+    return Number.isInteger(d) && d >= 1 && d <= 4 ? { difficulty: d } : {};
   },
   head: ({ params }) => {
     const name = params.sport.charAt(0).toUpperCase() + params.sport.slice(1);
@@ -36,11 +36,12 @@ function EndlessPage() {
   const navigate = useNavigate();
   const { user, loading } = useAuth();
   const { prefs, hydrated } = useQuizPrefs();
-  const { data: sports } = useQuery({ queryKey: ["sports"], queryFn: fetchSports });
+  const { data: sports, isError: sportsError, isPending: sportsPending, refetch: retrySports } = useQuery({ queryKey: ["sports"], queryFn: fetchSports });
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const started = useRef(false);
   const meta = difficultyMeta(difficulty);
-  const sportRow = sports?.find((s) => s.slug === sport);
+  const sportRow = sports?.find((s) => s.slug === sport && s.enabled);
 
   useEffect(() => {
     if (loading || !hydrated || !user || !sportRow || started.current) return;
@@ -59,7 +60,7 @@ function EndlessPage() {
         started.current = false;
         setError(e instanceof Error ? e.message : "Could not generate a grid.");
       });
-  }, [loading, hydrated, user, sportRow, prefs, sport, difficulty, navigate]);
+  }, [loading, hydrated, user, sportRow, prefs, sport, difficulty, navigate, retry]);
 
   return (
     <div className="mx-auto w-full max-w-xl px-4 py-16 text-center">
@@ -78,14 +79,12 @@ function EndlessPage() {
             Endless mode tracks which grids you&apos;ve already seen, so it needs an account.
           </p>
           <Button asChild className="mt-4">
-            <Link to="/auth" search={{ next: `/endless/${encodeURIComponent(sport)}?difficulty=${difficulty}` }}>Sign in to play</Link>
+            <Link to="/auth" search={{next: `/endless/${encodeURIComponent(sport)}?difficulty=${difficulty}`}}>Sign in to play</Link>
           </Button>
         </div>
       )}
 
-      {user && !error && (
-        <p className="mt-8 animate-pulse text-sm text-muted-foreground">Building a fresh grid…</p>
-      )}
+      {user && !error && sportsError ? <div role="alert" className="panel mt-8 p-5"><p>Sport catalogue could not load.</p><Button className="mt-3" onClick={()=>void retrySports()}>Retry sports</Button></div> : user && !error && !sportsPending && !sportRow ? <div className="panel mt-8 p-5"><p>No available sport matches this selection.</p><Button asChild className="mt-3"><Link to="/">Choose a sport</Link></Button></div> : user && !error && <p role="status" className="mt-8 motion-safe:animate-pulse text-sm text-muted-foreground">{sportsPending || !hydrated ? "Loading game setup…" : "Building a fresh grid…"}</p>}
 
       {error && (
         <div className="panel mt-8 p-5">
@@ -94,10 +93,12 @@ function EndlessPage() {
             Try a lower difficulty or switch the competition scope to all {sportRow?.name ?? sport}.
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Button variant="outline" onClick={()=>{setError(null);started.current=false;setRetry(n=>n+1);}}>Retry same difficulty</Button>
             <Button
               onClick={() => {
                 setError(null);
                 started.current = false;
+                if (difficulty === 1) setRetry(n=>n+1);
                 void navigate({ to: "/endless/$sport", params: { sport }, search: { difficulty: 1 }, replace: true });
               }}
             >

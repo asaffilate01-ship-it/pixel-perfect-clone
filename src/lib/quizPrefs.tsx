@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { canApplyRemotePreference, preferenceSaveStatus, preferenceStorageKey, type PreferenceSave } from "@/lib/preferenceStorage";
 
 /** Era buckets shared by every quiz mode (mirrors the v0.4 mobile filter). */
 export const ERAS = [
@@ -50,81 +51,79 @@ export const DEFAULT_PREFS: QuizPrefs = {
   focus: "Mixed",
 };
 
-const STORAGE_KEY = "fz.quizPrefs";
-
-function readLocal(): QuizPrefs {
+function readLocal(key: string): QuizPrefs {
   if (typeof window === "undefined") return DEFAULT_PREFS;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     return raw ? { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<QuizPrefs>) } : DEFAULT_PREFS;
   } catch {
     return DEFAULT_PREFS;
   }
 }
 
+function writeLocal(key: string, next: QuizPrefs): boolean {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(next));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 type Ctx = {
   prefs: QuizPrefs;
   hydrated: boolean;
-  setPrefs: (next: QuizPrefs) => Promise<void>;
+  setPrefs: (next: QuizPrefs) => Promise<PreferenceSave>;
 };
-
 const QuizPrefsContext = createContext<Ctx | null>(null);
 
 export function QuizPrefsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  const [prefs, setLocal] = useState<QuizPrefs>(DEFAULT_PREFS);
-  const [hydrated, setHydrated] = useState(false);
+  const userId = user?.id ?? null;
+  const key = preferenceStorageKey(userId);
+  const [local, setLocal] = useState<{ key: string; prefs: QuizPrefs } | null>(null);
+  const revision = useRef(0);
+  const pending = useRef<Promise<unknown>>(Promise.resolve());
+  const currentKey = useRef(key);
+  // An old account's preferences never render after an identity transition.
+  const prefs = local?.key === key ? local.prefs : DEFAULT_PREFS;
+  const hydrated = local?.key === key;
 
-  // Local storage first (guests + instant paint), then the profile wins when signed in.
   useEffect(() => {
-    setLocal(readLocal());
-    setHydrated(true);
-  }, []);
-
-  useEffect(() => {
-    if (!user) return;
+    currentKey.current = key;
     let cancelled = false;
-    void supabase
-      .from("profiles")
-      .select("quiz_preferences")
-      .eq("id", user.id)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (cancelled || !data?.quiz_preferences) return;
-        const p = data.quiz_preferences as Partial<QuizPrefs> & { scope?: string };
-        if (!p.sport && !p.competitionId && (!p.era || p.era === "all")) return; // untouched default
-        const next = { ...DEFAULT_PREFS, ...p };
-        setLocal(next);
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
+    const initialRevision = ++revision.current;
+    setLocal({ key, prefs: readLocal(key) });
+    if (userId) {
+      void supabase.from("profiles").select("quiz_preferences").eq("id", userId).maybeSingle()
+        .then(({ data, error }) => {
+          if (error || !data?.quiz_preferences || !canApplyRemotePreference(initialRevision, revision.current, cancelled)) return;
+          const p = data.quiz_preferences as Partial<QuizPrefs>;
+          if (!p.sport && !p.competitionId && (!p.era || p.era === "all")) return;
+          const next = { ...DEFAULT_PREFS, ...p };
+          setLocal({ key, prefs: next });
+          writeLocal(key, next);
+        }, () => {});
+    }
+    return () => { cancelled = true; };
+  }, [key, userId]);
 
-  const setPrefs = useCallback(
-    async (next: QuizPrefs) => {
-      setLocal(next);
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      if (user) {
-        const { data, error } = await supabase
-          .from("profiles")
-          .update({
-            quiz_preferences: {
-              scope: next.competitionId ? "competition" : "all",
-              ...next,
-            },
-          })
-          .eq("id", user.id)
-          .select("id")
-          .maybeSingle();
-        if (error || !data) {
-          throw new Error("Saved on this device, but account sync failed. Please retry.");
-        }
-      }
-    },
-    [user],
-  );
+  const setPrefs = useCallback(async (next: QuizPrefs): Promise<PreferenceSave> => {
+    revision.current++;
+    setLocal({ key, prefs: next });
+    const stored = writeLocal(key, next);
+    if (!userId) return preferenceSaveStatus(stored, false);
+    // Serialize writes so rapid filter changes cannot save in reverse order.
+    const save = pending.current.catch(() => undefined).then(async () => {
+      if (currentKey.current !== key) return false;
+      const { data, error } = await supabase.from("profiles").update({
+        quiz_preferences: { scope: next.competitionId ? "competition" : "all", ...next },
+      }).eq("id", userId).select("id").maybeSingle();
+      return !error && data?.id === userId;
+    }).catch(() => false);
+    pending.current = save;
+    return preferenceSaveStatus(stored, await save);
+  }, [key, userId]);
 
   const value = useMemo(() => ({ prefs, hydrated, setPrefs }), [prefs, hydrated, setPrefs]);
   return <QuizPrefsContext.Provider value={value}>{children}</QuizPrefsContext.Provider>;

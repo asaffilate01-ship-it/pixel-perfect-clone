@@ -25,3 +25,61 @@ jobs:
         run: bunx tsc --noEmit
       - name: Build production client and server
         run: bun run build
+      - name: Verify both offline games are packaged intact
+        run: diff -r public/practice .output/public/practice
+
+  saved-grid-scoring:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify saved grid scoring in disposable PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/saved_grid_attempt.sql
+      - name: Verify staff room diagnostics and access controls
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/staff_room_support.sql
+      - name: Verify reviewed sports answers with the grid matcher
+        env:
+          PGPASSWORD: postgres
+        run: |
+          sed -n '/^create or replace function public.fz_check_answer/,/^end \$\$;/p' supabase/migrations/20260904160000_strict_cross_sport_difficulty_bands.sql > /tmp/fanzeno-grid-matcher.sql
+          psql -h localhost -U postgres -d postgres -f tests/sql/review_grid_answers.sql
+      - name: Verify answer review decision alerts
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/answer_review_alerts.sql
+      - name: Verify multiplayer invitation and seat recovery
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/resume_arcade_room.sql
+      - name: Verify match result inbox delivery and preferences
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/match_result_inbox.sql
+      - name: Verify player report creation and decision explanations
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/grid_review_explanations.sql
+      - name: Verify private arcade progression and scoring access
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/private_arcade_progress.sql
+      - name: Verify private profiles and rating projections
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/private_profiles_ratings.sql

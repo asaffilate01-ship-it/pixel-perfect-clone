@@ -16,23 +16,23 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Chip, Label } from "@/components/game/ArcadeSetup";
+import { ResumePlay } from "@/components/game/ResumePlay";
+import { createActionGate } from "@/lib/resumePlay";
 import { DIFFICULTIES, fetchSports } from "@/lib/fanzeno";
 import { createMatchmakingSearch } from "@/lib/matchmakingSearch";
 import { arcadeRoomAction } from "@/lib/arcadeRooms.functions";
 import { useAuth } from "@/hooks/useAuth";
 import { useEntitlements } from "@/lib/entitlements";
+import { useQuizPrefs } from "@/lib/quizPrefs";
+import { parseRoomLaunch, roomReturnPath, type RoomLaunch, type RoomMode } from "@/lib/playerJourney";
 
-type Search = { code?: string; sport?: string; difficulty?: number };
+type Search = RoomLaunch & { code?: string };
 
 export const Route = createFileRoute("/arcade_/rooms")({
-  validateSearch: (raw: Record<string, unknown>): Search => {
-    const search: Search = {};
-    if (typeof raw["code"] === "string" && raw["code"]) search.code = raw["code"].toUpperCase();
-    if (typeof raw["sport"] === "string" && /^[a-z0-9-]{2,32}$/.test(raw["sport"])) search.sport = raw["sport"];
-    const difficulty = Number(raw["difficulty"]);
-    if (Number.isInteger(difficulty) && difficulty >= 1 && difficulty <= 4) search.difficulty = difficulty;
-    return search;
-  },
+  validateSearch: (raw: Record<string, unknown>): Search => ({
+    ...parseRoomLaunch(raw),
+    ...(typeof raw["code"] === "string" && raw["code"] ? { code: raw["code"].toUpperCase() } : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Online arcade rooms — Fanzeno" },
@@ -74,65 +74,84 @@ const MODES = [
 function RoomsPage() {
   const navigate = useNavigate();
   const { user, loading } = useAuth();
-  const { pro, verificationError, retry } = useEntitlements();
-  const { code: invited, sport: preferredSport, difficulty: preferredDifficulty } = Route.useSearch();
-  const signInSearch = new URLSearchParams();
-  if (invited) signInSearch.set("code", invited);
-  if (preferredSport) signInSearch.set("sport", preferredSport);
-  if (preferredDifficulty) signInSearch.set("difficulty", String(preferredDifficulty));
-  const signInNext = `/arcade/rooms${signInSearch.size ? `?${signInSearch.toString()}` : ""}`;
-  const [mode, setMode] = useState<(typeof MODES)[number]["slug"]>("quiz-snakes-ladders");
-  const [players, setPlayers] = useState(4);
-  const [difficulty, setDifficulty] = useState(preferredDifficulty ?? 2);
+  const { pro, loading: membershipLoading, error: membershipError, retry: retryMembership } = useEntitlements();
+  const { code: invited, sport: requestedSport, difficulty: requestedDifficulty, mode: requestedMode, players: requestedPlayers } = Route.useSearch();
+  const [chosenMode, setMode] = useState<RoomMode | null>(null);
+  const [chosenPlayers, setPlayers] = useState<number | null>(null);
+  const mode = chosenMode ?? requestedMode ?? "quiz-snakes-ladders";
+  const players = chosenPlayers ?? requestedPlayers ?? 4;
+  const { prefs } = useQuizPrefs();
+  const [chosenDifficulty, setDifficulty] = useState<number | null>(null);
+  const difficulty = chosenDifficulty ?? requestedDifficulty ?? 2;
   const [code, setCode] = useState(invited ?? "");
+  const [joinError, setJoinError] = useState("");
+  useEffect(() => {
+    setCode(invited ?? "");
+    setJoinError("");
+  }, [invited]);
   const [busy, setBusy] = useState<"create" | "join" | null>(null);
+  const [actionGate] = useState(createActionGate);
   const [searching, setSearching] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelFailed, setCancelFailed] = useState(false);
-  const [matchSport, setMatchSport] = useState(preferredSport ?? "football");
+  const [chosenSport, setMatchSport] = useState<string | null>(null);
+  const matchSport = chosenSport ?? requestedSport ?? prefs.sport;
   const { data: sports = [], isLoading: sportsLoading, isError: sportsError } = useQuery({
     queryKey: ["sports"],
     queryFn: fetchSports,
   });
-  const selectedSportId = sports.find((sport) => sport.slug === matchSport)?.id ?? null;
+  const availableSports = sports.filter(sport => sport.enabled);
+  const selectedSportId = availableSports.find((sport) => sport.slug === matchSport)?.id ?? null;
   const searchRef = useRef<ReturnType<typeof createMatchmakingSearch> | null>(null);
 
   const selected = MODES.find((m) => m.slug === mode)!;
   const hostLocked = selected.pro && !pro;
 
   const create = async () => {
+    if (!user || loading || hostLocked || searching || cancelling || cancelFailed || searchRef.current || !actionGate.acquire()) return;
     setBusy("create");
     try {
       const { room } = await arcadeRoomAction({
         data: { action: "create", mode, maxPlayers: players, difficulty },
       });
-      if (room) void navigate({ to: "/arcade/rooms/$id", params: { id: room.id } });
+      if (!room) throw new Error("Room creation could not be confirmed. Check your reserved seats before retrying.");
+      await navigate({ to: "/arcade/rooms/$id", params: { id: room.id } });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not create room");
     } finally {
+      actionGate.release();
       setBusy(null);
     }
   };
 
   const join = async () => {
+    if (loading || searching || cancelling || cancelFailed || searchRef.current || actionGate.isBusy()) return;
     const clean = code.trim().toUpperCase();
-    if (clean.length < 6) {
-      toast.error("Enter a room code like FZ-9K2P");
+    if (!/^FZ-[A-Z0-9]{4}$/.test(clean)) {
+      setJoinError("Enter the full room code, for example FZ-9K2P.");
       return;
     }
+    setJoinError("");
+    if (!user) {
+      await navigate({ to: "/auth", search: { next: roomReturnPath(matchSport, difficulty, clean, mode, players) } });
+      return;
+    }
+    if (!actionGate.acquire()) return;
     setBusy("join");
     try {
       const { room } = await arcadeRoomAction({ data: { action: "join", code: clean } });
-      if (room) void navigate({ to: "/arcade/rooms/$id", params: { id: room.id } });
+      if (!room) throw new Error("Room could not be confirmed. Try the code again.");
+      await navigate({ to: "/arcade/rooms/$id", params: { id: room.id } });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not join room");
+      setJoinError(e instanceof Error ? e.message : "Could not join room. Please try again.");
     } finally {
+      actionGate.release();
       setBusy(null);
     }
   };
 
   const startRandom = () => {
-    if (!user || hostLocked || busy || searching || cancelling || cancelFailed || searchRef.current) return;
+    if (!user || hostLocked || busy || actionGate.isBusy() || searching || cancelling || cancelFailed || searchRef.current) return;
     if (!selectedSportId) {
       toast.error("Choose a sport before searching for an opponent");
       return;
@@ -215,23 +234,29 @@ function RoomsPage() {
             in.
           </p>
           <Button asChild className="mt-4">
-            <Link to="/auth" search={{ next: signInNext }}>
+            <Link to="/auth" search={{ next: roomReturnPath(matchSport, difficulty, code, mode, players) }}>
               Sign in to play online
             </Link>
           </Button>
         </div>
       )}
 
+      {user && !loading && <ResumePlay key={user.id} userId={user.id} roomsOnly />}
+
       <div className="panel mt-6 p-5">
         <p className="text-[0.62rem] font-black uppercase tracking-[0.18em] text-gold">
           Have an invite?
         </p>
         <h2 className="mt-1 text-2xl">Join with a room code</h2>
-        <div className="mt-4 flex gap-2">
+        <form className="mt-4 flex flex-wrap gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (!loading && !busy && !searching && !cancelling && !cancelFailed) void join();
+        }}>
           <input
             value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            onKeyDown={(e) => e.key === "Enter" && void join()}
+            onChange={(e) => { setCode(e.target.value.toUpperCase()); setJoinError(""); }}
+            aria-invalid={!!joinError}
+            aria-describedby={joinError ? "room-join-error" : undefined}
             maxLength={9}
             placeholder="FZ-9K2P"
             aria-label="Room code"
@@ -239,24 +264,19 @@ function RoomsPage() {
           />
           <Button
             className="h-12 px-6 font-bold uppercase tracking-[0.14em]"
-            disabled={!user || busy !== null || searching || cancelling || cancelFailed}
-            onClick={() => void join()}
+            disabled={loading || busy !== null || searching || cancelling || cancelFailed}
+            type="submit"
           >
-            {busy === "join" ? "Joining…" : "Join"}
+            {busy === "join" ? "Joining…" : user || loading ? "Join" : "Sign in to join"}
           </Button>
-        </div>
+        </form>
+        {joinError && <p id="room-join-error" role="alert" className="mt-2 text-sm text-destructive">{joinError}</p>}
         <p className="mt-3 text-xs text-muted-foreground">
           Free players can join a Pro host&apos;s invited private game.
         </p>
       </div>
 
-      {verificationError && user && (
-        <div role="alert" className="panel mt-5 p-4 text-sm">
-          <p>We could not check your Pro membership. Hosting a Pro game stays locked until it is verified.</p>
-          <Button variant="outline" className="mt-3" onClick={retry}>Retry membership check</Button>
-        </div>
-      )}
-
+      {requestedMode && <p role="status" className="mt-5 rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm">Previous game setup loaded. Creating a room starts a fresh match with a new invite code; previous opponents are not automatically added.</p>}
       <Label>Create a room</Label>
       <div className="space-y-2">
         {MODES.map((m) => {
@@ -267,7 +287,7 @@ function RoomsPage() {
               key={m.slug}
               type="button"
               onClick={() => setMode(m.slug)}
-              disabled={searching || cancelling || cancelFailed}
+              disabled={busy !== null || searching || cancelling || cancelFailed}
               aria-pressed={on}
               className={`panel flex w-full items-center gap-3 p-3 text-left transition-colors ${on ? "border-primary" : "hover:border-primary/50"}`}
             >
@@ -295,7 +315,7 @@ function RoomsPage() {
       <Label>Room size</Label>
       <div className="flex flex-wrap gap-2">
         {[2, 3, 4].map((n) => (
-          <Chip key={n} on={players === n} disabled={searching || cancelling || cancelFailed} onClick={() => setPlayers(n)}>
+          <Chip key={n} on={players === n} disabled={busy !== null || searching || cancelling || cancelFailed} onClick={() => setPlayers(n)}>
             {n} players
           </Chip>
         ))}
@@ -303,7 +323,7 @@ function RoomsPage() {
       <Label>Difficulty</Label>
       <div className="flex flex-wrap gap-2">
         {DIFFICULTIES.map((d) => (
-          <Chip key={d.level} on={difficulty === d.level} disabled={searching || cancelling || cancelFailed} onClick={() => setDifficulty(d.level)}>
+          <Chip key={d.level} on={difficulty === d.level} disabled={busy !== null || searching || cancelling || cancelFailed} onClick={() => setDifficulty(d.level)}>
             {d.label}
           </Chip>
         ))}
@@ -314,11 +334,11 @@ function RoomsPage() {
         aria-label="Sport for random matchmaking"
         value={matchSport}
         onChange={(event) => setMatchSport(event.target.value)}
-        disabled={sportsLoading || sportsError || searching || cancelling || cancelFailed || sports.length === 0}
+        disabled={sportsLoading || sportsError || busy !== null || searching || cancelling || cancelFailed || availableSports.length === 0}
         className="h-12 w-full rounded-xl border border-border bg-surface px-4 text-sm font-semibold text-foreground disabled:opacity-60"
       >
-        {sports.length === 0 && <option value="football">Loading sports…</option>}
-        {sports.map((sport) => (
+        {!selectedSportId && <option value={matchSport} disabled>{sportsLoading ? "Loading sports…" : "Select an available sport"}</option>}
+        {availableSports.map((sport) => (
           <option key={sport.id} value={sport.slug}>{sport.name}</option>
         ))}
       </select>
@@ -364,9 +384,10 @@ function RoomsPage() {
         )}
       </div>
 
+      {user && selected.pro && membershipError && <p role="alert" className="mt-4 text-sm">Membership could not be checked. <button type="button" className="min-h-11 text-primary underline" onClick={retryMembership}>Retry membership</button></p>}
       {!loading && !user ? (
         <Button asChild size="lg" className="mt-6 w-full font-bold uppercase tracking-[0.14em]">
-          <Link to="/auth" search={{ next: signInNext }}>
+          <Link to="/auth" search={{ next: roomReturnPath(matchSport, difficulty, code, mode, players) }}>
             Sign in to host a room <ArrowRight className="size-4" />
           </Link>
         </Button>
@@ -378,7 +399,7 @@ function RoomsPage() {
           variant="outline"
         >
           <Link to="/upgrade">
-            <Gem className="size-4 text-gold" /> Existing Pro membership required to host {selected.name}
+            <Gem className="size-4 text-gold" /> {membershipLoading ? "Checking membership…" : membershipError ? "Verify your membership" : `Existing Pro membership required to host ${selected.name}`}
           </Link>
         </Button>
       ) : (

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -16,15 +16,33 @@ import {
   Sparkles,
   Users,
   X,
+  WifiOff,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
 import { useEntitlements } from "@/lib/entitlements";
+import { useAuth } from "@/hooks/useAuth";
+import { ArcadeProgress } from "@/components/game/ArcadeProgress";
+import { useQuizPrefs } from "@/lib/quizPrefs";
+import { gridSportOrDefault } from "@/lib/playerJourney";
 import { Button } from "@/components/ui/button";
 import { GAME_ART, GAME_FILTERS, TONE_GRADIENT, TONE_TEXT, type GameArt } from "@/lib/gameCatalog";
 import statCards from "@/assets/games/stat-cards.jpg";
 
+type ArcadeFilter = (typeof GAME_FILTERS)[number]["key"];
+type ArcadeSearch = { category?: ArcadeFilter; q?: string };
+
+const practiceGames = [
+  { title: "Kit Pairs", href: "/practice/index.html", icon: WifiOff, description: "Match the shirts. Play solo or share one device with a second player.", tags: "football memory two players pass and play board", board: true },
+  { title: "Score School", href: "/practice/training.html", icon: BookOpen, description: "Practise scoring in cricket, basketball and darts with three drills per pack.", tags: "solo training maths", board: false },
+];
+
 export const Route = createFileRoute("/arcade")({
+  validateSearch: (raw: Record<string, unknown>): ArcadeSearch => {
+    const category = GAME_FILTERS.find(f => f.key === raw["category"])?.key;
+    const q = raw["q"];
+    return { ...(category && category !== "all" ? {category} : {}), ...(typeof q === "string" && q ? {q: q.slice(0,120)} : {}) };
+  },
   head: () => ({
     meta: [
       { title: "Tactical Arcade — Fanzeno" },
@@ -59,7 +77,7 @@ type ModeRoute =
   | { to: "/arcade/connect-four" }
   | { to: "/arcade/higher-lower" }
   | { to: "/arcade/crossword" }
-  | { to: "/compete" }
+  | { to: "/modes/$sport"; params: { sport: string } }
   | { to: "/arcade/mastermind" }
   | { to: "/arcade/rooms" }
   | { to: "/arcade/quiz-race"; search: { game: "ludo" | "snakes" } }
@@ -73,7 +91,7 @@ type ModeRoute =
 const ROUTES: Record<string, ModeRoute> = {
   "higher-lower": { to: "/arcade/higher-lower" },
   "crossword-quiz": { to: "/arcade/crossword" },
-  "tic-tac-toe": { to: "/compete" },
+  "tic-tac-toe": { to: "/modes/$sport", params: { sport: "football" } },
   "connect-four": { to: "/arcade/connect-four" },
   "quiz-ludo": { to: "/arcade/quiz-race", search: { game: "ludo" } },
   "quiz-snakes-ladders": { to: "/arcade/quiz-race", search: { game: "snakes" } },
@@ -97,13 +115,25 @@ const FALLBACK_ART: GameArt = {
 };
 
 function Arcade() {
+  const {category: filter = "all", q = ""} = Route.useSearch();
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["game-modes"],
     queryFn: fetchGameModes,
+    enabled: filter !== "offline",
   });
-  const { pro } = useEntitlements();
-  const [filter, setFilter] = useState<(typeof GAME_FILTERS)[number]["key"]>("all");
-  const [q, setQ] = useState("");
+  const { pro, loading: membershipLoading, error: membershipError, retry: retryMembership } = useEntitlements();
+  const { prefs } = useQuizPrefs();
+  const { user, loading: authLoading } = useAuth();
+  const gridSport = gridSportOrDefault(prefs.sport);
+  const navigate = Route.useNavigate();
+  const setFilter = (category: ArcadeFilter) => void navigate({search: q ? {category, q} : {category}, resetScroll: false});
+  const setQ = (value: string) => void navigate({search: {category: filter, q: value}, replace: true, resetScroll: false});
+  const offlineOnly = filter === "offline";
+  const needle = q.trim().toLowerCase();
+  const practice = practiceGames.filter(game =>
+    (["all","free","solo","offline"].includes(filter) || (filter === "board" && game.board)) &&
+    `${game.title} ${game.description} ${game.tags} offline practice free`.toLowerCase().includes(needle)
+  );
 
   const modes = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -128,10 +158,7 @@ function Arcade() {
   const liveCount = (data ?? []).filter((m) => ROUTES[m.slug]).length;
   const filtersActive = filter !== "all" || q.trim().length > 0;
   const catalogueFailed = isError && !data;
-  const clearFilters = () => {
-    setFilter("all");
-    setQ("");
-  };
+  const clearFilters = () => void navigate({search: {}, resetScroll: false});
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:py-10">
@@ -152,6 +179,10 @@ function Arcade() {
         </Button>
       </div>
 
+      <nav className="play-lanes" aria-label="Play options">
+        <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
+      </nav>
+      {user && !authLoading && !offlineOnly && <ArcadeProgress key={user.id} userId={user.id} compact />}
       <TopAdBanner placement="arcade" />
       <SideAdRail placement="arcade" />
 
@@ -190,6 +221,7 @@ function Arcade() {
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="search"
+              maxLength={120}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search games"
@@ -200,7 +232,8 @@ function Arcade() {
         </div>
       </div>
 
-      {!pro && (
+      {membershipError && <div role="alert" className="panel mt-5 flex flex-wrap items-center justify-between gap-3 p-4 text-sm">Membership verification unavailable. Free games are still available.<Button variant="outline" onClick={retryMembership}>Retry membership</Button></div>}
+      {!pro && !membershipLoading && !membershipError && (
         <Link
           to="/upgrade"
           className="mt-5 flex items-center gap-3 rounded-2xl border border-gold/40 bg-gold/8 p-4 text-xs text-gold/90 hover:border-gold"
@@ -214,10 +247,10 @@ function Arcade() {
         </Link>
       )}
 
-      {!catalogueFailed && !isLoading && (
+      {(offlineOnly || (!catalogueFailed && !isLoading)) && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <p role="status" aria-live="polite" className="text-xs font-semibold text-muted-foreground">
-            Showing {modes.length} of {data?.length ?? 0} games
+            Showing {modes.length + practice.length} of {practiceGames.length + (offlineOnly ? 0 : (data?.length ?? 0))} {offlineOnly ? "offline games" : "games"}
           </p>
           {filtersActive && (
             <button
@@ -231,7 +264,7 @@ function Arcade() {
         </div>
       )}
 
-      {catalogueFailed && (
+      {!offlineOnly && catalogueFailed && (
         <div role="alert" className="panel mt-6 flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <AlertCircle className="mt-0.5 size-5 shrink-0 text-gold" aria-hidden />
@@ -245,12 +278,20 @@ function Arcade() {
           </Button>
         </div>
       )}
-      {isError && data && (
+      {!offlineOnly && isError && data && (
         <p role="status" className="mt-3 text-xs text-gold">Unable to refresh right now. Showing the last loaded games.</p>
       )}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {isLoading && !data &&
+        {practice.map(({title, href, description, icon: Icon}) => (
+          <a key={href} href={href} className="panel group flex flex-col gap-3 border-primary/25 bg-gradient-to-br from-primary/10 to-surface p-5 hover:border-primary">
+            <div className="flex items-center justify-between gap-2 text-sm font-semibold text-primary"><Icon className="size-5" aria-hidden/>Offline practice</div>
+            <h2 className="font-display text-3xl">{title}</h2>
+            <p className="flex-1 text-sm text-muted-foreground">{description}</p>
+            <span className="flex items-center justify-between font-bold">Play free <ArrowRight className="size-4" aria-hidden/></span>
+          </a>
+        ))}
+        {!offlineOnly && isLoading && !data &&
           Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="panel h-72 motion-safe:animate-pulse" aria-hidden />
           ))}
@@ -258,7 +299,9 @@ function Arcade() {
           const art = GAME_ART[mode.slug] ?? FALLBACK_ART;
           const isPro = mode.access_tier === "pro";
           const locked = isPro && !pro;
-          const route = ROUTES[mode.slug];
+          const route: ModeRoute | undefined = mode.slug === "tic-tac-toe"
+            ? { to: "/modes/$sport", params: { sport: gridSport } }
+            : ROUTES[mode.slug];
           const playable = !!route;
           const players =
             mode.min_players === mode.max_players
@@ -276,12 +319,12 @@ function Arcade() {
                   width={768}
                   height={512}
                   loading="lazy"
-                  className={`absolute inset-0 size-full object-cover opacity-45 mix-blend-overlay motion-safe:transition-transform motion-safe:duration-500 ${
+                  className={`absolute inset-0 size-full object-cover opacity-95 motion-safe:transition-transform motion-safe:duration-500 ${
                     playable ? "motion-safe:group-hover:scale-105" : "saturate-50"
                   }`}
                 />
-                <span className="absolute inset-0 flex items-center justify-center">
-                  <GameIcon className={`size-20 ${TONE_TEXT[art.tone]}`} />
+                <span className="absolute bottom-2 right-3 z-10 grid size-8 place-items-center rounded-full border border-white/15 bg-background/80">
+                  <GameIcon className={`size-4 ${TONE_TEXT[art.tone]}`} />
                 </span>
                 <span className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-card to-transparent" />
                 <span className="absolute left-3 top-3 flex gap-1.5">
@@ -317,7 +360,7 @@ function Arcade() {
                   <span className="inline-flex items-center gap-1">
                     <Clock className="size-3" /> {art.time}
                   </span>
-                  <span>{art.kindLabel}</span>
+                  <span>{mode.slug === "tic-tac-toe" ? `${art.kindLabel} · ${gridSport.toUpperCase()}` : art.kindLabel}</span>
                 </span>
                 <span
                   className={`mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-xl text-xs font-black uppercase tracking-[0.16em] transition-colors ${
@@ -332,7 +375,7 @@ function Arcade() {
                     "Coming later"
                   ) : locked ? (
                     <>
-                      <Gem className="size-3.5" /> Pro members only
+                      <Gem className="size-3.5" /> {membershipLoading ? "Checking membership" : membershipError ? "Verify membership" : "Pro members only"}
                     </>
                   ) : (
                     <>
@@ -363,7 +406,9 @@ function Arcade() {
               </Link>
             );
           }
-          return "search" in route ? (
+          return "params" in route ? (
+            <Link key={mode.slug} {...route} className={cls}>{body}</Link>
+          ) : "search" in route ? (
             <Link key={mode.slug} to={route.to} search={route.search as never} className={cls}>
               {body}
             </Link>
@@ -373,7 +418,7 @@ function Arcade() {
             </Link>
           );
         })}
-        {!isLoading && !catalogueFailed && modes.length === 0 && (
+        {(offlineOnly || (!isLoading && !catalogueFailed)) && practice.length + modes.length === 0 && (
           <div className="col-span-full rounded-2xl border border-dashed border-border p-8 text-center sm:p-10">
             <p className="font-display text-2xl text-foreground">
               {filtersActive ? "No matching games" : "No games are available right now"}
@@ -390,22 +435,7 @@ function Arcade() {
         )}
       </div>
 
-      <Link
-        to="/arcade/rooms"
-        className="mt-8 flex items-center gap-4 rounded-2xl border border-primary/40 bg-primary/8 p-5 transition-colors hover:border-primary"
-      >
-        <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary/15">
-          <Radio className="size-5 text-primary" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-display text-2xl">Play friends online</span>
-          <span className="block text-xs text-muted-foreground">
-            Host a private room for Quiz Ludo, Snakes &amp; Ladders or Mastermind, or hit random
-            matchmaking. Friends join by code on their own devices.
-          </span>
-        </span>
-        <ArrowRight className="size-4 shrink-0 text-primary" />
-      </Link>
+
     </div>
   );
 }

@@ -1,0 +1,55 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795962687120,
+      "tag": "0000_restrict_public_profile_rank_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795962736118,
+      "tag": "0001_arcade_quick_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795962742203,
+      "tag": "0002_staff_room_support",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795962903173,
+      "tag": "0003_review_grid_answers",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795975460273,
+      "tag": "0004_answer_review_decision_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796551344305,
+      "tag": "0005_private_arcade_progress_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796551690027,
+      "tag": "0006_private_profiles_ratings_reference_reads",
+      "breakpoints": true
+    }
+  ]
+}

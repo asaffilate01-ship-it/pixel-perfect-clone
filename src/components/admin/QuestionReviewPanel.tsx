@@ -1,26 +1,34 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { BookOpenCheck, Check, ExternalLink, Flag, Gem, ShieldCheck, Undo2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { QuestionDraftPreflight } from "@/components/admin/QuestionDraftPreflight";
+import { reviewDecisionNote } from "@/lib/practiceSession";
 
 type Status = "pending" | "verified";
-const PAGE_SIZE = 25;
 
-async function fetchQuestions(status: Status, page: number) {
-  const { data, count, error } = await supabase
+type Cursor = { created_at: string; id: string };
+async function fetchQuestions(status: Status, cursor: Cursor | null) {
+  let query = supabase
     .from("question_bank")
     .select(
-      "id, prompt_i18n, clue_i18n, answer_display_i18n, answer_rule, category_key, format_key, difficulty_percentile, source_url, source_title, reviewed_at, verification_status, sports!inner(name)",
-      { count: "exact" },
+      "id, created_at, prompt_i18n, clue_i18n, answer_display_i18n, answer_rule, category_key, format_key, difficulty_percentile, source_id, source_url, source_title, reviewed_at, verification_status, sports!inner(name)",
     )
-    .eq("verification_status", status)
+    .eq("verification_status", status);
+  if (cursor)
+    query = query.or(
+      `created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id})`,
+    );
+  const { data, error } = await query
     .order("created_at", { ascending: false })
-    .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
+    .order("id", { ascending: false })
+    .limit(26);
   if (error) throw error;
-  return { items: data ?? [], count };
+  const items = data.slice(0, 25);
+  return { items, next: data.length > 25 ? items[24] : undefined };
 }
 
 function en(v: unknown) {
@@ -53,15 +61,23 @@ async function fetchAnswerChallenges(): Promise<AnswerChallenge[]> {
 /** Provenance-gated question review: publish only when a source URL and accepted answers exist (v0.20). */
 export function QuestionReviewPanel() {
   const [status, setStatus] = useState<Status>("pending");
-  const [page, setPage] = useState(0);
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin-questions", status, page],
-    queryFn: () => fetchQuestions(status, page),
+  const questions = useInfiniteQuery({
+    queryKey: ["admin-questions", status],
+    initialPageParam: null as Cursor | null,
+    queryFn: ({ pageParam }) => fetchQuestions(status, pageParam),
+    getNextPageParam: (page) => page.next,
   });
+  const { isLoading, isError, refetch } = questions;
+  const data = questions.data?.pages.flatMap((page) => page.items);
   const [busy, setBusy] = useState<string | null>(null);
-  const [grantEmail, setGrantEmail] = useState("");
-  const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
-  const { data: challenges, isLoading: challengesLoading, isError: challengesError, refetch: refetchChallenges } = useQuery({
+  const [grantName, setGrantName] = useState("");
+  const [decisionNotes, setDecisionNotes] = useState<Record<string,string>>({});
+  const {
+    data: challenges,
+    isPending: challengesLoading,
+    isError: challengesError,
+    refetch: refetchChallenges,
+  } = useQuery({
     queryKey: ["answer-challenges"],
     queryFn: fetchAnswerChallenges,
   });
@@ -75,81 +91,87 @@ export function QuestionReviewPanel() {
       toast.success(
         fn === "publish_question" ? "Published to the fair selector" : "Returned to pending",
       );
-      if (page > 0) setPage(0);
-      else void refetch();
+      void refetch();
     }
   };
 
   const grant = async () => {
-    const term = grantEmail.trim();
-    if (!term) return;
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("id, display_name")
-      .ilike("display_name", term)
-      .maybeSingle();
-    if (!profile) {
-      toast.error("No player with that display name");
-      return;
+    const term = grantName.trim();
+    if (!term || busy) return;
+    setBusy("grant");
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, display_name")
+        .eq("display_name", term)
+        .limit(2);
+      if (error) throw error;
+      if (!data?.length) return void toast.error("No player has that exact display name.");
+      if (data.length > 1)
+        return void toast.error("More than one player has this name. Choose a unique recipient.");
+      const profile = data[0]!;
+      const result = await supabase.rpc("grant_pro_lifetime", {
+        p_user_id: profile.id,
+        p_reason: "ops console grant",
+      });
+      if (result.error) throw result.error;
+      toast.success(`Lifetime Pro granted to ${profile.display_name}`);
+      setGrantName("");
+    } catch {
+      toast.error("Couldn’t complete the grant. Check the player’s entitlement before retrying.");
+    } finally {
+      setBusy(null);
     }
-    const { error } = await supabase.rpc("grant_pro_lifetime", {
-      p_user_id: profile.id,
-      p_reason: "ops console grant",
-    });
-    if (error) toast.error(error.message);
-    else toast.success(`Lifetime Pro granted to ${profile.display_name}`);
   };
 
   const resolveChallenge = async (id: string, accept: boolean) => {
-    const note = (decisionNotes[id] ?? "").trim();
-    if (!accept && !note) {
-      toast.error("Add a review reason before rejecting this answer.");
-      return;
-    }
+    if (busy) return;
+    const note = reviewDecisionNote(decisionNotes[id] ?? "", accept);
+    if (!note) { toast.error("Add a review reason before rejecting this answer."); return; }
     setBusy(id);
-    const { error } = await rpc("resolve_answer_challenge", {
-      p_challenge_id: id,
-      p_accept: accept,
-      p_note: note || "Approved in ops console",
-    });
-    setBusy(null);
-    if (error) toast.error(error.message);
-    else {
+    try {
+      const { error } = await rpc("resolve_answer_challenge", { p_challenge_id: id, p_accept: accept, p_note: note });
+      if (error) throw new Error(error.message);
       toast.success(accept ? "Answer added to the accepted set" : "Challenge rejected");
-      setDecisionNotes((current) => {
-        const next = { ...current };
-        delete next[id];
-        return next;
-      });
+      setDecisionNotes(current => { const next = {...current}; delete next[id]; return next; });
       void refetchChallenges();
       if (accept) void refetch();
-    }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Review could not be confirmed. Refresh before retrying.");
+    } finally { setBusy(null); }
   };
 
   return (
     <>
+      <QuestionDraftPreflight />
       <div className="panel mt-5 divide-y divide-border/70">
         <div className="flex items-center gap-2 px-5 py-3.5">
           <Flag className="size-4 text-gold" />
           <span className="font-display text-xl">Answer challenges</span>
           <span className="ml-auto rounded-full bg-gold/10 px-2 py-1 text-xs font-bold text-gold">
-            {challengesLoading ? "Loading…" : challengesError ? "Unavailable" : `${(challenges ?? []).length} shown` }
+            {challengesLoading ? "Loading…" : challengesError ? "Unavailable" : challenges ? `${challenges.length === 100 ? "100+" : challenges.length} shown` : "—"}
           </span>
         </div>
-        {challengesLoading && <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading challenges…</p>}
+        {challengesLoading && (
+          <p role="status" className="p-4">
+            Loading answer challenges…
+          </p>
+        )}
         {challengesError && (
-          <div role="alert" className="px-5 py-4 text-sm">
-            <p>Could not load the answer-challenge queue. Do not treat this as zero pending.</p>
-            <Button variant="outline" className="mt-2" onClick={() => void refetchChallenges()}>Retry challenges</Button>
+          <div role="alert" className="p-4">
+            Couldn’t refresh challenges.{" "}
+            <Button variant="outline" onClick={() => void refetchChallenges()}>
+              Retry challenges
+            </Button>
           </div>
         )}
-        {!challengesLoading && !challengesError && (challenges ?? []).length === 0 && (
-          <p className="px-5 py-4 text-sm text-muted-foreground">No challenged answers awaiting review.</p>
+        {!challengesError && challenges?.length === 0 && (
+          <p className="px-5 py-4 text-sm text-muted-foreground">
+            No challenged answers awaiting review.
+          </p>
         )}
-        {(challenges ?? []).length >= 100 && (
-          <p className="px-5 py-3 text-xs text-gold">Showing the first 100 reports only. Other reports may be awaiting review.</p>
-        )}
-        {(challenges ?? []).map((challenge) => (
+        {challenges?.length === 100 && <p className="px-5 py-3 text-xs text-gold">Showing the first 100 pending reports. Resolve items to load more.</p>}
+        {(challengesError ? [] : challenges ?? []).map((challenge) => (
           <div key={challenge.id} className="px-5 py-4">
             <p className="text-[0.6rem] font-black uppercase tracking-[0.16em] text-muted-foreground">
               {challenge.sport} · {challenge.category_key ?? "general"} · reported{" "}
@@ -166,27 +188,22 @@ export function QuestionReviewPanel() {
                 <strong>{challenge.canonical_answer}</strong>
               </p>
             </div>
-            <label htmlFor={`challenge-note-${challenge.id}`} className="mt-3 block text-xs font-semibold">Decision note</label>
-            <Input
-              id={`challenge-note-${challenge.id}`}
-              className="mt-1"
-              value={decisionNotes[challenge.id] ?? ""}
-              onChange={(event) => setDecisionNotes((current) => ({ ...current, [challenge.id]: event.target.value }))}
-              placeholder="Reason or evidence (required to reject)"
-              maxLength={600}
-            />
+            <label htmlFor={`review-note-${challenge.id}`} className="mt-3 block text-xs font-semibold">Review explanation (required to reject)</label>
+            <textarea id={`review-note-${challenge.id}`} value={decisionNotes[challenge.id] ?? ""} onChange={e=>setDecisionNotes(current=>({...current,[challenge.id]:e.target.value}))} maxLength={500} disabled={busy!==null} rows={2} className="mt-1 w-full resize-y rounded-xl border border-border bg-background px-3 py-2 text-sm" placeholder="Explain the evidence and decision." />
             <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 size="sm"
-                disabled={busy === challenge.id}
+                className="min-h-11"
+                disabled={busy !== null}
                 onClick={() => void resolveChallenge(challenge.id, true)}
               >
                 <Check className="size-4" /> Accept answer
               </Button>
               <Button
                 size="sm"
+                className="min-h-11"
                 variant="outline"
-                disabled={busy === challenge.id || !(decisionNotes[challenge.id] ?? "").trim()}
+                disabled={busy !== null || !reviewDecisionNote(decisionNotes[challenge.id] ?? "",false)}
                 onClick={() => void resolveChallenge(challenge.id, false)}
               >
                 <X className="size-4" /> Reject
@@ -205,28 +222,31 @@ export function QuestionReviewPanel() {
               <Button
                 key={s}
                 size="sm"
+                className="min-h-11"
                 variant={status === s ? "default" : "outline"}
-                onClick={() => { setStatus(s); setPage(0); }}
+                onClick={() => setStatus(s)}
               >
                 {s === "pending" ? "Pending" : "Published"}
               </Button>
             ))}
           </div>
         </div>
-        {isLoading && <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading questions…</p>}
-        {isError && (
-          <div role="alert" className="px-5 py-4 text-sm">
-            <p>Could not load this review queue. No items have been changed.</p>
-            <Button variant="outline" className="mt-2" onClick={() => void refetch()}>Retry questions</Button>
+        {isLoading && <p className="px-5 py-4 text-sm text-muted-foreground">Loading…</p>}
+        {isError && !questions.isFetchNextPageError && (
+          <div role="alert" className="p-4">
+            Couldn’t refresh the question bank.{" "}
+            <Button variant="outline" onClick={() => void refetch()}>
+              Retry questions
+            </Button>
           </div>
         )}
-        {!isLoading && !isError && (data?.items ?? []).length === 0 && (
+        {!isError && !isLoading && data?.length === 0 && (
           <p className="px-5 py-4 text-sm text-muted-foreground">Nothing {status} right now.</p>
         )}
-        {(data?.items ?? []).map((q) => {
+        {(data ?? []).map((q) => {
           const accepted = ((q.answer_rule as { accepted?: string[] } | null)?.accepted ??
             []) as string[];
-          const ready = Boolean(q.source_url) && accepted.length > 0;
+          const ready = Boolean(q.source_id && q.source_url) && accepted.length > 0;
           return (
             <div key={q.id} className="px-5 py-4">
               <div className="flex flex-wrap items-start gap-3">
@@ -245,6 +265,9 @@ export function QuestionReviewPanel() {
                       </>
                     )}
                   </p>
+                  {!q.source_id && (
+                    <p className="text-xs text-destructive">Source record missing</p>
+                  )}
                   {en(q.clue_i18n) && (
                     <p className="text-xs text-muted-foreground">Clue: {en(q.clue_i18n)}</p>
                   )}
@@ -264,7 +287,8 @@ export function QuestionReviewPanel() {
                 {status === "pending" ? (
                   <Button
                     size="sm"
-                    disabled={!ready || busy === q.id}
+                    className="min-h-11"
+                    disabled={!ready || busy !== null}
                     onClick={() => void act(q.id, "publish_question")}
                   >
                     <ShieldCheck className="size-4" /> Publish
@@ -272,8 +296,9 @@ export function QuestionReviewPanel() {
                 ) : (
                   <Button
                     size="sm"
+                    className="min-h-11"
                     variant="outline"
-                    disabled={busy === q.id}
+                    disabled={busy !== null}
                     onClick={() => void act(q.id, "unpublish_question")}
                   >
                     <Undo2 className="size-4" /> Unpublish
@@ -283,14 +308,24 @@ export function QuestionReviewPanel() {
             </div>
           );
         })}
-        {!isError && data && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4 text-xs">
-            <span>{data.count === null ? "Question queue" : `${data.count} ${status} questions`} · page {page + 1}</span>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Previous</Button>
-              <Button size="sm" variant="outline" disabled={data.count !== null ? (page + 1) * PAGE_SIZE >= data.count : data.items.length < PAGE_SIZE} onClick={() => setPage((p) => p + 1)}>Next</Button>
-            </div>
-          </div>
+        {questions.isFetchNextPageError && (
+          <p role="alert" className="px-5 py-2">
+            Older questions could not be loaded.
+          </p>
+        )}
+        {questions.hasNextPage && (
+          <Button
+            variant="outline"
+            className="m-4 min-h-11"
+            disabled={questions.isFetching}
+            onClick={() => void questions.fetchNextPage({ cancelRefetch: false })}
+          >
+            {questions.isFetchingNextPage
+              ? "Loading older questions…"
+              : questions.isFetchNextPageError
+                ? "Retry older questions"
+                : "Load older questions"}
+          </Button>
         )}
       </div>
 
@@ -305,12 +340,12 @@ export function QuestionReviewPanel() {
         </p>
         <div className="mt-3 flex gap-2">
           <Input
-            value={grantEmail}
-            onChange={(e) => setGrantEmail(e.target.value)}
-            placeholder="Player display name"
+            value={grantName}
+            onChange={(e) => setGrantName(e.target.value)}
+            placeholder="Exact player display name"
             aria-label="Player display name"
           />
-          <Button onClick={() => void grant()} disabled={!grantEmail.trim()}>
+          <Button onClick={() => void grant()} disabled={busy !== null || !grantName.trim()}>
             Grant
           </Button>
         </div>

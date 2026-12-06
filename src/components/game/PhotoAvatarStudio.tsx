@@ -76,7 +76,7 @@ export function PhotoAvatarStudio({
     if (preview) URL.revokeObjectURL(preview);
     setPreview(undefined);
     if (rendered.error) {
-      toast.error("Portrait rendering failed. Your source photo was deleted.");
+      toast.error("Couldn’t confirm your portrait was saved. Refresh your profile to check.");
       return;
     }
     toast.success("Premium portrait created. Refreshing your profile…");

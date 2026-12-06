@@ -1,3 +1,9 @@
+import { DailyGridArchive } from "@/components/game/DailyGridArchive";
+import { gridSignInPath } from "@/lib/competitiveHub";
+import { GridAnswerReport } from "@/components/game/GridAnswerReport";
+import { rejectedGuesses, reportSquare } from "@/lib/gridReports";
+import { hasLine, pickCpuAnswer, type Owner } from "@/lib/gridCpu";
+import { hasRejectedAnswer, rememberRejectedAnswer } from "@/lib/gridBattleRetry";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -24,11 +30,8 @@ import {
   fetchMyGame,
   fetchReveal,
   generateEndlessGrid,
-  hasLine,
   submitGuess,
-  tacticalPick,
   type CellState,
-  type Owner,
   type PlayMode,
 } from "@/lib/fanzeno";
 import { scopeLabel, useQuizPrefs } from "@/lib/quizPrefs";
@@ -43,6 +46,7 @@ import {
 } from "@/components/ui/dialog";
 
 type PlaySearch = {
+  square?: number | undefined;
   mode?: PlayMode;
   grid?: string;
   difficulty?: number;
@@ -50,18 +54,12 @@ type PlaySearch = {
 
 const MODES: PlayMode[] = ["daily", "endless", "pass", "cpu"];
 
-const normaliseAttempt = (value: string) =>
-  value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-
 export const Route = createFileRoute("/play/$sport")({
   validateSearch: (raw: Record<string, unknown>): PlaySearch => {
     const out: PlaySearch = {};
     if (MODES.includes(raw["mode"] as PlayMode)) out.mode = raw["mode"] as PlayMode;
     if (typeof raw["grid"] === "string" && raw["grid"]) out.grid = raw["grid"];
+    if (out.grid) out.square = reportSquare(raw["square"]);
     const d = Number(raw["difficulty"]);
     if (d >= 1 && d <= 4) out.difficulty = d;
     return out;
@@ -87,11 +85,6 @@ function PlayPage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
   const mode: PlayMode = search.mode ?? "daily";
-  const authNext = `/play/${encodeURIComponent(sport)}?${new URLSearchParams({
-    mode,
-    ...(search.grid ? { grid: search.grid } : {}),
-    ...(search.difficulty ? { difficulty: String(search.difficulty) } : {}),
-  }).toString()}`;
   const battle = mode === "pass" || mode === "cpu";
   const persisted = mode === "daily" || mode === "endless";
   const { user } = useAuth();
@@ -108,6 +101,9 @@ function PlayPage() {
   const [generating, setGenerating] = useState(false);
   const [revealed, setRevealed] = useState<Record<number, string[]> | null>(null);
   const [failedAnswers, setFailedAnswers] = useState<Record<number, string[]>>({});
+  const roundVersion = useRef(0);
+  const pendingVersion = useRef<number | null>(null);
+  const [cpuError, setCpuError] = useState("");
   const answerBank = useRef<Record<number, string[]> | null>(null);
 
   const competitionId = prefs.sport === sport ? prefs.competitionId : null;
@@ -122,7 +118,7 @@ function PlayPage() {
     queryFn: async () => {
       if (search.grid) {
         const g = await fetchGridById(search.grid);
-        return g ? { ...g, scopeFallback: false } : null;
+        return g && g.sport.slug === sport ? { ...g, scopeFallback: false } : null;
       }
       const daily = await fetchDailyGrid(sport, { competitionId });
       if (!daily || !battle || !user) return daily;
@@ -147,7 +143,25 @@ function PlayPage() {
   const grid = gridQuery.data;
   const difficulty = difficultyMeta(search.difficulty ?? grid?.difficulty ?? 2);
 
+  const saveKey = persisted && user && grid ? `${user.id}/${grid.id}/${mode}` : null;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [closed, setClosed] = useState(false);
+  const [savedMoves, setSavedMoves] = useState(0);
+  const [savedScore, setSavedScore] = useState(0);
+  const gridId = grid?.id;
+  const userId = user?.id;
+
   const resetLocal = () => {
+    roundVersion.current++;
+    pendingVersion.current = null;
+    setPending(false);
+    setGuess("");
+    setCpuError("");
+    setActive(null);
+    setClosed(false);
+    setSavedMoves(0);
     setBoard(emptyBoard());
     setOwners(Array(9).fill(undefined));
     setTurn("p1");
@@ -160,16 +174,23 @@ function PlayPage() {
 
   useEffect(() => {
     resetLocal();
-  }, [sport, search.grid, mode]);
+    return () => { roundVersion.current++; };
+  }, [sport, gridId, userId, mode]);
 
   // Restore a signed-in player's progress (daily / endless only).
   useEffect(() => {
-    if (!grid || !user || !persisted) return;
+    setLoadedKey(null);
+    setLoadError(false);
+    if (!gridId || !userId || !saveKey) return;
     let cancelled = false;
-    void fetchMyGame(grid.id, user.id, mode === "endless" ? "endless" : "daily").then((game) => {
-      if (cancelled || !game) return;
+    void fetchMyGame(gridId, userId, mode === "endless" ? "endless" : "daily").then((game) => {
+      if (cancelled) return;
+      setLoadedKey(saveKey);
+      setClosed(game?.status === "completed" || game?.status === "abandoned");
+      setSavedMoves(game?.moves.length ?? 0);
+      setSavedScore(game?.score ?? 0);
       const next = emptyBoard();
-      for (const move of game.moves) {
+      for (const move of game?.moves ?? []) {
         next[move.cell_index] = {
           guess: move.guess,
           athlete: move.accepted ? move.guess : undefined,
@@ -177,16 +198,20 @@ function PlayPage() {
         };
       }
       setBoard(next);
-      setPoints(game.points ?? 0);
+      setPoints(game?.points ?? 0);
+    }).catch(() => {
+      if (!cancelled) setLoadError(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [grid, user, persisted, mode]);
+  }, [gridId, userId, saveKey, mode, reload]);
 
+  const reviewable = rejectedGuesses(board, failedAnswers);
   const filled = board.filter((c) => c.status !== "empty").length;
-  const correct = board.filter((c) => c.status === "correct").length;
-  const finished = battle ? winner !== null : filled === 9;
+  const correct = saveKey ? savedScore : board.filter((c) => c.status === "correct").length;
+  const guessesLeft = Math.max(0, 9 - (saveKey ? savedMoves : filled));
+  const finished = battle ? winner !== null : closed || guessesLeft === 0;
   const p1Count = owners.filter((o) => o === "p1").length;
   const p2Count = owners.filter((o) => o === "p2").length;
 
@@ -205,23 +230,28 @@ function PlayPage() {
   /** CPU claims a square using a real verified answer from the key. */
   const cpuMove = async (currentBoard: CellState[], currentOwners: (Owner | undefined)[]) => {
     if (!grid) return;
-    if (!answerBank.current) {
+    const version = roundVersion.current;
+    setCpuError("");
+    let answers = answerBank.current;
+    if (!answers) {
       try {
-        answerBank.current = await fetchReveal(grid.id);
+        answers = await fetchReveal(grid.id);
       } catch {
-        answerBank.current = {};
+        if (version === roundVersion.current) setCpuError("Couldn’t load the CPU’s verified answers. Check your connection and retry.");
+        return;
       }
     }
-    const pick =
-      difficulty.level >= 3
-        ? tacticalPick(currentOwners, "p2")
-        : (() => {
-            const free = currentOwners.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
-            return free.length ? free[Math.floor(Math.random() * free.length)]! : null;
-          })();
-    if (pick === null) return;
-    const name = answerBank.current?.[pick]?.[0] ?? "CPU verified answer";
+    if (version !== roundVersion.current) return;
+    const choice = pickCpuAnswer(currentOwners, answers, difficulty.level >= 3);
+    if (!choice) {
+      answerBank.current = null;
+      setCpuError("No verified CPU answer is available for the open squares. Retry or restart the match.");
+      return;
+    }
+    answerBank.current = answers;
+    const { cell: pick, athlete: name } = choice;
     await new Promise((r) => setTimeout(r, difficulty.level >= 3 ? 500 : 900));
+    if (version !== roundVersion.current) return;
     const nextBoard = [...currentBoard];
     nextBoard[pick] = { guess: name, athlete: name, status: "correct" };
     const nextOwners = [...currentOwners];
@@ -232,17 +262,14 @@ function PlayPage() {
   };
 
   const send = async () => {
-    if (!grid || active === null || !guess.trim()) return;
+    if (!grid || active === null || !guess.trim() || pendingVersion.current !== null || finished || (battle && mode === "cpu" && turn === "p2")) return;
+    const version = roundVersion.current;
     const attempt = guess.trim();
-    if (
-      battle &&
-      (failedAnswers[active] ?? []).some(
-        (failed) => normaliseAttempt(failed) === normaliseAttempt(attempt),
-      )
-    ) {
+    if (battle && hasRejectedAnswer(failedAnswers, active, attempt)) {
       toast.error("That answer was already rejected for this square. Try a new name.");
       return;
     }
+    pendingVersion.current = version;
     setPending(true);
     try {
       const result = battle
@@ -255,6 +282,7 @@ function PlayPage() {
             mode: mode === "endless" ? "endless" : "daily",
           });
 
+      if (version !== roundVersion.current) return;
       const nextBoard = [...board];
       nextBoard[active] = {
         guess: attempt,
@@ -267,15 +295,12 @@ function PlayPage() {
         const mover = turn;
         const nextOwners = [...owners];
         if (result.accepted) {
-          nextOwners[mover === "p1" ? active : active] = mover;
+          nextOwners[active] = mover;
           setOwners(nextOwners);
           toast.success(`${result.athlete_name} — square claimed.`);
         } else {
-          setFailedAnswers((current) => ({
-            ...current,
-            [active]: [...(current[active] ?? []), attempt],
-          }));
-          toast.error("Wrong answer — the square stays open for a fresh answer.");
+          setFailedAnswers((current) => rememberRejectedAnswer(current, active, attempt));
+          toast.error("Name not recognised for this square. It stays open for the next turn.");
           // A wrong guess frees the cell again for either player.
           nextBoard[active] = { status: "empty" };
           setBoard(nextBoard);
@@ -289,17 +314,30 @@ function PlayPage() {
         return;
       }
 
+      if (saveKey) {
+        setSavedMoves((n) => n + 1);
+        setSavedScore(result.score ?? correct + Number(result.accepted));
+      }
       if (result.accepted) {
         const gained = result.move_points ?? BASE_POINTS * difficulty.multiplier;
         setPoints((p) => (result.points !== undefined ? result.points : p + gained));
         toast.success(`${result.athlete_name} fits — +${gained} pts`);
-      } else toast.error("Not a match for those two criteria.");
+      } else toast.error("The answer key did not recognise that name for this square.");
       setActive(null);
       setGuess("");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not check that answer.");
+      if (version !== roundVersion.current) return;
+      if (saveKey) {
+        setActive(null);
+        setLoadedKey(null);
+        setReload((n) => n + 1);
+      }
+      toast.error(error instanceof Error ? error.message : "Could not confirm the answer. Check the board before retrying.");
     } finally {
-      setPending(false);
+      if (version === roundVersion.current) {
+        pendingVersion.current = null;
+        setPending(false);
+      }
     }
   };
 
@@ -366,26 +404,30 @@ function PlayPage() {
   }
 
   if (gridQuery.isError && !grid) {
-    return (
-      <PageShell>
-        <h1 className="text-3xl">Could not load this grid</h1>
-        <p role="alert" className="mt-2 text-sm text-muted-foreground">
-          We could not check the published puzzle. Your previous moves have not been changed.
-        </p>
-        <Button className="mt-6" onClick={() => void gridQuery.refetch()}>Retry loading grid</Button>
-      </PageShell>
-    );
+    return <div className="mx-auto max-w-lg px-4 py-10" role="alert">
+      <h1 className="text-3xl">Grid unavailable</h1>
+      <p className="my-4 text-sm text-muted-foreground">Check your connection to load the puzzle.</p>
+      <Button onClick={() => void gridQuery.refetch()}>Retry grid</Button>
+      <a href="/practice/index.html" className="ml-4 inline-flex min-h-11 items-center text-primary underline">Offline practice</a>
+    </div>;
   }
-
+  if (saveKey && loadedKey !== saveKey) {
+    return <PageShell>{loadError ? (
+      <div role="alert">
+        <p>Your saved grid could not be loaded.</p>
+        <Button className="mt-3" onClick={() => setReload((n) => n + 1)}>Retry saved grid</Button>
+      </div>
+    ) : <p role="status">Restoring your saved grid…</p>}</PageShell>;
+  }
   if (!grid) {
     return (
       <PageShell>
-        <h1 className="text-3xl">No grid published yet</h1>
+        <h1 className="text-3xl">{search.grid ? "Grid unavailable" : "No grid published yet"}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {sport} doesn&apos;t have a live puzzle right now. Try football, cricket or NBA.
+          {search.grid ? "This puzzle could not be found for this sport." : `${sport} doesn’t have a live puzzle right now. Try football, cricket or NBA.`}
         </p>
         <Button asChild className="mt-6">
-          <Link to="/">Back home</Link>
+          {search.grid ? <Link to="/play/$sport" params={{ sport }} search={{}}>Open latest daily grid</Link> : <Link to="/">Back home</Link>}
         </Button>
       </PageShell>
     );
@@ -433,7 +475,7 @@ function PlayPage() {
             <span className="font-display text-2xl text-muted-foreground">/9</span>
             <p className="text-[0.65rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">
               {points > 0 ? `${points.toLocaleString()} pts · ` : ""}
-              {9 - filled} guesses left
+              {finished ? "Grid closed" : `${guessesLeft} guesses left`}
             </p>
           </div>
         )}
@@ -442,11 +484,18 @@ function PlayPage() {
       {!user && !battle && (
         <div className="panel mt-5 flex flex-wrap items-center gap-3 p-4 text-sm">
           <span className="text-muted-foreground">
-            Playing as a guest — sign in to save streaks, points and ranks.
+            Playing as a guest — sign in to save your next attempt, streaks, points and ranks. Guest moves are not transferred.
           </span>
           <Button asChild size="sm" variant="outline" className="ml-auto">
-            <Link to="/auth" search={{ next: authNext }}>Sign in</Link>
+            <Link to="/auth" search={{next: grid ? gridSignInPath(sport,grid.id,mode === "endless" ? "endless" : "daily") : "/"}}>Sign in</Link>
           </Button>
+        </div>
+      )}
+
+      {mode === "cpu" && turn === "p2" && !winner && (
+        <div className="panel mt-5 flex flex-wrap items-center justify-between gap-3 p-4">
+          <p role="status">{cpuError || "CPU is choosing a verified answer…"}</p>
+          {cpuError && <Button className="min-h-11" onClick={() => void cpuMove(board, owners)}>Retry CPU turn</Button>}
         </div>
       )}
 
@@ -469,14 +518,20 @@ function PlayPage() {
         </div>
       )}
 
-      <div className="board-stage mt-6">
+      {search.square && search.grid === grid.id && (
+        <p id="reported-square" className="panel mx-2 mt-5 border-gold/50 p-3 text-sm">
+          <strong className="text-gold">Reported square {search.square}</strong>
+          {" · "}{grid.rows[Math.floor((search.square - 1) / 3)]} × {grid.cols[(search.square - 1) % 3]}
+        </p>
+      )}
+      <div className="board-stage mx-2 mt-6 sm:mx-3">
         <div className="board-tilt board-rim board-wood p-3 sm:p-5">
-          <div className="relative grid grid-cols-[minmax(72px,1fr)_repeat(3,1fr)] gap-x-1.5 gap-y-1.5">
+          <div className="relative grid grid-cols-[repeat(4,minmax(0,1fr))] gap-x-1.5 gap-y-1.5">
             <div />
             {grid.cols.map((label) => (
               <div
                 key={label}
-                className="flex flex-col items-center gap-1 rounded-md border border-black/30 bg-black/35 px-2 py-3 text-center text-[0.62rem] font-bold uppercase leading-tight tracking-[0.08em] text-white/85 shadow-[inset_0_2px_4px_rgba(0,0,0,0.6),inset_0_-1px_0_rgba(255,255,255,0.06)]"
+                className="min-w-0 [overflow-wrap:anywhere] flex flex-col items-center gap-1 rounded-md border border-black/30 bg-black/35 px-1 sm:px-2 py-3 text-center text-[0.62rem] font-bold uppercase leading-tight tracking-[0.08em] text-white/85 shadow-[inset_0_2px_4px_rgba(0,0,0,0.6),inset_0_-1px_0_rgba(255,255,255,0.06)]"
               >
                 <CriterionGlyph label={label} />
                 {label}
@@ -485,7 +540,7 @@ function PlayPage() {
 
             {grid.rows.map((rowLabel, r) => (
               <div key={rowLabel} className="contents">
-                <div className="flex items-center gap-2 rounded-md border border-black/30 bg-black/35 px-2 py-3 text-[0.62rem] font-bold uppercase leading-tight tracking-[0.08em] text-white/85 shadow-[inset_0_2px_4px_rgba(0,0,0,0.6),inset_0_-1px_0_rgba(255,255,255,0.06)]">
+                <div className="min-w-0 [overflow-wrap:anywhere] flex flex-col justify-center items-center gap-1 rounded-md border border-black/30 bg-black/35 px-1 text-center sm:px-2 py-3 text-[0.62rem] font-bold uppercase leading-tight tracking-[0.08em] text-white/85 shadow-[inset_0_2px_4px_rgba(0,0,0,0.6),inset_0_-1px_0_rgba(255,255,255,0.06)]">
                   <CriterionGlyph label={rowLabel} />
                   <span>{rowLabel}</span>
                 </div>
@@ -494,26 +549,28 @@ function PlayPage() {
                   const cell = board[index]!;
                   const owner = owners[index];
                   const locked =
-                    cell.status !== "empty" ||
+                    finished || cell.status !== "empty" ||
                     (battle && (winner !== null || (mode === "cpu" && turn === "p2")));
                   const isRival = battle && owner === "p2";
                   return (
                     <button
                       key={index}
                       type="button"
+                      aria-label={`Square ${index + 1}: ${rowLabel} × ${grid.cols[c]}. ${cell.status === "empty" ? "Open" : cell.athlete ?? cell.guess}`}
+                      aria-describedby={search.square === index + 1 && search.grid === grid.id ? "reported-square" : undefined}
                       disabled={locked}
                       onClick={() => {
                         setActive(index);
                         setGuess("");
                       }}
-                      className={`relative aspect-square p-2 text-center text-[0.7rem] font-semibold transition-all ${c !== 2 ? "border-r-[3px]" : ""} ${r !== 2 ? "border-b-[3px]" : ""} border-black/50 ${
+                      className={`relative aspect-square ${search.square === index + 1 && search.grid === grid.id ? "ring-2 ring-inset ring-gold" : ""} p-2 text-center text-[0.7rem] font-semibold transition-all ${c !== 2 ? "border-r-[3px]" : ""} ${r !== 2 ? "border-b-[3px]" : ""} border-black/50 ${
                         cell.status === "wrong"
                           ? "bg-[color-mix(in_oklab,var(--wood-dark)_88%,black)] shadow-[inset_0_3px_8px_rgba(0,0,0,0.65)]"
                           : "bg-[color-mix(in_oklab,var(--wood-dark)_75%,black)] shadow-[inset_0_3px_8px_rgba(0,0,0,0.55)] hover:bg-[color-mix(in_oklab,var(--wood-dark)_65%,black)] disabled:opacity-90"
                       }`}
                     >
                       {cell.status === "empty" ? (
-                        <span className="text-lg text-white/25">+</span>
+                        <span className="text-xl text-white/65">+</span>
                       ) : cell.status === "correct" ? (
                         <span className="flex h-full flex-col items-center justify-center gap-1">
                           <span
@@ -530,7 +587,7 @@ function PlayPage() {
                                   } as React.CSSProperties)
                             }
                           />
-                          <span className="mt-0.5 line-clamp-2 rounded-sm bg-black/40 px-1.5 py-0.5 text-[0.58rem] font-bold uppercase tracking-[0.04em] text-white/90">
+                          <span className="mt-0.5 line-clamp-2 rounded-sm bg-black/40 px-1.5 py-0.5 text-xs font-semibold text-white">
                             {cell.athlete ?? cell.guess}
                           </span>
                         </span>
@@ -539,7 +596,7 @@ function PlayPage() {
                           <span className="grid size-8 place-items-center rounded-full border-2 border-destructive/70 bg-destructive/25 shadow-[inset_0_2px_4px_rgba(0,0,0,0.5)]">
                             <X className="size-4 text-destructive" />
                           </span>
-                          <span className="line-clamp-2 break-words text-[0.58rem] text-white/40 line-through">
+                          <span className="line-clamp-2 break-words text-xs text-white/80">
                             {cell.guess}
                           </span>
                         </span>
@@ -554,9 +611,9 @@ function PlayPage() {
       </div>
 
       <div className="mt-5 flex flex-wrap gap-3">
-        <Button variant="outline" onClick={resetLocal}>
+        {!saveKey && <Button variant="outline" onClick={resetLocal}>
           <RotateCcw className="size-4" /> {battle ? "Restart" : "Reset board"}
-        </Button>
+        </Button>}
         {mode === "endless" && (
           <Button onClick={() => void nextEndless()} disabled={generating || !user}>
             <InfinityIcon className="size-4" />{" "}
@@ -580,6 +637,11 @@ function PlayPage() {
         </Button>
       </div>
 
+      {mode === "daily" && (
+        <DailyGridArchive sport={sport} name={grid.sport.name} gridId={grid.id} specific={!!search.grid} />
+      )}
+      {user && reviewable.length > 0 && <GridAnswerReport key={user.id + grid.id + mode} grid={grid} userId={user.id} attempts={reviewable} />}
+
       {revealed && (
         <div className="panel mt-6 p-5">
           <h2 className="text-xl">Valid answers</h2>
@@ -597,17 +659,19 @@ function PlayPage() {
       )}
 
       <Dialog open={active !== null} onOpenChange={(open) => !open && setActive(null)}>
-        <DialogContent>
+        <DialogContent className="w-[calc(100%-1rem)] max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border-primary/30 bg-surface">
           <DialogHeader>
-            <DialogTitle>
-              {active !== null && `${grid.rows[Math.floor(active / 3)]} × ${grid.cols[active % 3]}`}
-            </DialogTitle>
-            <DialogDescription>
-              {battle
-                ? `${turn === "p1" ? (mode === "cpu" ? "Your" : "Player 1's") : "Player 2's"} turn. A correct answer claims the square; a wrong one passes the turn and leaves it open for a new answer.`
-                : "Name an athlete who satisfies both criteria. Type the full answer from memory — no player suggestions are shown."}
-            </DialogDescription>
+            <DialogTitle className="pr-6 text-3xl">Square {active === null ? "" : active + 1}</DialogTitle>
+            <DialogDescription>Name an athlete who meets both criteria.</DialogDescription>
           </DialogHeader>
+          {active !== null && <div className="grid gap-2 rounded-xl border border-primary/25 bg-background/60 p-3">
+            {[grid.rows[Math.floor(active / 3)], grid.cols[active % 3]].map((label, i) => (
+              <div key={i} className="flex items-center gap-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary"><CriterionGlyph label={label!} /></span>
+                <strong className="text-base">{label}</strong>
+              </div>
+            ))}
+          </div>}
           {battle && active !== null && (failedAnswers[active]?.length ?? 0) > 0 && (
             <p className="rounded-xl border border-gold/30 bg-gold/10 px-3 py-2 text-xs text-gold">
               {failedAnswers[active]!.length} previous incorrect
@@ -620,13 +684,13 @@ function PlayPage() {
               e.preventDefault();
               void send();
             }}
-            className="flex items-start gap-2"
+            className="grid gap-3"
           >
             <div className="flex-1">
               <input
                 value={guess}
                 onChange={(event) => setGuess(event.target.value)}
-                placeholder="e.g. Lionel Messi"
+                placeholder="Athlete’s name"
                 disabled={pending}
                 autoFocus
                 autoComplete="off"
@@ -635,12 +699,11 @@ function PlayPage() {
                 className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base font-semibold outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
               />
               <p className="mt-1.5 text-xs text-muted-foreground">
-                No suggestions. Accents and punctuation do not matter; recognised aliases are
-                accepted.
+                Use a full name or a recognised alias. Accents and punctuation are optional.
               </p>
             </div>
-            <Button type="submit" disabled={pending || !guess.trim()}>
-              {pending ? "Checking…" : "Submit"}
+            <Button className="min-h-11" type="submit" disabled={pending || !guess.trim()}>
+              {pending ? "Checking…" : "Submit answer"}
             </Button>
           </form>
         </DialogContent>

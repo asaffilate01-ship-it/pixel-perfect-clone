@@ -14,6 +14,7 @@ import { QuestionCard } from "@/components/game/QuestionCard";
 import { isArcadeRoomComplete } from "@/lib/roomLifecycle";
 import { canAdvanceMastermindTurn, createMastermindAdvanceGate, remainingMastermindSeconds } from "@/lib/mastermindAdvance";
 import { arcadeRoomAction } from "@/lib/arcadeRooms.functions";
+import { RoomQuickChat } from "@/components/game/RoomQuickChat";
 import { ConnectionBanner, PresenceDot } from "@/components/game/RoomPresence";
 import { useArcadePresence } from "@/hooks/useArcadePresence";
 
@@ -473,6 +474,7 @@ function MastermindPage() {
   return (
     <Shell onBack={reset} studio>
       {online && <ConnectionBanner status={presence.myStatus} />}
+      {roomId && user && room?.status === "active" && roomPlayers?.some(p => p.user_id === user.id && p.status !== "disconnected") && <RoomQuickChat key={roomId} roomId={roomId} userId={user.id} players={roomPlayers} />}
       <div className="mt-6 flex items-center justify-between text-[0.62rem] font-black uppercase tracking-[0.16em]">
         <span className="text-primary">
           ● Live room{online && room ? ` ${room.code}` : ""} · {n - 1} watching

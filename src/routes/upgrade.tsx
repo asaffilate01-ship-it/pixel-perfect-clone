@@ -33,30 +33,27 @@ const perks = [
 ];
 
 function Upgrade() {
-  const { pro, loading, verificationError, retry } = useEntitlements();
+  const { pro, loading, error, retry } = useEntitlements();
+  if (loading || error) return (
+    <section className="mx-auto w-full max-w-2xl px-4 py-14" aria-label="Membership verification">
+      <h1 className="text-3xl">Fanzeno Pro</h1>
+      {error ? <div role="alert" className="panel mt-5 p-5"><p>We could not verify your membership. Existing access has not been changed.</p><Button className="mt-4" onClick={retry}>Retry membership check</Button></div> : <p role="status" className="mt-4 text-muted-foreground">Checking membership…</p>}
+      <Link to="/arcade" className="mt-5 inline-flex min-h-11 items-center text-primary underline">Back to the arcade</Link>
+    </section>
+  );
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-14">
       <p className="eyebrow">Lifetime Pro</p>
       <h1 className="mt-3 text-5xl">
-        {pro ? "You’re Fanzeno Pro." : verificationError ? "Membership check unavailable." : "More ways to play."}
+        {pro ? "You’re Fanzeno Pro." : "More ways to play."}
         <br />
-        <span className="text-gold">{pro ? "Your membership is active." : verificationError ? "Try verifying again." : "Lifetime Pro is coming soon."}</span>
+        <span className="text-gold">{pro ? "Your membership is active." : "Lifetime Pro is coming soon."}</span>
       </h1>
       <p className="mt-4 max-w-lg text-sm text-muted-foreground">
         {pro
           ? "Your lifetime Pro entitlement is active on this account."
-          : verificationError
-            ? "We could not verify your current Pro status. This does not mean your membership has expired."
-            : "Existing Pro members can access premium modes and ad-free play. New purchases aren't available yet; free guests can still join a Pro host’s private match."}
+          : "Existing Pro members can access premium modes and ad-free play. New purchases aren't available yet; free guests can still join a Pro host’s private match."}
       </p>
-
-      {loading && <p role="status" className="mt-5 text-sm text-muted-foreground">Checking your membership…</p>}
-      {verificationError && (
-        <div role="alert" className="panel mt-5 p-4 text-sm">
-          <p>Could not verify your membership with the server. Pro hosting stays locked until verification succeeds.</p>
-          <Button variant="outline" className="mt-3" onClick={retry}>Retry membership check</Button>
-        </div>
-      )}
 
       <div className="panel mt-8 p-7">
         <div className="flex items-center gap-4">

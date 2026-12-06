@@ -35,6 +35,7 @@ import { DIFFICULTIES, fetchSports } from "@/lib/fanzeno";
 import { fetchClueBank } from "@/lib/arcadeQuiz";
 import { QuestionCard, type QuestionOutcome } from "@/components/game/QuestionCard";
 import { Chip, Label } from "@/components/game/ArcadeSetup";
+import { practiceSecondsRemaining, canPracticeAct, type PracticeClock } from "@/lib/practiceSession";
 
 export const Route = createFileRoute("/arcade_/connect-four")({
   head: () => ({
@@ -97,6 +98,9 @@ function ConnectFourPage() {
   const [turn, setTurn] = useState<Side>("me");
   const [result, setResult] = useState<MatchResult | null>(null);
   const [started, setStarted] = useState(false);
+  const [clock, setClock] = useState<PracticeClock>("timed");
+  const actionPending = useRef(false);
+  const deadline = useRef<number | null>(null);
   const [drawOffered, setDrawOffered] = useState(false);
   const [confirmResign, setConfirmResign] = useState(false);
   const [seconds, setSeconds] = useState(TURN_SECONDS);
@@ -119,37 +123,51 @@ function ConnectFourPage() {
   });
 
   useEffect(() => {
-    if (!sportId && sports?.length) setSportId(sports[0]!.id);
-  }, [sportId, sports]);
+    if (!started && !sports?.some(s => s.id === sportId && s.enabled)) setSportId(sports?.find(s => s.enabled)?.id ?? null);
+  }, [sportId, sports, started]);
 
   const reset = () => {
     if (botTimer.current) clearTimeout(botTimer.current);
+    botTimer.current = null;
+    actionPending.current = false;
+    deadline.current = null;
+    setStarted(false);
+    setConfirmResign(false);
+    setHoveredCol(null);
     setBoard(Array(COLS * ROWS).fill(null));
     setTurn("me");
     setResult(null);
-    setStarted(false);
     setDrawOffered(false);
     setSeconds(TURN_SECONDS);
     setLastIndex(null);
     setSelectedCol(null);
   };
 
-  // Turn timer: running out forfeits the match (timeout end reason).
+  // The optional practice clock starts only after explicit Start and uses elapsed wall time.
   useEffect(() => {
-    if (!started || result || turn !== "me" || !sportId) return;
+    if (!started || result || turn !== "me" || !sportId || clock === "untimed") {
+      deadline.current = null;
+      return;
+    }
+    const ends = Date.now() + TURN_SECONDS * 1000;
+    deadline.current = ends;
     setSeconds(TURN_SECONDS);
-    const id = setInterval(() => {
-      setSeconds((s) => {
-        if (s <= 1) {
-          clearInterval(id);
-          setResult({ outcome: "loss", reason: "timeout" });
-          return 0;
-        }
-        return s - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [turn, result, sportId, started]);
+    const tick = () => {
+      const left = practiceSecondsRemaining(ends, Date.now());
+      setSeconds(left);
+      if (left === 0) {
+        deadline.current = null;
+        actionPending.current = true;
+        setSelectedCol(null);
+        setResult(current => current ?? { outcome: "loss", reason: "timeout" });
+        clearInterval(id);
+      }
+    };
+    const id = setInterval(tick, 250);
+    return () => { clearInterval(id); if (deadline.current === ends) deadline.current = null; };
+  }, [turn, result, sportId, started, clock]);
+
+  const canAct = () => canPracticeAct(started, turn, !!result, actionPending.current, clock, deadline.current, Date.now());
 
   useEffect(
     () => () => {
@@ -159,8 +177,11 @@ function ConnectFourPage() {
   );
 
   const botReply = (from: (Side | null)[]) => {
+    actionPending.current = true;
     setTurn("them");
     botTimer.current = setTimeout(() => {
+      botTimer.current = null;
+      actionPending.current = false;
       const options = Array.from({ length: COLS }, (_, c) => c).filter((c) =>
         dropToken(from, c, "them"),
       );
@@ -184,7 +205,7 @@ function ConnectFourPage() {
   };
 
   const chooseColumn = (col: number) => {
-    if (!started || turn !== "me" || result) return;
+    if (!canAct() || selectedCol !== null) return;
     const move = dropToken(board, col, "me");
     if (!move) {
       toast("That column is full.");
@@ -194,9 +215,10 @@ function ConnectFourPage() {
   };
 
   const play = (col: number) => {
-    if (!started || turn !== "me" || result) return;
+    if (!canAct()) return;
     const move = dropToken(board, col, "me");
     if (!move) return;
+    actionPending.current = true;
     setBoard(move.board);
     setLastIndex(move.index);
     setSelectedCol(null);
@@ -213,7 +235,7 @@ function ConnectFourPage() {
   };
 
   const resolveQuestion = ({ correct, passed }: QuestionOutcome) => {
-    if (selectedCol === null || result) return;
+    if (selectedCol === null || !canAct()) return;
     const col = selectedCol;
     setSelectedCol(null);
     if (correct) {
@@ -225,23 +247,22 @@ function ConnectFourPage() {
   };
 
   const pass = () => {
-    if (!started || turn !== "me" || result) return;
+    if (!canAct() || selectedCol !== null) return;
     setSelectedCol(null);
     toast("Turn passed — the CPU will play.");
     botReply(board);
   };
 
   const offerDraw = () => {
-    if (!started || turn !== "me" || result || drawOffered) return;
+    if (!canAct() || drawOffered || selectedCol !== null) return;
     setDrawOffered(true);
-    // The rival accepts when it is behind on material, otherwise declines.
-    const mine = board.filter((v) => v === "me").length;
-    const theirs = board.filter((v) => v === "them").length;
-    botTimer.current = setTimeout(() => {
-      if (theirs <= mine && Math.random() < 0.5)
-        setResult({ outcome: "draw", reason: "agreed_draw" });
-      else toast("Draw declined — play on.");
-    }, 700);
+    // Resolve immediately to avoid a stale draw callback overtaking another move.
+    const mine = board.filter(v => v === "me").length;
+    const theirs = board.filter(v => v === "them").length;
+    if (theirs <= mine && Math.random() < 0.5) {
+      actionPending.current = true;
+      setResult({ outcome: "draw", reason: "agreed_draw" });
+    } else toast("CPU declined the draw — play on.");
   };
 
   const filled = board.filter(Boolean).length;
@@ -267,14 +288,14 @@ function ConnectFourPage() {
           size="sm"
           className="relative z-10"
           onClick={() => setConfirmResign(true)}
-          disabled={!started || !!result}
+          disabled={!started || !!result || turn !== "me" || selectedCol !== null}
         >
           <Flag className="size-4" /> Resign
         </Button>
       </div>
 
       <div className="game-card mt-4 flex items-center justify-between gap-2 px-3 py-3 sm:px-5 sm:py-4">
-        <PlayerChip label="You" me active={turn === "me" && !result} />
+        <PlayerChip label="You" me active={started && turn === "me" && !result} />
         <div className="text-center">
           <p className="font-display text-xl text-gold">VS</p>
           <p
@@ -283,7 +304,7 @@ function ConnectFourPage() {
             }`}
             aria-live="polite"
           >
-            <Timer className="size-3.5" /> 00:{String(seconds).padStart(2, "0")}
+            <Timer className="size-3.5" /> {clock === "untimed" ? "Untimed" : `00:${String(seconds).padStart(2,"0")}`}
           </p>
         </div>
         <PlayerChip label="CPU" active={started && turn === "them" && !result} />
@@ -292,7 +313,7 @@ function ConnectFourPage() {
       <div className="game-card mt-4 p-3 sm:p-4">
         <Label>Question setup</Label>
         <div className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none]">
-          {(sports ?? []).map((sport) => (
+          {(sports ?? []).filter(sport => sport.enabled).map((sport) => (
             <Chip key={sport.id} on={sportId === sport.id} disabled={started} onClick={() => setSportId(sport.id)}>
               {sport.name}
             </Chip>
@@ -307,19 +328,7 @@ function ConnectFourPage() {
         </div>
       </div>
 
-      {!started && (
-        <div className="panel mt-4 p-4" role="status">
-          <p className="text-sm font-bold">Solo vs CPU · Practice match</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Choose your sport and difficulty first. The clock starts when you press Start.
-            Practice results do not change account ratings.
-          </p>
-          <Button className="mt-3 w-full" disabled={!sportId || sportsLoading || sportsError} onClick={() => { setSeconds(TURN_SECONDS); setStarted(true); }}>
-            Start practice match
-          </Button>
-        </div>
-      )}
-
+      {!started && <div className="panel mt-4 p-4"><p className="text-sm font-bold">Solo vs CPU · Practice match</p><p className="mt-1 text-xs text-muted-foreground">Choose timed or untimed practice. Match results do not change grid ratings; signed-in verified answers may contribute to arcade progression.</p><div role="group" aria-label="Practice clock" className="mt-3 flex flex-wrap gap-2"><Chip on={clock==="timed"} onClick={()=>setClock("timed")}>30-second turns</Chip><Chip on={clock==="untimed"} onClick={()=>setClock("untimed")}>Untimed</Chip></div><Button className="mt-3 w-full min-h-11" disabled={!sportId || sportsLoading || sportsError} onClick={()=>{actionPending.current=false;setSeconds(TURN_SECONDS);setStarted(true);}}>Start practice match</Button></div>}
       {sportsError && (
         <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-100">
           <span>Sports could not load. Check your connection and try again.</span>
@@ -332,9 +341,7 @@ function ConnectFourPage() {
       <p className="game-feedback game-feedback-info mt-4 w-full justify-center">
         <Sparkles className="size-4 text-gold" />
         <span>
-          {!started
-            ? "Select your setup and press Start to begin."
-            : result
+          {!started ? "Choose your setup and start when ready." : result
             ? "Practice match over."
             : turn === "me"
               ? selectedCol === null
@@ -360,9 +367,8 @@ function ConnectFourPage() {
               onFocus={() => setHoveredCol(i)}
               onBlur={() => setHoveredCol((c) => (c === i ? null : c))}
               disabled={
-                sportsLoading ||
+                !started || sportsLoading ||
                 !sportId ||
-                !started ||
                 turn !== "me" ||
                 !!result ||
                 selectedCol !== null ||
@@ -440,7 +446,7 @@ function ConnectFourPage() {
                   <div
                     key={i}
                     role="gridcell"
-                    aria-label={v === "me" ? "Your token" : v === "them" ? "Rival token" : "Empty"}
+                    aria-label={v === "me" ? "Your token" : v === "them" ? "CPU token" : "Empty"}
                     className={`board-hole relative aspect-square overflow-hidden transition-colors duration-200 ${
                       isHoveredCol && !v
                         ? "outline outline-2 outline-offset-1 outline-primary/40"
@@ -484,7 +490,7 @@ function ConnectFourPage() {
           size="sm"
           className="rounded-full border-primary/40 text-primary hover:bg-primary/10 hover:text-primary"
           onClick={pass}
-          disabled={!started || turn !== "me" || !!result}
+          disabled={!started || turn !== "me" || !!result || selectedCol !== null}
         >
           <SkipForward className="size-4" /> Pass turn
         </Button>
@@ -493,7 +499,7 @@ function ConnectFourPage() {
           size="sm"
           className="rounded-full border-gold/40 text-gold hover:bg-gold/10 hover:text-gold"
           onClick={offerDraw}
-          disabled={!started || turn !== "me" || !!result || drawOffered}
+          disabled={!started || turn !== "me" || !!result || drawOffered || selectedCol !== null}
         >
           <Handshake className="size-4" /> {drawOffered ? "Draw offered" : "Offer draw"}
         </Button>
@@ -507,7 +513,7 @@ function ConnectFourPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Resign this match?</AlertDialogTitle>
             <AlertDialogDescription>
-              The CPU wins this practice match. Your account rating will not change.
+              The CPU wins this practice match. Your grid rating will not change.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -515,6 +521,8 @@ function ConnectFourPage() {
             <AlertDialogAction
               onClick={() => {
                 setConfirmResign(false);
+                if (!canAct()) return;
+                actionPending.current = true;
                 setResult({ outcome: "loss", reason: "resigned" });
               }}
             >

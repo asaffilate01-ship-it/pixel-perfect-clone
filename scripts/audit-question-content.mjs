@@ -116,3 +116,30 @@ for (const batch of batches) {
   });
 }
 console.log("60 curated questions passed cross-release checks");
+
+// Check accepted answers across all fifteen historical editorial releases, including
+// the older SQL tuples that use jsonb casts and unquoted numeric difficulty values.
+const repair = fs.readFileSync("supabase/migrations/20261129153000_review_grid_answers.sql", "utf8");
+const repairedDisplays = new Set([...repair.match(/q\.answer_display_i18n->>'en' in \(([^)]+)\)/)[1].matchAll(/'([^']+)'/g)].map(match => match[1]));
+const history = new Map();
+let historicalRows = 0;
+for (const file of fs.readdirSync("supabase/migrations").filter(name => /depth_phase_\d+.*\.sql$/.test(name))) {
+  const sql = fs.readFileSync("supabase/migrations/" + file, "utf8");
+  const seed = sql.slice(sql.indexOf("seed(")).split(/\)\s*,?\s*(?:insert into|[a-z_]+ as \()/i)[0];
+  const rows = seed.split("\n").filter(line => /^\s*\('/.test(line));
+  assert.ok(rows.length, file);
+  for (const row of rows) {
+    const values = [...row.matchAll(/'((?:[^']|'')*)'/g)].map(m => m[1].replaceAll("''", "'"));
+    const [sport, , prompt, , raw, display] = values;
+    const aliases = JSON.parse(raw).map(canonical);
+    if (repairedDisplays.has(display)) aliases.push(canonical(display));
+    assert.ok(aliases.includes(canonical(display)), file + ": " + prompt);
+    assert.ok(values.some(v => v.startsWith("https://")), "Missing source: " + prompt);
+    const key = sport + "/" + canonical(prompt);
+    const previous = history.get(key);
+    assert.ok(!previous || previous.some(answer => aliases.includes(answer)), "Conflicting keys: " + prompt);
+    history.set(key, aliases);
+    historicalRows++;
+  }
+}
+console.log(historicalRows + " historical seed rows checked for accepted answers, source links and conflicting keys");
