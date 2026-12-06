@@ -1,6 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import type { QuizPrefs } from "@/lib/quizPrefs";
 import {
   ArrowRight,
   WifiOff,
@@ -50,10 +52,15 @@ function Home() {
   useEffect(() => {
     if (hydrated) setSportLocal(prefs.sport);
   }, [hydrated, prefs.sport]);
+  const persist = async (next: QuizPrefs) => {
+    const saved = await setPrefs(next);
+    if (saved === "session") toast.error("Preferences kept for this session only. Storage or sync is unavailable.");
+    else if (user && saved === "device") toast("Preferences saved on this device; account sync unavailable.");
+  };
   const setSport = (slug: string) => {
     setSportLocal(slug);
     if (slug !== prefs.sport) {
-      void setPrefs(changeSport(prefs, slug));
+      void persist(changeSport(prefs, slug));
     }
   };
   const playable = new Set<string>(GRID_SPORTS);
@@ -162,7 +169,7 @@ function Home() {
             playable={playable}
             onSportChange={setSport}
             onCompetitionChange={(competitionId, competitionName) =>
-              void setPrefs(changeCompetition(changeSport(prefs, sport), competitionId, competitionName))
+              void persist(changeCompetition(changeSport(prefs, sport), competitionId, competitionName))
             }
           />
         </div>

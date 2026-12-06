@@ -84,8 +84,10 @@ function Filters() {
   const save = async () => {
     setSaving(true);
     try {
-      await setPrefs(draft);
-      toast.success("Quiz preferences saved.");
+      const result = await setPrefs(draft);
+      if (result === "session") { toast.error("Preferences kept for this session only. Storage or sync is unavailable."); return; }
+      if (result === "device") toast("Preferences saved on this device.");
+      else toast.success("Quiz preferences synced to your account.");
       await navigate({ to: "/" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save preferences.");
@@ -149,7 +151,7 @@ function Filters() {
         <Button
           size="sm"
           className="ml-auto font-bold uppercase tracking-[0.14em]"
-          disabled={saving}
+          disabled={saving || !hydrated}
           onClick={() => void save()}
         >
           Save

@@ -60,5 +60,11 @@ async def check_offline_publication() -> CheckResult:
     return await run_check("scripts/check-offline-publication.mjs")
 
 
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def audit_training_and_account_reliability() -> CheckResult:
+    """Run deterministic training, preferences and membership regressions; does not access accounts or publish content."""
+    return await run_check("--experimental-strip-types", "--test", "tests/trainingForm.test.mjs", "tests/accountReliability.test.mjs")
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")

@@ -33,7 +33,14 @@ const perks = [
 ];
 
 function Upgrade() {
-  const { pro } = useEntitlements();
+  const { pro, loading, error, retry } = useEntitlements();
+  if (loading || error) return (
+    <section className="mx-auto w-full max-w-2xl px-4 py-14" aria-label="Membership verification">
+      <h1 className="text-3xl">Fanzeno Pro</h1>
+      {error ? <div role="alert" className="panel mt-5 p-5"><p>We could not verify your membership. Existing access has not been changed.</p><Button className="mt-4" onClick={retry}>Retry membership check</Button></div> : <p role="status" className="mt-4 text-muted-foreground">Checking membership…</p>}
+      <Link to="/arcade" className="mt-5 inline-flex min-h-11 items-center text-primary underline">Back to the arcade</Link>
+    </section>
+  );
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-14">
       <p className="eyebrow">Lifetime Pro</p>
