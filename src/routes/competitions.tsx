@@ -34,8 +34,9 @@ async function fetchScores(id:string) {
     .limit(MONTHLY_PAGE_SIZE).throwOnError();
   const names = new Map<string,string>();
   if (data.length) {
-    const {data:profiles} = await supabase.from("profiles").select("id,display_name").in("id",data.map(r=>r.user_id));
-    for(const p of profiles??[]) names.set(p.id,p.display_name??"Anonymous fan");
+    // Profiles are private per player; the server returns names for verified standings only.
+    const {data:profiles} = await supabase.rpc("fz_monthly_standing_names",{p_competition_id:id});
+    for(const p of profiles??[]) names.set(p.user_id,p.display_name??"Anonymous fan");
   }
   return monthlyRanks(data.map(r=>({...r,name:names.get(r.user_id)??"Player"})));
 }

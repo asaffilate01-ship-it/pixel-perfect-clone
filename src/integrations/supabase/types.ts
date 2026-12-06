@@ -3829,6 +3829,31 @@ export type Database = {
           sport_slug: string
         }[]
       }
+      fz_leaderboard_page: {
+        Args: {
+          p_limit: number
+          p_offset: number
+          p_season: string
+          p_sport_id: string
+        }
+        Returns: {
+          best_score: number
+          display_name: string
+          played: number
+          rating: number
+          sport_id: string
+          sport_name: string
+          streak: number
+          user_id: string
+        }[]
+      }
+      fz_monthly_standing_names: {
+        Args: { p_competition_id: string }
+        Returns: {
+          display_name: string
+          user_id: string
+        }[]
+      }
       fz_norm: { Args: { t: string }; Returns: string }
       fz_play_move: {
         Args: {
@@ -3839,6 +3864,10 @@ export type Database = {
           p_room?: string
         }
         Returns: Json
+      }
+      fz_rating_higher_count: {
+        Args: { p_rating: number; p_season: string; p_sport_id: string }
+        Returns: number
       }
       fz_reveal: {
         Args: { p_grid: string }
