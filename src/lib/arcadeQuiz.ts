@@ -18,11 +18,45 @@ export async function fetchClueBank(): Promise<ClueBank> {
   return bank;
 }
 
-/** Random prompt for a sport; falls back to the whole bank when a sport has no criteria yet. */
+const recentPrompts = new Map<string, string[]>();
+const OFFLINE_RECENT_LIMIT = 8;
+
+/**
+ * Random offline/pass-and-play prompt with a small in-session cooldown.
+ * This prevents the same criterion appearing on consecutive turns even when
+ * a sport's local fallback pool is still small.
+ */
 export function pickPrompt(bank: ClueBank, sportId: string | null): string {
-  const pool = (sportId && bank[sportId]?.length ? bank[sportId] : Object.values(bank).flat()) ?? [];
+  const pool =
+    (sportId && bank[sportId]?.length ? bank[sportId] : Object.values(bank).flat()) ?? [];
   if (!pool.length) return "Name an athlete who fits this verified fact.";
-  return `Name an athlete: ${pool[Math.floor(Math.random() * pool.length)]}`;
+
+  const scope = sportId ?? "all";
+  const recent = recentPrompts.get(scope) ?? [];
+  const fresh = pool.filter((prompt) => !recent.includes(prompt));
+  const candidates = fresh.length ? fresh : pool;
+  const selected = candidates[Math.floor(Math.random() * candidates.length)]!;
+  recentPrompts.set(scope, [...recent, selected].slice(-Math.min(OFFLINE_RECENT_LIMIT, pool.length - 1)));
+  return `Name an athlete: ${selected}`;
+}
+
+export const DIFFICULTY_RULES = {
+  1: { label: "Easy", basePoints: 100, turnSeconds: 45 },
+  2: { label: "Medium", basePoints: 200, turnSeconds: 35 },
+  3: { label: "Hard", basePoints: 350, turnSeconds: 30 },
+  4: { label: "Expert", basePoints: 550, turnSeconds: 25 },
+} as const;
+
+export function scoreQuestion(
+  difficulty: number,
+  streak = 0,
+  usedClue = false,
+  passed = false,
+): number {
+  if (passed) return 0;
+  const rule = DIFFICULTY_RULES[difficulty as keyof typeof DIFFICULTY_RULES] ?? DIFFICULTY_RULES[2];
+  const clueMultiplier = usedClue ? 0.6 : 1;
+  return Math.round((rule.basePoints + Math.max(0, streak) * 15) * clueMultiplier);
 }
 
 export const SEAT_COLORS = ["bg-primary", "bg-gold", "bg-chart-3", "bg-chart-4"] as const;
@@ -53,12 +87,18 @@ export type RoomPlayer = {
 export async function fetchRoomPlayers(roomId: string): Promise<RoomPlayer[]> {
   const { data, error } = await supabase
     .from("arcade_room_players")
-    .select("user_id, seat, display_name, status, points, passes, position, correct_answers, sport_id, category_key, settings")
+    .select(
+      "user_id, seat, display_name, status, points, passes, position, correct_answers, sport_id, category_key, settings",
+    )
     .eq("room_id", roomId)
     .order("seat");
   if (error) throw error;
   return (data ?? []).map((p) => {
-    const s = (p.settings ?? {}) as { avatar_id?: string; sport_id?: string | null; category_key?: string | null };
+    const s = (p.settings ?? {}) as {
+      avatar_id?: string;
+      sport_id?: string | null;
+      category_key?: string | null;
+    };
     return {
       user_id: p.user_id,
       seat: p.seat,
@@ -84,6 +124,7 @@ export type RoomRow = {
   status: string;
   active_seat: number | null;
   round_no: number;
+  turn_started_at: string | null;
   turn_ends_at: string | null;
   settings: { max_players?: number } | null;
 };
@@ -91,7 +132,9 @@ export type RoomRow = {
 export async function fetchRoom(roomId: string): Promise<RoomRow | null> {
   const { data, error } = await supabase
     .from("arcade_rooms")
-    .select("id, code, host_id, mode_slug, difficulty, status, active_seat, round_no, turn_ends_at, settings")
+    .select(
+      "id, code, host_id, mode_slug, difficulty, status, active_seat, round_no, turn_started_at, turn_ends_at, settings",
+    )
     .eq("id", roomId)
     .maybeSingle();
   if (error) throw error;
@@ -99,5 +142,9 @@ export async function fetchRoom(roomId: string): Promise<RoomRow | null> {
 }
 
 export function modeName(slug: string) {
-  return slug === "quiz-ludo" ? "Quiz Ludo" : slug === "sports-mastermind" ? "Sports Mastermind" : "Quiz Snakes & Ladders";
+  return slug === "quiz-ludo"
+    ? "Quiz Ludo"
+    : slug === "sports-mastermind"
+      ? "Sports Mastermind"
+      : "Quiz Snakes & Ladders";
 }

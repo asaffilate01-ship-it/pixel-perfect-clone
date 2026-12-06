@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#10251d" />
+    <title>Score School · Fanzeno practice</title>
+    <link rel="stylesheet" href="./practice.css" />
+    <script type="module" src="./training.js"></script>
+  </head>
+  <body>
+    <a class="skip-game" href="#game">Skip to game</a>
+    <header>
+      <a class="brand" href="/" data-online-href="/">FANZENO<span>.</span></a
+      ><a href="./index.html">Kit Pairs</a><a href="/arcade" data-online-href="/arcade">Back to arcade ↗</a>
+    </header>
+    <main>
+      <section class="intro">
+        <p class="eyebrow">Offline practice</p>
+        <h1>Score <em>School.</em></h1>
+        <p>
+          Read the play, work out the score and check your answer. Each pack takes you from a
+          warm-up to a match situation in three drills.
+        </p>
+        <p id="offline" role="status">Preparing the practice packs for offline play…</p>
+        <button id="retry-offline" type="button" hidden>Retry offline download</button>
+        <p id="save-status" role="status"></p>
+      </section>
+      <section id="game" tabindex="-1" class="table drills" aria-label="Training round">
+        <label for="sport">Practice pack</label>
+        <select id="sport">
+          <option value="cricket">Cricket</option>
+          <option value="basketball">Basketball</option>
+          <option value="darts">Darts</option>
+        </select>
+        <p class="eyebrow" id="stage"></p>
+        <progress id="pack-progress" max="3" value="0" aria-label="Drills answered"></progress>
+        <h2 id="prompt" tabindex="-1"></h2>
+        <form id="entry">
+          <label for="answer">Your answer</label
+          ><input
+            id="answer"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]{1,3}"
+            maxlength="3"
+            required
+            autocomplete="off"
+          /><button>Check answer</button>
+        </form>
+        <p id="result" role="status"></p>
+        <section id="review" aria-labelledby="review-heading" hidden>
+          <h3 id="review-heading">Drill breakdown</h3>
+          <ul id="review-list"></ul>
+        </section>
+        <button id="retry-drill" hidden>Practise missed drill</button>
+        <button id="back-review" hidden>Back to breakdown</button>
+        <button id="next" hidden>Next drill</button>
+        <p class="footnote">Solo · Unranked · Progress saved on this device</p>
+        <details id="history">
+          <summary>Practice history</summary>
+          <p id="history-summary"></p>
+          <p id="history-focus" hidden></p>
+          <ol id="history-list"></ol>
+          <small>Last 10 completed packs for this sport on this device.</small>
+        </details>
+        <noscript>Enable JavaScript to play the drills.</noscript>
+      </section>
+    </main>
+  </body>
+</html>

@@ -6,6 +6,7 @@ import {
   useRouter,
   HeadContent,
   Scripts,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
@@ -38,7 +39,7 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
   useEffect(() => {
@@ -82,6 +83,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Fanzeno — The global sports grid" },
+      { name: "fanzeno-release", content: "2026-12-06-private-progression" },
       {
         name: "description",
         content:
@@ -95,12 +97,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
       { rel: "apple-touch-icon", href: "/favicon.png" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:ital,wght@0,400;0,500;0,600;0,700;0,800;1,500&display=swap",
-      },
     ],
   }),
   shellComponent: RootShell,
@@ -132,18 +128,24 @@ function RootComponent() {
         <EntitlementsProvider>
           <QuizPrefsProvider>
             <div className="flex min-h-screen flex-col">
+              <a
+                href="#main-content"
+                className="sr-only fixed left-4 top-4 z-[100] rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground focus:not-sr-only"
+              >
+                Skip to main content
+              </a>
               <SiteHeader />
               {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-              <main className="flex-1 pb-24 md:pb-0">
+              <main id="main-content" tabIndex={-1} className="flex-1 pb-0">
                 <Outlet />
               </main>
-              <footer className="border-t border-border/70 py-8">
+              <footer className="border-t border-border/70 pt-8 pb-28 lg:pb-8">
                 <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
                   <span className="font-display text-base tracking-wide text-foreground">
                     FANZENO<span className="text-primary">.</span>
                   </span>
                   <span>
-                    Answers are validated server-side against the Fanzeno sports database.
+                    Ranked answers are checked by the server. Casual offline games are practice only.
                   </span>
                 </div>
               </footer>

@@ -1,9 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Lightbulb, LoaderCircle, RefreshCw, ShieldCheck, WifiOff, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  Check,
+  Flag,
+  Lightbulb,
+  LoaderCircle,
+  RefreshCw,
+  ShieldCheck,
+  WifiOff,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import {
   nextFairQuestion,
+  revealFairClue,
+  recoverMyRoomAnswer,
+  observeActiveRoomQuestion,
+  challengeArcadeAnswer,
   submitArcadeAnswer,
   type FairQuestion,
 } from "@/lib/arcadeRooms.functions";
@@ -28,6 +43,7 @@ export function QuestionCard({
   categoryKey,
   difficulty,
   roomId,
+  modeSlug,
   canAnswer = true,
   bank,
   accentClass,
@@ -39,6 +55,7 @@ export function QuestionCard({
   categoryKey?: string | null | undefined;
   difficulty: number;
   roomId?: string | null | undefined;
+  modeSlug?: string | null | undefined;
   canAnswer?: boolean;
   bank: ClueBank | undefined;
   accentClass: string;
@@ -46,17 +63,52 @@ export function QuestionCard({
   rewardLabel?: (clue: boolean) => string;
 }) {
   const { user } = useAuth();
+  const observing = Boolean(user && roomId && !canAnswer);
+  const {
+    data: observed,
+    isPending: observingPending,
+    isError: observingError,
+  } = useQuery({
+    // Do not reuse a prior player's cached prompt across accounts or turns.
+    queryKey: ["arcade-room-observed-question", roomId, user?.id, turnKey],
+    queryFn: () => observeActiveRoomQuestion({ data: { roomId: roomId! } }),
+    enabled: observing,
+    refetchInterval: observing ? 2_500 : false,
+    retry: 1,
+  });
   const [question, setQuestion] = useState<FairQuestion | null>(null);
   const [fallback, setFallback] = useState<string>("");
   const [clue, setClue] = useState(false);
+  const [clueText, setClueText] = useState<string | null>(null);
+  const [clueBusy, setClueBusy] = useState(false);
+  const [clueError, setClueError] = useState<string | null>(null);
+  const cluePending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [checkingSavedResult, setCheckingSavedResult] = useState(false);
+  const [incompleteReceipt, setIncompleteReceipt] = useState(false);
   const [reload, setReload] = useState(0);
   const [reveal, setReveal] = useState<{ correct: boolean; answer: string } | null>(null);
+  const [submittedAnswer, setSubmittedAnswer] = useState("");
+  const [challenged, setChallenged] = useState(false);
   const started = useRef(Date.now());
   const loadedFor = useRef<string | null>(null);
+  const resolveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingOutcome = useRef<QuestionOutcome | null>(null);
+  const mounted = useRef(true);
+  const submitting = useRef(false);
+  const checkingSaved = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      submitting.current = false;
+      checkingSaved.current = false;
+    };
+  }, []);
 
   const loadKey = [
     turnKey,
@@ -65,65 +117,220 @@ export function QuestionCard({
     categoryKey ?? "all-categories",
     difficulty,
     roomId ?? "solo",
+    modeSlug ?? "standard",
     canAnswer ? "active" : "waiting",
     reload,
   ].join(":");
+
+  // Never advance a different player's turn after a stale delayed result.
+  useEffect(() => () => {
+    if (resolveTimer.current) clearTimeout(resolveTimer.current);
+    resolveTimer.current = null;
+    pendingOutcome.current = null;
+  }, [loadKey]);
 
   useEffect(() => {
     if (loadedFor.current === loadKey) return;
     loadedFor.current = loadKey;
     setClue(false);
+    setClueText(null);
+    setClueBusy(false);
+    setClueError(null);
+    cluePending.current = false;
     setReveal(null);
+    setSubmittedAnswer("");
+    setChallenged(false);
     setLoadError(null);
     setSubmitError(null);
+    setCheckingSavedResult(false);
+    setIncompleteReceipt(false);
+    checkingSaved.current = false;
     setQuestion(null);
     setFallback("");
     setLoading(true);
     started.current = Date.now();
-    let cancelled = false;
+    const myKey = loadKey;
+    // Only a genuine scope change (new loadKey) invalidates this request — not an
+    // unrelated re-render where `user`/`bank` object identity changed.
+    const isStale = () => !mounted.current || loadedFor.current !== myKey;
     (async () => {
+      if (roomId && (!user || !canAnswer || !sportId)) {
+        // Online rooms never substitute a random local criterion for a verified
+        // question. A missing active sport must pause rather than invent play.
+        if (!isStale()) {
+          if (canAnswer && !sportId) {
+            setLoadError("This turn has no available sport. Retry after your sport catalogue loads.");
+          }
+          setLoading(false);
+        }
+        return;
+      }
       if (user && sportId && canAnswer) {
         try {
           const request = nextFairQuestion({
-            data: { sportId, category: categoryKey ?? null, difficulty, roomId: roomId ?? null },
+            data: {
+              sportId,
+              category: categoryKey ?? null,
+              difficulty,
+              roomId: roomId ?? null,
+              modeSlug: roomId ? null : (modeSlug ?? null),
+            },
           });
-          const timeout = new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("Question request timed out")), 8_000),
-          );
-          const { question: q } = await Promise.race([request, timeout]);
-          if (!cancelled) {
-            setQuestion(q);
+          let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+          const timeout = new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(() => reject(new Error("Question request timed out")), 8_000);
+          });
+          let outcome: Awaited<typeof request>;
+          try {
+            outcome = await Promise.race([request, timeout]);
+          } finally {
+            if (timeoutHandle) clearTimeout(timeoutHandle);
+          }
+          const { question: q, unavailable } = outcome;
+          if (!isStale()) {
+            if (q) {
+              setQuestion(q);
+            } else {
+              setLoadError(
+                `${unavailable ?? "No verified question is available for this exact scope"}. Our verified bank for this sport and level is small right now — pick an easier level or another sport, or check back soon.`,
+              );
+            }
             setLoading(false);
           }
           return;
         } catch (e) {
-          if (!cancelled) {
+          if (!isStale()) {
+            const raw = e instanceof Error ? e.message : "";
             setLoadError(
-              e instanceof Error
-                ? `${e.message}. A local question has been loaded instead.`
-                : "Verified question unavailable. A local question has been loaded instead.",
+              /No verified .* question is available/i.test(raw)
+                ? `${raw}. Our verified bank for this sport and level is small right now — pick an easier level or another sport, or check back soon.`
+                : raw || "A verified question is not available for this exact sport and level.",
             );
+            setLoading(false);
           }
+          return;
         }
       }
-      if (!cancelled) {
+      if (!isStale()) {
         setFallback(pickPrompt(bank ?? {}, sportId));
         setLoading(false);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadKey, bank, canAnswer, categoryKey, difficulty, roomId, sportId, user]);
+  }, [loadKey, bank, canAnswer, categoryKey, difficulty, modeSlug, roomId, sportId, user]);
+
+  const requestClue = async () => {
+    // Pass-and-play guests are human-adjudicated; no ranked claim is recorded.
+    if (!user || !question) {
+      setClue(true);
+      return;
+    }
+    if (clue || cluePending.current || busy || reveal) return;
+    const requestKey = loadKey;
+    cluePending.current = true;
+    setClueBusy(true);
+    setClueError(null);
+    try {
+      const { clue: verifiedHint } = await revealFairClue({
+        data: { questionId: question.id, roomId: roomId ?? null },
+      });
+      if (mounted.current && loadedFor.current === requestKey) {
+        setClueText(verifiedHint);
+        setClue(true);
+      }
+    } catch (error) {
+      if (mounted.current && loadedFor.current === requestKey) {
+        setClueError(error instanceof Error ? error.message : "Could not load the verified clue");
+      }
+    } finally {
+      if (mounted.current && loadedFor.current === requestKey) {
+        cluePending.current = false;
+        setClueBusy(false);
+      }
+    }
+  };
+
+  const advanceTurn = () => {
+    if (!mounted.current || loadedFor.current !== loadKey || !pendingOutcome.current) return;
+    const outcome = pendingOutcome.current;
+    pendingOutcome.current = null;
+    if (resolveTimer.current) clearTimeout(resolveTimer.current);
+    resolveTimer.current = null;
+    onResolved(outcome);
+  };
+
+  const displayResolvedAnswer = (outcome: QuestionOutcome) => {
+    if (!mounted.current || loadedFor.current !== loadKey) return;
+    pendingOutcome.current = outcome;
+    setReveal({ correct: outcome.correct, answer: outcome.answer ?? "" });
+    setSubmitError(null);
+    setIncompleteReceipt(false);
+    if (resolveTimer.current) clearTimeout(resolveTimer.current);
+    // Give rejected typed answers an editorial challenge window; otherwise
+    // continue promptly so a recovered Mastermind game does not stall.
+    resolveTimer.current = setTimeout(() => {
+      if (mounted.current && loadedFor.current === loadKey && pendingOutcome.current) {
+        const ready = pendingOutcome.current;
+        pendingOutcome.current = null;
+        onResolved(ready);
+      }
+    }, !outcome.correct && !outcome.passed ? 8000 : 1400);
+  };
+
+  const checkSavedAnswer = async (announceMissing = true): Promise<boolean> => {
+    if (!roomId || !question?.roomQuestionId || !user || checkingSaved.current) return false;
+    const questionKey = loadKey;
+    checkingSaved.current = true;
+    setCheckingSavedResult(true);
+    try {
+      const result = await recoverMyRoomAnswer({
+        data: { roomId, roomQuestionId: question.roomQuestionId },
+      });
+      if (!mounted.current || loadedFor.current !== questionKey) return false;
+      if (result.settled) {
+        displayResolvedAnswer({
+          correct: result.correct,
+          usedClue: result.usedClue,
+          passed: result.passed,
+          answer: result.answer,
+        });
+        return true;
+      }
+      if (result.needsReview) {
+        setIncompleteReceipt(true);
+        setSubmitError(
+          "Your answer was received but the saved result is incomplete. Do not resubmit; contact support for review.",
+        );
+      } else if (announceMissing) {
+        setSubmitError(
+          "No completed answer has been recorded yet. Check again after your connection recovers.",
+        );
+      }
+      return false;
+    } catch (error) {
+      if (announceMissing && mounted.current && loadedFor.current === questionKey) {
+        setSubmitError(error instanceof Error ? error.message : "Could not check your saved answer");
+      }
+      return false;
+    } finally {
+      if (mounted.current && loadedFor.current === questionKey) {
+        checkingSaved.current = false;
+        setCheckingSavedResult(false);
+      }
+    }
+  };
 
   const resolveServer = async (input: AnswerInput | null) => {
-    if (!question) return;
+    if (!question || busy || clueBusy || checkingSaved.current || incompleteReceipt ||
+        cluePending.current || reveal || submitting.current || !mounted.current) return;
+    submitting.current = true;
     setBusy(true);
     setSubmitError(null);
     try {
+      setSubmittedAnswer(input?.text ?? "");
       const res = await submitArcadeAnswer({
         data: {
           questionId: question.id,
+          roomQuestionId: question.roomQuestionId ?? null,
           roomId: roomId ?? null,
           answer: input?.text ?? "",
           passed: !input,
@@ -134,41 +341,51 @@ export function QuestionCard({
           transcriptConfidence: input?.confidence ?? null,
         },
       });
-      setReveal({ correct: res.correct, answer: res.answer });
-      setTimeout(
-        () =>
-          onResolved({ correct: res.correct, usedClue: clue, passed: !input, answer: res.answer }),
-        1400,
-      );
+      if (!mounted.current || loadedFor.current !== loadKey) return;
+      displayResolvedAnswer({
+        correct: res.correct, usedClue: res.usedClue, passed: !input, answer: res.answer,
+      });
     } catch (e) {
-      setSubmitError(e instanceof Error ? e.message : "Answer rejected");
+      if (mounted.current && loadedFor.current === loadKey) {
+        setSubmitError(e instanceof Error ? e.message : "Answer was not confirmed");
+        // The server may have committed before a response was lost. Checking
+        // the receipt is read-only and cannot increment scores twice.
+        if (roomId && question.roomQuestionId) await checkSavedAnswer(false);
+      }
     } finally {
-      setBusy(false);
+      submitting.current = false;
+      if (mounted.current && loadedFor.current === loadKey) setBusy(false);
     }
   };
 
-  const prompt = question?.prompt ?? fallback;
+  const prompt = observing
+    ? observed?.question?.prompt ?? (observingError ? "Unable to refresh the live question" : "Waiting for the active player’s question…")
+    : question?.prompt ?? fallback;
+  const promptLoading = observing ? observingPending : loading;
+  const borderAccent = accentClass.replace("text-", "border-");
   return (
-    <div className="panel relative mt-4 overflow-hidden border-cyan-400/25 bg-gradient-to-br from-cyan-400/10 via-surface/95 to-violet-500/10 p-5 shadow-xl shadow-black/20">
-      <div className="pointer-events-none absolute -right-12 -top-16 size-36 rounded-full bg-cyan-400/10 blur-3xl" />
+    <div className={`game-card relative mt-4 overflow-hidden border-t-4 ${borderAccent} p-5`}>
+      <div className="pointer-events-none absolute -right-12 -top-16 size-36 rounded-full bg-gradient-to-br from-primary/10 to-gold/10 blur-3xl" />
       <div className="flex items-center justify-between gap-3">
         <p
           className={`text-[0.62rem] font-black uppercase tracking-[0.16em] ${clue ? "text-gold" : accentClass}`}
         >
-          {rewardLabel(clue)}
+          {observing ? "Live question · read-only" : rewardLabel(clue)}
         </p>
-        {question && (
+        {(question || (observing && observed?.question)) && (
           <span className="inline-flex items-center gap-1 text-[0.58rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
             <ShieldCheck className="size-3 text-primary" /> Verified · server-checked
           </span>
         )}
       </div>
       <p
-        className={`relative mt-2 font-display text-2xl leading-tight ${loading ? "text-muted-foreground" : ""}`}
+        className={`relative mt-3 font-display text-3xl leading-tight sm:text-4xl ${promptLoading ? "text-muted-foreground" : "text-foreground"}`}
+        aria-live={observing ? "polite" : undefined}
       >
-        {loading ? (
+        {promptLoading ? (
           <span className="inline-flex items-center gap-2">
-            <LoaderCircle className="size-5 animate-spin text-cyan-300" /> Picking a fair question…
+            <LoaderCircle className="size-5 motion-safe:animate-spin text-primary" />
+            {observing ? "Loading the live question…" : "Picking a fair question…"}
           </span>
         ) : (
           prompt
@@ -190,32 +407,63 @@ export function QuestionCard({
       {clue && (
         <p className="mt-2 flex items-center gap-2 text-xs text-gold">
           <Lightbulb className="size-3.5" />
-          {question?.clue ?? "Hint: think of a player active in the last two decades."}
+          {clueText ?? question?.clue ?? "Hint: think of a player active in the last two decades."}
         </p>
       )}
 
       {reveal ? (
         <div
-          className={`mt-4 flex items-center gap-3 rounded-xl border p-3 ${
-            reveal.correct
-              ? "border-primary/60 bg-primary/10"
-              : "border-destructive/60 bg-destructive/10"
+          className={`game-feedback mt-5 w-full justify-center ${
+            reveal.correct ? "game-feedback-success" : "game-feedback-error"
           }`}
         >
           {reveal.correct ? (
-            <Check className="size-5 text-primary" />
+            <Check className="size-5 text-primary-foreground" />
           ) : (
-            <X className="size-5 text-destructive" />
+            <X className="size-5 text-destructive-foreground" />
           )}
           <div>
-            <p className="text-sm font-bold">{reveal.correct ? "Correct!" : "Not this time"}</p>
-            <p className="text-xs text-muted-foreground">Answer: {reveal.answer}</p>
+            <p className="text-sm font-black uppercase tracking-[0.1em]">
+              {reveal.correct ? "Correct" : "Not this time"}
+            </p>
+            <p className="text-xs opacity-90">Answer: {reveal.answer}</p>
           </div>
+          {!reveal.correct && submittedAnswer && user && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={challenged}
+              className="ml-auto border-current/30 bg-background/20"
+              onClick={async () => {
+                if (!question) return;
+                try {
+                  await challengeArcadeAnswer({
+                    data: { questionId: question.id, answer: submittedAnswer },
+                  });
+                  setChallenged(true);
+                  toast.success("Answer sent for review");
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : "Could not send challenge");
+                }
+              }}
+            >
+              <Flag className="size-3.5" /> {challenged ? "Sent" : "Challenge"}
+            </Button>
+          )}
+          {!reveal.correct && (
+            <Button type="button" className="ml-auto" size="sm" onClick={advanceTurn}>
+              Continue
+            </Button>
+          )}
         </div>
       ) : !canAnswer ? (
-        <p className="mt-4 text-xs text-muted-foreground">
-          Waiting for the active player to answer…
-        </p>
+        <div role="status" className="mt-4 text-xs text-muted-foreground">
+          {observingError && (
+            <p className="mb-2 text-gold">Couldn&apos;t refresh the live question. We&apos;ll try again automatically.</p>
+          )}
+          <p>Only the active player can answer. The room question is read-only for everyone else.</p>
+        </div>
       ) : question ? (
         <>
           {!clue && (
@@ -223,48 +471,102 @@ export function QuestionCard({
               variant="outline"
               size="sm"
               className="mt-4"
-              onClick={() => setClue(true)}
-              disabled={busy}
+              onClick={() => void requestClue()}
+              disabled={busy || clueBusy || checkingSavedResult || incompleteReceipt}
             >
-              <Lightbulb className="size-4" /> Get clue
+              <Lightbulb className="size-4" /> {clueBusy ? "Checking clue…" : "Get clue"}
             </Button>
           )}
-          <AnswerComposer
-            disabled={loading}
-            busy={busy}
-            onSubmit={(a) => void resolveServer(a)}
-            onPass={() => void resolveServer(null)}
-          />
-          {submitError && <p className="mt-2 text-xs text-destructive">{submitError}</p>}
+          {clueError && <p role="alert" className="mt-2 text-xs text-destructive">{clueError}</p>}
+          {question.options && question.options.length >= 2 ? (
+            <div className="mt-4">
+              <p className="text-xs font-bold text-muted-foreground">
+                {question.options.length === 2 &&
+                question.options.some((option) => option.toLowerCase() === "true")
+                  ? "True or false?"
+                  : "Choose the correct answer"}
+              </p>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2" role="group" aria-label="Answer choices">
+                {question.options.map((option, index) => (
+                  <Button
+                    key={option}
+                    type="button"
+                    variant="outline"
+                    disabled={busy || clueBusy || checkingSavedResult || incompleteReceipt}
+                    className="h-auto min-h-14 justify-start whitespace-normal px-3 py-3 text-left"
+                    onClick={() => void resolveServer({ text: option, method: "typed", confidence: null })}
+                  >
+                    <span className="mr-2 font-black text-primary">{String.fromCharCode(65 + index)}</span>
+                    {option}
+                  </Button>
+                ))}
+              </div>
+              <Button className="mt-3" type="button" variant="ghost" size="sm" disabled={busy || clueBusy || checkingSavedResult || incompleteReceipt}
+                onClick={() => void resolveServer(null)}>
+                Pass this question
+              </Button>
+            </div>
+          ) : (
+            <AnswerComposer
+              key={loadKey}
+              disabled={loading}
+              busy={busy || clueBusy || checkingSavedResult || incompleteReceipt}
+              onSubmit={(a) => void resolveServer(a)}
+              onPass={() => void resolveServer(null)}
+            />
+          )}
+          {submitError && (
+            <div role="alert" className="mt-3 space-y-2">
+              <p className="text-xs text-destructive">{submitError}</p>
+              {roomId && question.roomQuestionId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || checkingSavedResult}
+                  onClick={() => void checkSavedAnswer(true)}
+                >
+                  <RefreshCw className={`size-4 ${checkingSavedResult ? "animate-spin" : ""}`} />
+                  {checkingSavedResult ? "Checking saved result…" : "Check saved result"}
+                </Button>
+              )}
+            </div>
+          )}
         </>
       ) : (
         <>
           <p className="mt-3 text-xs text-muted-foreground">
             {user
-              ? "No verified bank question for this scope yet — the table decides this one."
-              : "Sign in for server-checked questions. For now, say your answer out loud — the table decides."}
+              ? loading
+                ? "Matching a verified question to your sport, category and difficulty…"
+                : "This round is paused because no verified question matches the exact sport, category and difficulty. Retry or change the setup."
+              : roomId
+                ? "Sign in to take a seat and see your room’s live questions."
+                : "Sign in for server-checked questions. In pass-and-play, type or say the answer and let the players confirm it."}
           </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {!clue && (
-              <Button variant="outline" onClick={() => setClue(true)} disabled={loading}>
-                <Lightbulb className="size-4" /> Get clue
+          {!user && !roomId && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {!clue && (
+                <Button variant="outline" onClick={() => setClue(true)} disabled={loading}>
+                  <Lightbulb className="size-4" /> Get clue
+                </Button>
+              )}
+              <Button
+                variant="destructive"
+                disabled={loading}
+                onClick={() => onResolved({ correct: false, usedClue: clue, passed: false })}
+              >
+                <X className="size-4" /> Wrong
               </Button>
-            )}
-            <Button
-              variant="destructive"
-              disabled={loading}
-              onClick={() => onResolved({ correct: false, usedClue: clue, passed: false })}
-            >
-              <X className="size-4" /> Wrong
-            </Button>
-            <Button
-              className="flex-1"
-              disabled={loading}
-              onClick={() => onResolved({ correct: true, usedClue: clue, passed: false })}
-            >
-              <Check className="size-4" /> Correct
-            </Button>
-          </div>
+              <Button
+                className="flex-1"
+                disabled={loading}
+                onClick={() => onResolved({ correct: true, usedClue: clue, passed: false })}
+              >
+                <Check className="size-4" /> Correct
+              </Button>
+            </div>
+          )}
         </>
       )}
     </div>

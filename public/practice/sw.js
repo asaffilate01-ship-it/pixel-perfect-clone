@@ -1,0 +1,78 @@
+// This worker controls only the public practice directory. Account pages and API data never enter this cache.
+const cacheName = "fanzeno-kit-pairs-v7";
+const files = [
+  "index.html",
+  "practice.css",
+  "practice.js",
+  "kit-pairs.js",
+  "offline.js",
+  "training.html",
+  "training.js",
+  "drills.js",
+].map((file) => new URL(file, self.registration.scope).href);
+async function validAsset(file, response) {
+  if (!response?.ok || response.redirected) return false;
+  const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (file.endsWith(".js")) return /^(?:application|text)\/(?:javascript|ecmascript)$/.test(type);
+  if (file.endsWith(".css")) return type === "text/css";
+  const title = file.endsWith("/index.html") ? "Kit Pairs" : "Score School";
+  return type === "text/html" && (await response.clone().text()).includes("<title>" + title + " · Fanzeno practice</title>");
+}
+
+async function download(cache, urls) {
+  const responses = await Promise.all(urls.map(async (file) => {
+    const response = await fetch(file, { cache: "reload", redirect: "error" });
+    if (!(await validAsset(file, response))) throw new Error("Invalid practice asset: " + file);
+    return response;
+  }));
+  await Promise.all(urls.map((file, i) => cache.put(file, responses[i])));
+}
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(cacheName).then((cache) => download(cache, files)).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith("fanzeno-kit-pairs-") && key !== cacheName)
+            .map((key) => caches.delete(key)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  url.search = "";
+  const key = url.href === self.registration.scope ? files[0] : url.href;
+  if (files.includes(key)) {
+    event.respondWith(
+      caches
+        .open(cacheName)
+        .then(async (cache) => (await cache.match(key)) ?? fetch(event.request)),
+    );
+  }
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "check-practice-pack" || !event.ports[0]) return;
+  event.waitUntil((async () => {
+    let ready = false;
+    try {
+      const cache = await caches.open(cacheName);
+      const entries = await Promise.all(files.map(async (file) => validAsset(file, await cache.match(file))));
+      const missing = files.filter((_, index) => !entries[index]);
+      if (missing.length) {
+        if (!event.data.repair) return;
+        await download(cache, missing);
+      }
+      ready = true;
+    } finally {
+      event.ports[0].postMessage(ready);
+    }
+  })().catch(() => {}));
+});

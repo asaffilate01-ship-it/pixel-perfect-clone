@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Brain, ChevronLeft, Eye, Gem, Radio, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchSports } from "@/lib/fanzeno";
@@ -11,7 +11,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { Chip, FairnessNote, Label, PlayerCard } from "@/components/game/ArcadeSetup";
 import { Avatar, AvatarPicker, AVATARS } from "@/components/game/AvatarPicker";
 import { QuestionCard } from "@/components/game/QuestionCard";
+import { isArcadeRoomComplete } from "@/lib/roomLifecycle";
+import { canAdvanceMastermindTurn, createMastermindAdvanceGate, remainingMastermindSeconds } from "@/lib/mastermindAdvance";
 import { arcadeRoomAction } from "@/lib/arcadeRooms.functions";
+import { RoomQuickChat } from "@/components/game/RoomQuickChat";
+import { ConnectionBanner, PresenceDot } from "@/components/game/RoomPresence";
+import { useArcadePresence } from "@/hooks/useArcadePresence";
 
 type Search = { room?: string };
 
@@ -52,19 +57,32 @@ function MastermindPage() {
   const online = !!roomId;
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const presence = useArcadePresence(roomId, user?.id);
   const { pro, loading: entLoading } = useEntitlements();
   const { data: sports } = useQuery({ queryKey: ["sports"], queryFn: fetchSports });
   const { data: bank } = useQuery({ queryKey: ["clue-bank"], queryFn: fetchClueBank });
-  const { data: room } = useQuery({
+  const {
+    data: room,
+    isPending: roomPending,
+    isError: roomError,
+    refetch: retryRoom,
+  } = useQuery({
     queryKey: ["arcade-room", roomId],
     queryFn: () => fetchRoom(roomId!),
-    enabled: online,
+    enabled: online && !!user,
+    refetchInterval: online ? 8_000 : false,
   });
-  const { data: roomPlayers } = useQuery({
+  const {
+    data: roomPlayers,
+    isPending: playersPending,
+    isError: playersError,
+    refetch: retryPlayers,
+  } = useQuery({
     queryKey: ["arcade-room-players", roomId],
     queryFn: () => fetchRoomPlayers(roomId!),
-    enabled: online,
+    enabled: online && !!user,
+    refetchInterval: online ? 8_000 : false,
   });
 
   const [setup, setSetup] = useState(true);
@@ -141,11 +159,15 @@ function MastermindPage() {
   const seatOrder = useMemo(() => (roomPlayers ?? []).map((p) => p.seat), [roomPlayers]);
   const list = online ? onlinePlayers : players;
   const n = online ? list.length : count;
-  const activeIdx = online ? Math.max(0, seatOrder.indexOf(room?.active_seat ?? 0)) : active;
+  const activeIdx = online ? seatOrder.indexOf(room?.active_seat ?? -1) : active;
   const currentPhase: 1 | 2 = online ? ((room?.round_no ?? 1) >= 2 ? 2 : 1) : phase;
-  const isFinished = online ? room?.status === "finished" : finished;
+  const isFinished = online ? isArcadeRoomComplete(room?.status) : finished;
   const myTurn = online ? list[activeIdx]?.userId === user?.id : true;
   const [onlineSeconds, setOnlineSeconds] = useState(ROUND_SECONDS);
+
+  useEffect(() => {
+    if (online) setQuestion(1);
+  }, [online, room?.active_seat, room?.round_no]);
 
   const nextTurn = () => {
     setSeconds(ROUND_SECONDS);
@@ -170,25 +192,67 @@ function MastermindPage() {
     return () => clearInterval(t);
   }, [online, setup, finished]);
 
-  // Online timer follows the server's turn_ends_at; the active player hands over when it hits zero.
-  const advancing = useRef(false);
+  // Online turns are authoritative. Host auto-handoff prevents a disconnected
+  // active player from freezing the whole match. One request per turn is allowed
+  // at a time, with backoff after transient errors (no unhandled promises).
+  const [advanceGate] = useState(() => createMastermindAdvanceGate());
+  const [advancePending, setAdvancePending] = useState(false);
+  const [advanceFeedback, setAdvanceFeedback] = useState<string | null>(null);
+  const canAdvanceOnline = online && canAdvanceMastermindTurn(
+    user?.id,
+    room?.host_id,
+    list[activeIdx]?.userId,
+    room?.status,
+  );
+  const advanceTurnKey = online && room && room.turn_started_at
+    ? `${roomId}:${room.active_seat}:${room.round_no}:${room.turn_started_at}:${room.turn_ends_at}`
+    : "";
+  const advanceOnlineTurn = useCallback(
+    async (manual = false) => {
+      if (!roomId || !room || !room.turn_started_at || room.active_seat === null ||
+          !canAdvanceOnline || !advanceTurnKey ||
+          !advanceGate.claim(advanceTurnKey, Date.now(), manual)) return;
+      setAdvancePending(true);
+      try {
+        const result = await arcadeRoomAction({
+          data: {
+            action: "advance",
+            roomId,
+            expectedSeat: room.active_seat,
+            expectedRound: room.round_no,
+            expectedStartedAt: room.turn_started_at,
+          },
+        });
+        advanceGate.finish(advanceTurnKey, true, Date.now());
+        setAdvanceFeedback(result.advanced
+          ? null
+          : "This turn has already advanced on another device. Refreshing the room.");
+        void qc.invalidateQueries({ queryKey: ["arcade-room", roomId] });
+        void qc.invalidateQueries({ queryKey: ["arcade-room-players", roomId] });
+      } catch (error) {
+        advanceGate.finish(advanceTurnKey, false, Date.now());
+        setAdvanceFeedback(manual
+          ? error instanceof Error ? error.message : "Turn could not be advanced"
+          : "Automatic turn handoff is retrying after a connection issue.");
+      } finally {
+        setAdvancePending(false);
+      }
+    },
+    [roomId, room, canAdvanceOnline, advanceTurnKey, advanceGate, qc],
+  );
+
   useEffect(() => {
     if (!online || !room?.turn_ends_at || isFinished) return;
-    const end = new Date(room.turn_ends_at).getTime();
     const tick = () => {
-      const left = Math.max(0, Math.round((end - Date.now()) / 1000));
+      const left = remainingMastermindSeconds(room.turn_ends_at, Date.now());
+      if (left === null) return;
       setOnlineSeconds(left);
-      if (left === 0 && myTurn && !advancing.current) {
-        advancing.current = true;
-        void arcadeRoomAction({ data: { action: "advance", roomId: roomId! } }).finally(() => {
-          advancing.current = false;
-        });
-      }
+      if (left === 0 && canAdvanceOnline) void advanceOnlineTurn();
     };
     tick();
-    const t = setInterval(tick, 1000);
+    const t = setInterval(tick, 1_000);
     return () => clearInterval(t);
-  }, [online, room?.turn_ends_at, isFinished, myTurn, roomId]);
+  }, [online, room?.turn_ends_at, isFinished, canAdvanceOnline, advanceOnlineTurn]);
 
   const markLocal = (correct: boolean, passed: boolean) => {
     setPlayers((x) =>
@@ -216,8 +280,10 @@ function MastermindPage() {
   );
 
   const current = list[activeIdx];
+  // Every answer advances the active player's local question index. Incorrect
+  // answers score zero, so points/passes alone cannot identify a fresh question.
   const turnKey = online
-    ? `${room?.active_seat}-${room?.round_no}-${current?.points ?? 0}-${current?.passes ?? 0}`
+    ? `${room?.active_seat}-${room?.round_no}-${question}`
     : `${active}-${phase}-${question}`;
   // Round 2 is "all sports": pick a random sport per question, stable for the life of the turn key.
   const randomSport = useMemo(
@@ -246,15 +312,15 @@ function MastermindPage() {
           <p className="eyebrow mt-4">Fanzeno Pro</p>
           <h2 className="mt-1 text-3xl">Sports Mastermind is a Pro game</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Unlock it with Fanzeno Pro — one payment, lifetime. Free guests can still join a Pro
-            host&apos;s private room.
+            Existing Pro members can play this mode. New lifetime purchases are not available yet.
+            Free guests can still join a Pro host&apos;s private room.
           </p>
           <div className="game-progress mx-auto mt-5 max-w-xs">
             <div className="game-progress-fill w-3/4" />
           </div>
           <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
             <Button asChild>
-              <Link to="/upgrade">Unlock Fanzeno Pro</Link>
+              <Link to="/upgrade">Learn about Fanzeno Pro</Link>
             </Button>
             <Button asChild variant="outline">
               <Link to="/arcade/rooms">Join a room</Link>
@@ -371,12 +437,33 @@ function MastermindPage() {
   }
 
   const p = list[activeIdx];
+  if (online && (!room || !roomPlayers?.length || room.status !== "active") && !isArcadeRoomComplete(room?.status)) {
+    return (
+      <Shell onBack={reset}>
+        {roomPending || playersPending || authLoading ? (
+          <p role="status" className="mt-8 text-center text-sm text-muted-foreground">Connecting to your room…</p>
+        ) : (
+          <div role={roomError || playersError ? "alert" : "status"} className="panel mt-8 space-y-3 p-5">
+            <p className="text-sm">
+              {!user ? "Sign in to view the room." : roomError || playersError
+                ? "Could not refresh the live room. Retry without losing your seat."
+                : !room ? "Room not found or unavailable." : "This room is not in an active match."}
+            </p>
+            {user && <Button variant="outline" onClick={() => { void retryRoom(); void retryPlayers(); }}>Retry room</Button>}
+            <Button asChild variant="outline"><Link to="/arcade/rooms">Return to rooms</Link></Button>
+          </div>
+        )}
+      </Shell>
+    );
+  }
+
   if (!p) {
     return (
       <Shell onBack={reset}>
-        <p className="mt-8 animate-pulse text-center text-sm text-muted-foreground">
-          Joining the room…
-        </p>
+        <div role="alert" className="panel mt-8 space-y-3 p-5">
+          <p className="text-sm">The current turn has no occupied player. Room data may be out of sync.</p>
+          <Button variant="outline" onClick={() => { void retryRoom(); void retryPlayers(); }}>Refresh room state</Button>
+        </div>
       </Shell>
     );
   }
@@ -385,7 +472,9 @@ function MastermindPage() {
   const questionSport = currentPhase === 1 ? p.sportId : randomSport;
 
   return (
-    <Shell onBack={reset}>
+    <Shell onBack={reset} studio>
+      {online && <ConnectionBanner status={presence.myStatus} />}
+      {roomId && user && room?.status === "active" && roomPlayers?.some(p => p.user_id === user.id && p.status !== "disconnected") && <RoomQuickChat key={roomId} roomId={roomId} userId={user.id} players={roomPlayers} />}
       <div className="mt-6 flex items-center justify-between text-[0.62rem] font-black uppercase tracking-[0.16em]">
         <span className="text-primary">
           ● Live room{online && room ? ` ${room.code}` : ""} · {n - 1} watching
@@ -399,7 +488,9 @@ function MastermindPage() {
         {list.slice(0, n).map((x, i) => (
           <div
             key={i}
-            className={`game-card p-3 text-center ${i === activeIdx ? "border-primary" : ""}`}
+            className={`relative overflow-hidden rounded-2xl p-3 text-center transition-all ${
+              i === activeIdx ? "studio-chair studio-chair-active" : "studio-chair"
+            }`}
           >
             <div className="flex justify-center">
               <Avatar id={x.avatar} size={30} />
@@ -407,25 +498,29 @@ function MastermindPage() {
             <p
               className={`mt-1 truncate text-[0.6rem] font-black uppercase tracking-[0.12em] ${SEAT_TEXT[i % 4]}`}
             >
-              {x.name}
+              {x.name} {x.userId && <PresenceDot status={presence.byUser.get(x.userId)} />}
             </p>
-            <p className="font-display text-3xl">{x.points}</p>
-            <p className="text-[0.6rem] text-muted-foreground">{x.passes} passes</p>
+            <p className="font-display text-3xl text-white">
+              <ScoreDigits value={x.points} />
+            </p>
+            <p className="text-[0.6rem] text-white/50">{x.passes} passes</p>
           </div>
         ))}
       </div>
 
-      <div className={`game-card mt-4 p-6 text-center ${shown <= 10 ? "border-destructive" : ""}`}>
-        <p className="font-display text-7xl tabular-nums">
-          {Math.floor(shown / 60)}:{String(shown % 60).padStart(2, "0")}
-        </p>
-        <p className="text-[0.62rem] font-black uppercase tracking-[0.16em] text-muted-foreground">
-          {p.name}
-          {online && myTurn ? " · your turn" : ""} · {currentPhase === 1 ? sportName : "All sports"}
-        </p>
+      <div className="studio-spotlight mt-5 flex flex-col items-center gap-3 rounded-3xl p-6 text-center sm:flex-row sm:justify-center sm:gap-8">
+        <AnalogClock seconds={shown} total={ROUND_SECONDS} danger={shown <= 10} />
+        <div>
+          <p className="font-display text-lg text-white">{p.name}</p>
+          <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-gold/30 bg-gold/10 px-3 py-1 text-[0.62rem] font-black uppercase tracking-[0.16em] text-gold">
+            {online && myTurn ? "Your turn · " : ""}
+            {currentPhase === 1 ? sportName : "All sports"}
+          </p>
+        </div>
       </div>
 
       <QuestionCard
+        modeSlug="sports-mastermind"
         turnKey={turnKey}
         sportId={questionSport}
         categoryKey={currentPhase === 1 ? p.categoryKey : null}
@@ -434,47 +529,111 @@ function MastermindPage() {
         canAnswer={myTurn}
         bank={bank}
         accentClass={SEAT_TEXT[activeIdx % 4]!}
-        rewardLabel={() => `Question ${online ? p.correct + p.passes + 1 : question} · +100`}
+        rewardLabel={() => `Question ${question} · +100`}
         onResolved={(o) => {
           if (online) setQuestion((value) => value + 1);
           else markLocal(o.correct, o.passed);
         }}
       />
       <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-        <Eye className="size-3.5 text-primary" /> Everyone sees the question; only the active player
-        answers.
+        <Eye className="size-3.5 text-primary" /> Only the active player can answer; scores are
+        shared live with everyone in the room.
       </p>
-      {(!online || myTurn || room?.host_id === user?.id) && (
+      {(!online || canAdvanceOnline) && (
         <Button
           variant="ghost"
           className="mt-2 w-full text-muted-foreground"
-          onClick={() =>
-            online
-              ? void arcadeRoomAction({ data: { action: "advance", roomId: roomId! } })
-              : nextTurn()
-          }
+          disabled={online && (advancePending || !room?.turn_started_at)}
+          onClick={() => online ? void advanceOnlineTurn(true) : nextTurn()}
         >
-          End player&apos;s turn
+          {online && advancePending ? "Advancing turn…" : "End player&apos;s turn"}
         </Button>
+      )}
+      {advanceFeedback && online && (
+        <p role="status" className="mt-2 text-center text-xs text-gold">
+          {advanceFeedback}
+        </p>
       )}
     </Shell>
   );
 }
 
-function Shell({ onBack, children }: { onBack: () => void; children: React.ReactNode }) {
+function Shell({
+  onBack,
+  children,
+  studio,
+}: {
+  onBack: () => void;
+  children: React.ReactNode;
+  studio?: boolean;
+}) {
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-8">
+    <div className={`mx-auto w-full max-w-2xl px-4 py-8 ${studio ? "studio-set rounded-3xl" : ""}`}>
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" aria-label="Back" onClick={onBack}>
           <ChevronLeft className="size-5" />
         </Button>
         <div className="flex-1">
-          <p className="eyebrow">Fanzeno live</p>
-          <h1 className="mt-1 text-3xl">Sports Mastermind</h1>
+          <p className={`eyebrow ${studio ? "text-white/60" : ""}`}>Fanzeno live</p>
+          <h1 className={`mt-1 text-3xl ${studio ? "text-white" : ""}`}>Sports Mastermind</h1>
         </div>
         <Brain className="size-6 text-gold" />
       </div>
       {children}
     </div>
   );
+}
+
+/** Analogue studio clock: sweeping SVG ring + big digital readout, presentation only. */
+function AnalogClock({
+  seconds,
+  total,
+  danger,
+}: {
+  seconds: number;
+  total: number;
+  danger: boolean;
+}) {
+  const radius = 42;
+  const circumference = 2 * Math.PI * radius;
+  const progress = Math.max(0, Math.min(1, seconds / total));
+  const offset = circumference * (1 - progress);
+  return (
+    <div className="relative grid size-32 shrink-0 place-items-center sm:size-36">
+      <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90">
+        <circle
+          cx="50"
+          cy="50"
+          r={radius}
+          fill="none"
+          stroke="rgba(255,255,255,0.12)"
+          strokeWidth="6"
+        />
+        <circle
+          cx="50"
+          cy="50"
+          r={radius}
+          fill="none"
+          stroke={danger ? "var(--destructive)" : "var(--gold)"}
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          className="transition-[stroke-dashoffset] duration-1000 ease-linear"
+        />
+      </svg>
+      <div className="text-center">
+        <p
+          className={`font-display text-4xl tabular-nums sm:text-5xl ${danger ? "text-destructive" : "text-white"}`}
+        >
+          {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** Illuminated segment-style score readout. */
+function ScoreDigits({ value }: { value: number }) {
+  return <span className="segment-digits">{value}</span>;
 }

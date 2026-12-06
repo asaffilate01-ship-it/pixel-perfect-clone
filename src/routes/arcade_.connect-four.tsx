@@ -6,11 +6,8 @@ import {
   ChevronLeft,
   Flag,
   Handshake,
-  Shield,
-  ShieldCheck,
   SkipForward,
   Sparkles,
-  Trophy,
   Timer,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -62,6 +59,38 @@ export const Route = createFileRoute("/arcade_/connect-four")({
 
 const TURN_SECONDS = 30;
 
+/** Finds the indices of a winning four-in-a-row on a gravity board, or an empty array. */
+function findWinningCells(board: (Side | null)[], cols = COLS, rows = ROWS): number[] {
+  const at = (r: number, c: number) => board[r * cols + c];
+  const dirs: [number, number][] = [
+    [0, 1],
+    [1, 0],
+    [1, 1],
+    [1, -1],
+  ];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = at(r, c);
+      if (!v) continue;
+      for (const [dr, dc] of dirs) {
+        const cells = [r * cols + c];
+        let ok = true;
+        for (let k = 1; k < 4; k++) {
+          const rr = r + dr * k;
+          const cc = c + dc * k;
+          if (rr < 0 || rr >= rows || cc < 0 || cc >= cols || at(rr, cc) !== v) {
+            ok = false;
+            break;
+          }
+          cells.push(rr * cols + cc);
+        }
+        if (ok) return cells;
+      }
+    }
+  }
+  return [];
+}
+
 function ConnectFourPage() {
   const navigate = useNavigate();
   const [board, setBoard] = useState<(Side | null)[]>(() => Array(COLS * ROWS).fill(null));
@@ -72,6 +101,7 @@ function ConnectFourPage() {
   const [seconds, setSeconds] = useState(TURN_SECONDS);
   const [lastIndex, setLastIndex] = useState<number | null>(null);
   const [selectedCol, setSelectedCol] = useState<number | null>(null);
+  const [hoveredCol, setHoveredCol] = useState<number | null>(null);
   const [sportId, setSportId] = useState<string | null>(null);
   const [difficulty, setDifficulty] = useState(2);
   const botTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -213,6 +243,7 @@ function ConnectFourPage() {
   };
 
   const filled = board.filter(Boolean).length;
+  const winningCells = findWinningCells(board);
 
   return (
     <div className="connect-four-arena mx-auto min-h-screen w-full max-w-3xl px-3 py-5 sm:px-4 sm:py-8">
@@ -224,7 +255,9 @@ function ConnectFourPage() {
           </Link>
         </Button>
         <div className="relative z-10 text-center">
-          <p className="text-[0.6rem] font-black uppercase tracking-[0.22em] text-primary">Tactical arena</p>
+          <p className="text-[0.6rem] font-black uppercase tracking-[0.22em] text-primary">
+            Tactical arena
+          </p>
           <h1 className="font-display mt-1 text-3xl sm:text-4xl">Connect Four</h1>
         </div>
         <Button
@@ -281,18 +314,20 @@ function ConnectFourPage() {
         </div>
       )}
 
-      <p className="mt-4 flex items-center justify-center gap-2 text-center text-sm text-muted-foreground">
+      <p className="game-feedback game-feedback-info mt-4 w-full justify-center">
         <Sparkles className="size-4 text-gold" />
-        {result
-          ? "Match over."
-          : turn === "me"
-            ? selectedCol === null
-              ? "Tap an open column to reveal your question"
-              : `Column ${selectedCol + 1} selected — answer to drop your token`
-            : "Your rival is choosing…"}
+        <span>
+          {result
+            ? "Match over."
+            : turn === "me"
+              ? selectedCol === null
+                ? "Tap an open column to reveal your question"
+                : `Column ${selectedCol + 1} selected — answer to drop your token`
+              : "Your rival is choosing…"}
+        </span>
       </p>
 
-      <div className="game-card mt-4 p-3 sm:p-4">
+      <div className="game-panel game-panel-accent-primary mt-4 p-3 sm:p-4">
         <div
           className="grid grid-cols-7 gap-1.5"
           role="group"
@@ -303,6 +338,10 @@ function ConnectFourPage() {
               key={i}
               type="button"
               onClick={() => chooseColumn(i)}
+              onMouseEnter={() => setHoveredCol(i)}
+              onMouseLeave={() => setHoveredCol((c) => (c === i ? null : c))}
+              onFocus={() => setHoveredCol(i)}
+              onBlur={() => setHoveredCol((c) => (c === i ? null : c))}
               disabled={
                 sportsLoading ||
                 !sportId ||
@@ -311,15 +350,18 @@ function ConnectFourPage() {
                 selectedCol !== null ||
                 !dropToken(board, i, "me")
               }
-              className={`game-tile min-h-12 text-[0.55rem] ${
+              className={`game-tile-pop min-h-12 text-[0.55rem] ${
                 selectedCol === i
                   ? "game-tile-reward"
-                  : "border-primary/20 text-primary hover:border-primary/50 hover:bg-primary/10"
+                  : "border-t-4 border-primary/30 text-primary hover:border-primary/60 hover:bg-primary/5"
               }`}
               aria-label={`Choose column ${i + 1}`}
               aria-pressed={selectedCol === i}
             >
-              <ChevronDown className="size-4 text-primary" aria-hidden />
+              <ChevronDown
+                className={`size-4 ${selectedCol === i ? "text-gold-foreground" : "text-primary"}`}
+                aria-hidden
+              />
               <span>Drop {i + 1}</span>
             </button>
           ))}
@@ -328,6 +370,7 @@ function ConnectFourPage() {
 
       {selectedCol !== null && turn === "me" && !result && (
         <QuestionCard
+          modeSlug="connect-four"
           turnKey={`connect-four-${filled}-${selectedCol}`}
           sportId={sportId}
           categoryKey={null}
@@ -341,43 +384,102 @@ function ConnectFourPage() {
         />
       )}
 
-      <div
-        className="game-card mt-2 grid grid-cols-7 gap-1.5 bg-gradient-to-b from-surface to-background p-2.5 sm:gap-2 sm:p-3"
-        role="grid"
-        aria-label="Connect Four board"
-      >
-        {board.map((v, i) => (
+      <div className="board-stage mt-5 px-2 pb-8 sm:px-4">
+        <div className="relative mx-auto max-w-xl">
+          {/* Ghost preview disc floating above the hovered / selected column */}
           <div
-            key={i}
-            role="gridcell"
-            aria-label={v === "me" ? "Your token" : v === "them" ? "Rival token" : "Empty"}
-            className={`grid aspect-square place-items-center rounded-full border transition-all duration-300 ${
-              v === "me"
-                ? "game-tile-reward"
-                : v === "them"
-                  ? "border-destructive bg-destructive text-destructive-foreground shadow-lg shadow-destructive/25"
-                  : "border-border bg-background shadow-inner"
-            } ${lastIndex === i ? "scale-105 ring-2 ring-primary/80 ring-offset-2 ring-offset-background" : ""}`}
+            className="pointer-events-none absolute -top-7 left-0 grid w-full grid-cols-7 gap-[1.4%] px-[3%] sm:-top-9"
+            aria-hidden
           >
-            {v === "me" && <Trophy className="size-3.5 sm:size-5" />}
-            {v === "them" && <Shield className="size-3.5 sm:size-5" />}
+            {Array.from({ length: COLS }, (_, c) => {
+              const activeCol = selectedCol ?? hoveredCol;
+              const show = activeCol === c && turn === "me" && !result && dropToken(board, c, "me");
+              return (
+                <div key={c} className="grid place-items-center">
+                  {show && (
+                    <div
+                      className={`disc-3d ${turn === "me" ? "disc-red" : "disc-yellow"} aspect-square w-[70%] animate-bounce opacity-60`}
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>
-        ))}
+
+          <div
+            className="board-tilt board-rim board-plastic-blue relative aspect-[7/6] p-[2.5%] sm:p-[3%]"
+            role="grid"
+            aria-label="Connect Four board"
+          >
+            <div className="grid h-full w-full grid-cols-7 gap-[1.4%]">
+              {board.map((v, i) => {
+                const row = Math.floor(i / COLS);
+                const col = i % COLS;
+                const isLast = lastIndex === i;
+                const isWinning = winningCells.includes(i);
+                const isHoveredCol = (selectedCol ?? hoveredCol) === col;
+                return (
+                  <div
+                    key={i}
+                    role="gridcell"
+                    aria-label={v === "me" ? "Your token" : v === "them" ? "Rival token" : "Empty"}
+                    className={`board-hole relative aspect-square overflow-hidden transition-colors duration-200 ${
+                      isHoveredCol && !v
+                        ? "outline outline-2 outline-offset-1 outline-primary/40"
+                        : ""
+                    }`}
+                  >
+                    {v && (
+                      <div
+                        className={`disc-3d absolute inset-[4%] ${v === "me" ? "disc-red" : "disc-yellow"} ${
+                          isLast ? "disc-dropping" : ""
+                        } ${isWinning ? "ring-4 ring-[var(--color-gold)] animate-pulse" : ""}`}
+                        style={
+                          isLast
+                            ? ({ "--drop-distance": `${(row + 1) * 52}px` } as React.CSSProperties)
+                            : undefined
+                        }
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Legs / feet so the frame stands like the real toy */}
+          <div className="pointer-events-none absolute inset-x-0 -bottom-6 flex justify-between px-[8%] sm:-bottom-8">
+            <div className="board-rim board-plastic-blue h-6 w-10 rounded-md sm:h-8 sm:w-14" />
+            <div className="board-rim board-plastic-blue h-6 w-10 rounded-md sm:h-8 sm:w-14" />
+          </div>
+          {/* Floor shadow */}
+          <div
+            className="pointer-events-none absolute inset-x-[6%] -bottom-7 h-4 rounded-[100%] bg-black/30 blur-md sm:-bottom-9 sm:h-5"
+            aria-hidden
+          />
+        </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-        <Button variant="outline" size="sm" onClick={pass} disabled={turn !== "me" || !!result}>
+      <div className="game-panel mt-5 flex flex-wrap items-center justify-center gap-2 p-3">
+        <Button
+          variant="outline"
+          size="sm"
+          className="rounded-full border-primary/40 text-primary hover:bg-primary/10 hover:text-primary"
+          onClick={pass}
+          disabled={turn !== "me" || !!result}
+        >
           <SkipForward className="size-4" /> Pass turn
         </Button>
         <Button
           variant="outline"
           size="sm"
+          className="rounded-full border-gold/40 text-gold hover:bg-gold/10 hover:text-gold"
           onClick={offerDraw}
           disabled={turn !== "me" || !!result || drawOffered}
         >
           <Handshake className="size-4" /> {drawOffered ? "Draw offered" : "Offer draw"}
         </Button>
-        <span className="text-xs text-muted-foreground">
+        <span className="game-feedback game-feedback-info">
           {filled}/{COLS * ROWS} tokens
         </span>
       </div>
@@ -432,15 +534,7 @@ function PlayerChip({ label, me, active }: { label: string; me?: boolean; active
           : "border-border text-muted-foreground"
       }`}
     >
-      <span
-        className={`grid size-6 place-items-center rounded-full ${
-          me
-            ? "bg-gradient-to-br from-yellow-200 to-orange-500 text-amber-950"
-            : "bg-gradient-to-br from-rose-400 to-red-600 text-white"
-        }`}
-      >
-        {me ? <ShieldCheck className="size-3.5" /> : <Shield className="size-3.5" />}
-      </span>
+      <span className={`disc-3d ${me ? "disc-red" : "disc-yellow"} size-6`} aria-hidden />
       {label}
       {active && (
         <span

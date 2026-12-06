@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useEntitlements } from "@/lib/entitlements";
 import { useQuizPrefs } from "@/lib/quizPrefs";
+import { changeSport } from "@/lib/playerJourney";
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
   head: () => ({
@@ -83,7 +84,8 @@ function Onboarding() {
       return;
     }
     if (picked[0] && picked[0] !== prefs.sport) {
-      void setPrefs({ ...prefs, sport: picked[0], competitionId: null, competitionName: null });
+      const saved = await setPrefs(changeSport(prefs, picked[0]));
+      if (saved !== "account") toast("Sport selection has not synced to your account.");
     }
     await refresh?.();
     toast.success("You're set. Every sport. Your arena.");

@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "14.17"
   }
   public: {
     Tables: {
@@ -27,6 +27,7 @@ export type Database = {
           revenue_micros: number | null
           session_id: string | null
         }
+        ComputedFields: never
         Insert: {
           ad_unit_id: string
           currency?: string | null
@@ -61,13 +62,67 @@ export type Database = {
           },
         ]
       }
+      answer_challenges: {
+        Row: {
+          created_at: string
+          id: string
+          normalised_answer: string
+          occurrence_count: number
+          question_id: string
+          reviewed_at: string | null
+          reviewer_id: string | null
+          reviewer_note: string | null
+          status: string
+          submitted_answer: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          normalised_answer: string
+          occurrence_count?: number
+          question_id: string
+          reviewed_at?: string | null
+          reviewer_id?: string | null
+          reviewer_note?: string | null
+          status?: string
+          submitted_answer: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          normalised_answer?: string
+          occurrence_count?: number
+          question_id?: string
+          reviewed_at?: string | null
+          reviewer_id?: string | null
+          reviewer_note?: string | null
+          status?: string
+          submitted_answer?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "answer_challenges_question_id_fkey"
+            columns: ["question_id"]
+            isOneToOne: false
+            referencedRelation: "question_bank"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       answer_import_jobs: {
         Row: {
           competition_id: string | null
           completed_at: string | null
           created_at: string
           created_by: string | null
-          error_summary: Json
+          error_summary: NonNullable<Json>
           id: string
           records_accepted: number
           records_rejected: number
@@ -77,12 +132,13 @@ export type Database = {
           started_at: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           competition_id?: string | null
           completed_at?: string | null
           created_at?: string
           created_by?: string | null
-          error_summary?: Json
+          error_summary?: NonNullable<Json>
           id?: string
           records_accepted?: number
           records_rejected?: number
@@ -97,7 +153,7 @@ export type Database = {
           completed_at?: string | null
           created_at?: string
           created_by?: string | null
-          error_summary?: Json
+          error_summary?: NonNullable<Json>
           id?: string
           records_accepted?: number
           records_rejected?: number
@@ -142,6 +198,7 @@ export type Database = {
           reporter_id: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           cell_index?: number | null
           created_at?: string
@@ -179,6 +236,28 @@ export type Database = {
           },
         ]
       }
+      arcade_content_exposures: {
+        Row: {
+          content_id: string
+          content_type: string
+          exposed_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          content_id: string
+          content_type: string
+          exposed_at?: string
+          user_id: string
+        }
+        Update: {
+          content_id?: string
+          content_type?: string
+          exposed_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       arcade_matchmaking_queue: {
         Row: {
           category_key: string | null
@@ -190,6 +269,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category_key?: string | null
           difficulty: number
@@ -243,6 +323,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           connection_id: string
           device_id?: string | null
@@ -272,13 +353,13 @@ export type Database = {
       arcade_questions: {
         Row: {
           active_user_id: string
-          answer_display_i18n: Json
-          clue_i18n: Json
+          answer_display_i18n: NonNullable<Json>
+          clue_i18n: NonNullable<Json>
           competition_id: string | null
           expires_at: string | null
           id: string
           issued_at: string
-          prompt_i18n: Json
+          prompt_i18n: NonNullable<Json>
           question_id: string | null
           revealed_answer: boolean
           revealed_clue: boolean
@@ -286,15 +367,16 @@ export type Database = {
           sport_id: string | null
           turn_no: number
         }
+        ComputedFields: never
         Insert: {
           active_user_id: string
-          answer_display_i18n: Json
-          clue_i18n?: Json
+          answer_display_i18n: NonNullable<Json>
+          clue_i18n?: NonNullable<Json>
           competition_id?: string | null
           expires_at?: string | null
           id?: string
           issued_at?: string
-          prompt_i18n: Json
+          prompt_i18n: NonNullable<Json>
           question_id?: string | null
           revealed_answer?: boolean
           revealed_clue?: boolean
@@ -304,13 +386,13 @@ export type Database = {
         }
         Update: {
           active_user_id?: string
-          answer_display_i18n?: Json
-          clue_i18n?: Json
+          answer_display_i18n?: NonNullable<Json>
+          clue_i18n?: NonNullable<Json>
           competition_id?: string | null
           expires_at?: string | null
           id?: string
           issued_at?: string
-          prompt_i18n?: Json
+          prompt_i18n?: NonNullable<Json>
           question_id?: string | null
           revealed_answer?: boolean
           revealed_clue?: boolean
@@ -342,6 +424,46 @@ export type Database = {
           },
         ]
       }
+      arcade_room_messages: {
+        Row: {
+          created_at: string
+          id: string
+          phrase: string
+          room_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          phrase: string
+          room_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          phrase?: string
+          room_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "arcade_room_messages_room_id_user_id_fkey"
+            columns: ["room_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "arcade_room_players"
+            referencedColumns: ["room_id", "user_id"]
+          },
+          {
+            foreignKeyName: "arcade_room_messages_room_id_user_id_fkey"
+            columns: ["room_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "mastermind_standings"
+            referencedColumns: ["room_id", "user_id"]
+          },
+        ]
+      }
       arcade_room_players: {
         Row: {
           category_key: string | null
@@ -354,11 +476,12 @@ export type Database = {
           position: number
           room_id: string
           seat: number
-          settings: Json
+          settings: NonNullable<Json>
           sport_id: string | null
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category_key?: string | null
           competition_id?: string | null
@@ -370,7 +493,7 @@ export type Database = {
           position?: number
           room_id: string
           seat: number
-          settings?: Json
+          settings?: NonNullable<Json>
           sport_id?: string | null
           status?: string
           user_id: string
@@ -386,7 +509,7 @@ export type Database = {
           position?: number
           room_id?: string
           seat?: number
-          settings?: Json
+          settings?: NonNullable<Json>
           sport_id?: string | null
           status?: string
           user_id?: string
@@ -425,13 +548,14 @@ export type Database = {
           id: string
           mode_slug: string
           round_no: number
-          settings: Json
+          settings: NonNullable<Json>
           status: string
           turn_ends_at: string | null
           turn_started_at: string | null
           version: number
           visibility: Database["public"]["Enums"]["match_visibility"]
         }
+        ComputedFields: never
         Insert: {
           active_seat?: number | null
           code: string
@@ -441,7 +565,7 @@ export type Database = {
           id?: string
           mode_slug: string
           round_no?: number
-          settings?: Json
+          settings?: NonNullable<Json>
           status?: string
           turn_ends_at?: string | null
           turn_started_at?: string | null
@@ -457,7 +581,7 @@ export type Database = {
           id?: string
           mode_slug?: string
           round_no?: number
-          settings?: Json
+          settings?: NonNullable<Json>
           status?: string
           turn_ends_at?: string | null
           turn_started_at?: string | null
@@ -490,6 +614,7 @@ export type Database = {
           transcript_confidence: number | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           answer_text?: string | null
@@ -539,6 +664,7 @@ export type Database = {
           locale: string | null
           normalized_alias: string
         }
+        ComputedFields: never
         Insert: {
           alias: string
           alias_type?: string
@@ -577,6 +703,7 @@ export type Database = {
           verification_status: string
           verified_at: string | null
         }
+        ComputedFields: never
         Insert: {
           athlete_id: string
           competition_id?: string | null
@@ -635,7 +762,7 @@ export type Database = {
           athlete_id: string
           claim_key: string
           claim_type: string
-          evidence: Json
+          evidence: NonNullable<Json>
           id: string
           observed_at: string
           reviewed_at: string | null
@@ -644,11 +771,12 @@ export type Database = {
           source_record_id: string | null
           source_url: string | null
         }
+        ComputedFields: never
         Insert: {
           athlete_id: string
           claim_key: string
           claim_type: string
-          evidence?: Json
+          evidence?: NonNullable<Json>
           id?: string
           observed_at?: string
           reviewed_at?: string | null
@@ -661,7 +789,7 @@ export type Database = {
           athlete_id?: string
           claim_key?: string
           claim_type?: string
-          evidence?: Json
+          evidence?: NonNullable<Json>
           id?: string
           observed_at?: string
           reviewed_at?: string | null
@@ -697,6 +825,7 @@ export type Database = {
           verification_status: string
           year: number
         }
+        ComputedFields: never
         Insert: {
           athlete_id: string
           honour_id: string
@@ -752,6 +881,7 @@ export type Database = {
           verified_at: string | null
           verified_by: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           aliases?: string[]
@@ -796,6 +926,7 @@ export type Database = {
           id: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           accent: string
           access_tier?: string
@@ -816,12 +947,52 @@ export type Database = {
         }
         Relationships: []
       }
+      avatar_render_jobs: {
+        Row: {
+          completed_at: string | null
+          created_at: string
+          error_code: string | null
+          id: string
+          rendered_path: string | null
+          requested_settings: NonNullable<Json>
+          source_deleted_at: string | null
+          source_path: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          completed_at?: string | null
+          created_at?: string
+          error_code?: string | null
+          id?: string
+          rendered_path?: string | null
+          requested_settings: NonNullable<Json>
+          source_deleted_at?: string | null
+          source_path: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          completed_at?: string | null
+          created_at?: string
+          error_code?: string | null
+          id?: string
+          rendered_path?: string | null
+          requested_settings?: NonNullable<Json>
+          source_deleted_at?: string | null
+          source_path?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       clue_attempts: {
         Row: {
           clues_revealed: number
           completed_at: string | null
           created_at: string
-          guesses: Json
+          guesses: NonNullable<Json>
           id: string
           puzzle_id: string
           score: number
@@ -829,11 +1000,12 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           clues_revealed?: number
           completed_at?: string | null
           created_at?: string
-          guesses?: Json
+          guesses?: NonNullable<Json>
           id?: string
           puzzle_id: string
           score?: number
@@ -845,7 +1017,7 @@ export type Database = {
           clues_revealed?: number
           completed_at?: string | null
           created_at?: string
-          guesses?: Json
+          guesses?: NonNullable<Json>
           id?: string
           puzzle_id?: string
           score?: number
@@ -867,7 +1039,7 @@ export type Database = {
         Row: {
           answer_athlete_id: string
           archive_enabled: boolean
-          clues_i18n: Json
+          clues_i18n: NonNullable<Json>
           competition_ids: string[]
           created_at: string
           created_by: string | null
@@ -879,10 +1051,11 @@ export type Database = {
           sport_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           answer_athlete_id: string
           archive_enabled?: boolean
-          clues_i18n: Json
+          clues_i18n: NonNullable<Json>
           competition_ids?: string[]
           created_at?: string
           created_by?: string | null
@@ -897,7 +1070,7 @@ export type Database = {
         Update: {
           answer_athlete_id?: string
           archive_enabled?: boolean
-          clues_i18n?: Json
+          clues_i18n?: NonNullable<Json>
           competition_ids?: string[]
           created_at?: string
           created_by?: string | null
@@ -939,9 +1112,9 @@ export type Database = {
           id: string
           level_key: string | null
           lineage_key: string | null
-          metadata: Json
+          metadata: NonNullable<Json>
           name: string
-          name_i18n: Json
+          name_i18n: NonNullable<Json>
           parent_competition_id: string | null
           predecessor_id: string | null
           region: string | null
@@ -952,6 +1125,7 @@ export type Database = {
           valid_from: string
           valid_to: string | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           category_key?: string | null
@@ -964,9 +1138,9 @@ export type Database = {
           id?: string
           level_key?: string | null
           lineage_key?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           name: string
-          name_i18n?: Json
+          name_i18n?: NonNullable<Json>
           parent_competition_id?: string | null
           predecessor_id?: string | null
           region?: string | null
@@ -989,9 +1163,9 @@ export type Database = {
           id?: string
           level_key?: string | null
           lineage_key?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           name?: string
-          name_i18n?: Json
+          name_i18n?: NonNullable<Json>
           parent_competition_id?: string | null
           predecessor_id?: string | null
           region?: string | null
@@ -1032,15 +1206,16 @@ export type Database = {
           enabled: boolean
           id: string
           label: string
-          label_i18n: Json
+          label_i18n: NonNullable<Json>
           sport_id: string
         }
+        ComputedFields: never
         Insert: {
           criteria_type?: string
           enabled?: boolean
           id?: string
           label: string
-          label_i18n?: Json
+          label_i18n?: NonNullable<Json>
           sport_id: string
         }
         Update: {
@@ -1048,7 +1223,7 @@ export type Database = {
           enabled?: boolean
           id?: string
           label?: string
-          label_i18n?: Json
+          label_i18n?: NonNullable<Json>
           sport_id?: string
         }
         Relationships: [
@@ -1060,6 +1235,46 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      crossword_puzzles: {
+        Row: {
+          active: boolean
+          created_at: string
+          difficulty: number
+          entries: NonNullable<Json>
+          grid_size: number
+          id: string
+          source_url: string
+          sport_label: string
+          title: string
+          verified: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          difficulty: number
+          entries: NonNullable<Json>
+          grid_size?: number
+          id?: string
+          source_url: string
+          sport_label: string
+          title: string
+          verified?: boolean
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          difficulty?: number
+          entries?: NonNullable<Json>
+          grid_size?: number
+          id?: string
+          source_url?: string
+          sport_label?: string
+          title?: string
+          verified?: boolean
+        }
+        Relationships: []
       }
       data_coverage: {
         Row: {
@@ -1074,6 +1289,7 @@ export type Database = {
           status: string
           verified_facts: number
         }
+        ComputedFields: never
         Insert: {
           athletes?: number
           competition_id?: string | null
@@ -1124,6 +1340,7 @@ export type Database = {
           name: string
           source_type: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           base_url?: string | null
@@ -1155,6 +1372,7 @@ export type Database = {
           tier: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           grant_reason?: string | null
@@ -1192,7 +1410,7 @@ export type Database = {
       game_modes: {
         Row: {
           access_tier: string
-          board_config: Json
+          board_config: NonNullable<Json>
           description: string
           enabled: boolean
           guest_join_allowed: boolean
@@ -1202,9 +1420,10 @@ export type Database = {
           slug: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           access_tier?: string
-          board_config: Json
+          board_config: NonNullable<Json>
           description: string
           enabled?: boolean
           guest_join_allowed?: boolean
@@ -1216,7 +1435,7 @@ export type Database = {
         }
         Update: {
           access_tier?: string
-          board_config?: Json
+          board_config?: NonNullable<Json>
           description?: string
           enabled?: boolean
           guest_join_allowed?: boolean
@@ -1243,6 +1462,7 @@ export type Database = {
           speed_bonus: number
           total_points: number | null
         }
+        ComputedFields: never
         Insert: {
           accepted: boolean
           athlete_id?: string | null
@@ -1255,7 +1475,7 @@ export type Database = {
           player_id: string
           rarity_bonus?: number
           speed_bonus?: number
-          total_points?: number | null
+          total_points?: never
         }
         Update: {
           accepted?: boolean
@@ -1269,7 +1489,7 @@ export type Database = {
           player_id?: string
           rarity_bonus?: number
           speed_bonus?: number
-          total_points?: number | null
+          total_points?: never
         }
         Relationships: [
           {
@@ -1304,10 +1524,11 @@ export type Database = {
           rematch_of: string | null
           room_id: string | null
           score: number
-          settings: Json
+          settings: NonNullable<Json>
           started_at: string
           status: Database["public"]["Enums"]["game_status"]
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           consecutive_passes?: number
@@ -1323,7 +1544,7 @@ export type Database = {
           rematch_of?: string | null
           room_id?: string | null
           score?: number
-          settings?: Json
+          settings?: NonNullable<Json>
           started_at?: string
           status?: Database["public"]["Enums"]["game_status"]
         }
@@ -1342,7 +1563,7 @@ export type Database = {
           rematch_of?: string | null
           room_id?: string | null
           score?: number
-          settings?: Json
+          settings?: NonNullable<Json>
           started_at?: string
           status?: Database["public"]["Enums"]["game_status"]
         }
@@ -1388,6 +1609,7 @@ export type Database = {
           verified_at: string | null
           verified_by: string | null
         }
+        ComputedFields: never
         Insert: {
           athlete_id: string
           cell_index: number
@@ -1440,6 +1662,7 @@ export type Database = {
           score: number | null
           shown_at: string
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           grid_id: string
@@ -1498,6 +1721,7 @@ export type Database = {
           sport_id: string
           validated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           answer_count?: number
           column_criteria: string[]
@@ -1546,20 +1770,67 @@ export type Database = {
           },
         ]
       }
+      higher_lower_cards: {
+        Row: {
+          active: boolean
+          difficulty: number
+          display_value: string
+          id: string
+          metric_key: string
+          metric_label: string
+          name: string
+          source_title: string
+          source_url: string
+          sport_label: string
+          value_numeric: number
+          verified: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          difficulty: number
+          display_value: string
+          id?: string
+          metric_key: string
+          metric_label: string
+          name: string
+          source_title: string
+          source_url: string
+          sport_label: string
+          value_numeric: number
+          verified?: boolean
+        }
+        Update: {
+          active?: boolean
+          difficulty?: number
+          display_value?: string
+          id?: string
+          metric_key?: string
+          metric_label?: string
+          name?: string
+          source_title?: string
+          source_url?: string
+          sport_label?: string
+          value_numeric?: number
+          verified?: boolean
+        }
+        Relationships: []
+      }
       historical_seasons: {
         Row: {
           competition_id: string
           ends_on: string | null
-          format: Json
+          format: NonNullable<Json>
           id: string
           season_label: string
           starts_on: string | null
           verification_status: string
         }
+        ComputedFields: never
         Insert: {
           competition_id: string
           ends_on?: string | null
-          format?: Json
+          format?: NonNullable<Json>
           id?: string
           season_label: string
           starts_on?: string | null
@@ -1568,7 +1839,7 @@ export type Database = {
         Update: {
           competition_id?: string
           ends_on?: string | null
-          format?: Json
+          format?: NonNullable<Json>
           id?: string
           season_label?: string
           starts_on?: string | null
@@ -1589,18 +1860,19 @@ export type Database = {
           governing_body: string | null
           honour_type: string
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           name: string
           slug: string
           sport_id: string
           valid_from: string | null
           valid_to: string | null
         }
+        ComputedFields: never
         Insert: {
           governing_body?: string | null
           honour_type: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           name: string
           slug: string
           sport_id: string
@@ -1611,7 +1883,7 @@ export type Database = {
           governing_body?: string | null
           honour_type?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           name?: string
           slug?: string
           sport_id?: string
@@ -1630,15 +1902,16 @@ export type Database = {
       }
       ingestion_cursors: {
         Row: {
-          checkpoint: Json
+          checkpoint: NonNullable<Json>
           cursor_value: string | null
           last_success_at: string | null
           source_id: string
           stream: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
-          checkpoint?: Json
+          checkpoint?: NonNullable<Json>
           cursor_value?: string | null
           last_success_at?: string | null
           source_id: string
@@ -1646,7 +1919,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
-          checkpoint?: Json
+          checkpoint?: NonNullable<Json>
           cursor_value?: string | null
           last_success_at?: string | null
           source_id?: string
@@ -1671,8 +1944,9 @@ export type Database = {
           game_id: string
           game_version: number
           id: number
-          payload: Json
+          payload: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           actor_id?: string | null
           created_at?: string
@@ -1680,7 +1954,7 @@ export type Database = {
           game_id: string
           game_version: number
           id?: never
-          payload?: Json
+          payload?: NonNullable<Json>
         }
         Update: {
           actor_id?: string | null
@@ -1689,7 +1963,7 @@ export type Database = {
           game_id?: string
           game_version?: number
           id?: never
-          payload?: Json
+          payload?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -1712,6 +1986,7 @@ export type Database = {
           verified_points: number
           verified_wins: number
         }
+        ComputedFields: never
         Insert: {
           competition_id: string
           integrity_status?: string
@@ -1756,11 +2031,12 @@ export type Database = {
           prize_description: string
           prize_type: string
           purchase_required: boolean
-          scoring_rules: Json
+          scoring_rules: NonNullable<Json>
           slug: string
           starts_at: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           division: string
@@ -1774,7 +2050,7 @@ export type Database = {
           prize_description: string
           prize_type?: string
           purchase_required?: boolean
-          scoring_rules: Json
+          scoring_rules: NonNullable<Json>
           slug: string
           starts_at: string
           status?: string
@@ -1792,7 +2068,7 @@ export type Database = {
           prize_description?: string
           prize_type?: string
           purchase_required?: boolean
-          scoring_rules?: Json
+          scoring_rules?: NonNullable<Json>
           slug?: string
           starts_at?: string
           status?: string
@@ -1815,6 +2091,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           daily_challenge?: boolean
           match_turns?: boolean
@@ -1850,15 +2127,16 @@ export type Database = {
       olympic_events: {
         Row: {
           event_name: string
-          event_name_i18n: Json
+          event_name_i18n: NonNullable<Json>
           games_id: string
           gender: string
           id: string
           sport_id: string
         }
+        ComputedFields: never
         Insert: {
           event_name: string
-          event_name_i18n?: Json
+          event_name_i18n?: NonNullable<Json>
           games_id: string
           gender: string
           id?: string
@@ -1866,7 +2144,7 @@ export type Database = {
         }
         Update: {
           event_name?: string
-          event_name_i18n?: Json
+          event_name_i18n?: NonNullable<Json>
           games_id?: string
           gender?: string
           id?: string
@@ -1899,6 +2177,7 @@ export type Database = {
           starts_on: string | null
           year: number
         }
+        ComputedFields: never
         Insert: {
           ends_on?: string | null
           host_city: string
@@ -1931,6 +2210,7 @@ export type Database = {
           team_name: string | null
           verification_status: string
         }
+        ComputedFields: never
         Insert: {
           athlete_id?: string | null
           event_id: string
@@ -1987,6 +2267,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           ability_theta?: number
           attempts?: number
@@ -2029,6 +2310,7 @@ export type Database = {
           user_id: string
           xp: number
         }
+        ComputedFields: never
         Insert: {
           answered?: number
           best_answer_streak?: number
@@ -2068,6 +2350,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           best_score?: number
           played?: number
@@ -2102,16 +2385,17 @@ export type Database = {
         Row: {
           awarded_at: string | null
           competition_id: string
-          eligibility_evidence: Json
+          eligibility_evidence: NonNullable<Json>
           id: string
           rank: number
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           awarded_at?: string | null
           competition_id: string
-          eligibility_evidence?: Json
+          eligibility_evidence?: NonNullable<Json>
           id?: string
           rank: number
           status?: string
@@ -2120,7 +2404,7 @@ export type Database = {
         Update: {
           awarded_at?: string | null
           competition_id?: string
-          eligibility_evidence?: Json
+          eligibility_evidence?: NonNullable<Json>
           id?: string
           rank?: number
           status?: string
@@ -2139,7 +2423,7 @@ export type Database = {
       profiles: {
         Row: {
           avatar_preset: string
-          avatar_settings: Json
+          avatar_settings: NonNullable<Json>
           avatar_url: string | null
           country_code: string | null
           created_at: string
@@ -2149,12 +2433,13 @@ export type Database = {
           locale: string
           onboarded_at: string | null
           preferred_sports: string[]
-          quiz_preferences: Json
-          recent_scope_paths: Json
+          quiz_preferences: NonNullable<Json>
+          recent_scope_paths: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           avatar_preset?: string
-          avatar_settings?: Json
+          avatar_settings?: NonNullable<Json>
           avatar_url?: string | null
           country_code?: string | null
           created_at?: string
@@ -2164,12 +2449,12 @@ export type Database = {
           locale?: string
           onboarded_at?: string | null
           preferred_sports?: string[]
-          quiz_preferences?: Json
-          recent_scope_paths?: Json
+          quiz_preferences?: NonNullable<Json>
+          recent_scope_paths?: NonNullable<Json>
         }
         Update: {
           avatar_preset?: string
-          avatar_settings?: Json
+          avatar_settings?: NonNullable<Json>
           avatar_url?: string | null
           country_code?: string | null
           created_at?: string
@@ -2179,8 +2464,8 @@ export type Database = {
           locale?: string
           onboarded_at?: string | null
           preferred_sports?: string[]
-          quiz_preferences?: Json
-          recent_scope_paths?: Json
+          quiz_preferences?: NonNullable<Json>
+          recent_scope_paths?: NonNullable<Json>
         }
         Relationships: []
       }
@@ -2191,20 +2476,21 @@ export type Database = {
           import_error: string | null
           imported_at: string | null
           observed_at: string
-          payload: Json
+          payload: NonNullable<Json>
           payload_hash: string
           provider_kind: string
           provider_record_id: string
           source_id: string
           sport_id: string | null
         }
+        ComputedFields: never
         Insert: {
           competition_id?: string | null
           id?: string
           import_error?: string | null
           imported_at?: string | null
           observed_at?: string
-          payload: Json
+          payload: NonNullable<Json>
           payload_hash: string
           provider_kind: string
           provider_record_id: string
@@ -2217,7 +2503,7 @@ export type Database = {
           import_error?: string | null
           imported_at?: string | null
           observed_at?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           payload_hash?: string
           provider_kind?: string
           provider_record_id?: string
@@ -2261,6 +2547,7 @@ export type Database = {
           user_id: string
           verified_at: string | null
         }
+        ComputedFields: never
         Insert: {
           amount_minor?: number | null
           created_at?: string
@@ -2298,6 +2585,7 @@ export type Database = {
           platform: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           enabled?: boolean
@@ -2335,6 +2623,7 @@ export type Database = {
           used_clue: boolean
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           ability_before?: number | null
           awarded_points?: number
@@ -2384,24 +2673,27 @@ export type Database = {
         Row: {
           active: boolean
           ambiguity_score: number
-          answer_display_i18n: Json
-          answer_rule: Json
+          answer_display_i18n: NonNullable<Json>
+          answer_rule: NonNullable<Json>
           calibration_attempts: number
           category_key: string | null
-          clue_i18n: Json
+          clue_i18n: NonNullable<Json>
           competition_id: string | null
           content_hash: string | null
           created_at: string
           difficulty_b: number
+          difficulty_confidence: number
           difficulty_percentile: number
           discrimination_a: number
+          editorial_difficulty_percentile: number
           entity_ids: string[]
           format_key: string
           id: string
           max_answers: number
-          media_assets: Json
+          media_assets: NonNullable<Json>
           median_response_ms: number | null
-          prompt_i18n: Json
+          needs_difficulty_review: boolean
+          prompt_i18n: NonNullable<Json>
           quality_score: number
           question_type: string
           reviewed_at: string | null
@@ -2416,27 +2708,31 @@ export type Database = {
           valid_to: string | null
           verification_status: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           ambiguity_score?: number
-          answer_display_i18n?: Json
-          answer_rule: Json
+          answer_display_i18n?: NonNullable<Json>
+          answer_rule: NonNullable<Json>
           calibration_attempts?: number
           category_key?: string | null
-          clue_i18n?: Json
+          clue_i18n?: NonNullable<Json>
           competition_id?: string | null
           content_hash?: string | null
           created_at?: string
           difficulty_b?: number
+          difficulty_confidence?: number
           difficulty_percentile?: number
           discrimination_a?: number
+          editorial_difficulty_percentile: number
           entity_ids?: string[]
           format_key?: string
           id?: string
           max_answers?: number
-          media_assets?: Json
+          media_assets?: NonNullable<Json>
           median_response_ms?: number | null
-          prompt_i18n: Json
+          needs_difficulty_review?: boolean
+          prompt_i18n: NonNullable<Json>
           quality_score?: number
           question_type: string
           reviewed_at?: string | null
@@ -2454,24 +2750,27 @@ export type Database = {
         Update: {
           active?: boolean
           ambiguity_score?: number
-          answer_display_i18n?: Json
-          answer_rule?: Json
+          answer_display_i18n?: NonNullable<Json>
+          answer_rule?: NonNullable<Json>
           calibration_attempts?: number
           category_key?: string | null
-          clue_i18n?: Json
+          clue_i18n?: NonNullable<Json>
           competition_id?: string | null
           content_hash?: string | null
           created_at?: string
           difficulty_b?: number
+          difficulty_confidence?: number
           difficulty_percentile?: number
           discrimination_a?: number
+          editorial_difficulty_percentile?: number
           entity_ids?: string[]
           format_key?: string
           id?: string
           max_answers?: number
-          media_assets?: Json
+          media_assets?: NonNullable<Json>
           median_response_ms?: number | null
-          prompt_i18n?: Json
+          needs_difficulty_review?: boolean
+          prompt_i18n?: NonNullable<Json>
           quality_score?: number
           question_type?: string
           reviewed_at?: string | null
@@ -2517,21 +2816,192 @@ export type Database = {
           },
         ]
       }
+      question_content_batch_items: {
+        Row: {
+          audit_issues: string[]
+          audit_passed: boolean | null
+          audited_at: string | null
+          batch_id: string
+          question_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          audit_issues?: string[]
+          audit_passed?: boolean | null
+          audited_at?: string | null
+          batch_id: string
+          question_id: string
+        }
+        Update: {
+          audit_issues?: string[]
+          audit_passed?: boolean | null
+          audited_at?: string | null
+          batch_id?: string
+          question_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "question_content_batch_items_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "question_content_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "question_content_batch_items_question_id_fkey"
+            columns: ["question_id"]
+            isOneToOne: false
+            referencedRelation: "question_bank"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      question_content_batches: {
+        Row: {
+          audit_summary: NonNullable<Json>
+          audited_at: string | null
+          candidate_count: number
+          created_at: string
+          created_by: string | null
+          failed_count: number
+          id: string
+          label: string
+          passed_count: number
+          published_at: string | null
+          status: string
+          target_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          audit_summary?: NonNullable<Json>
+          audited_at?: string | null
+          candidate_count?: number
+          created_at?: string
+          created_by?: string | null
+          failed_count?: number
+          id?: string
+          label: string
+          passed_count?: number
+          published_at?: string | null
+          status?: string
+          target_count: number
+        }
+        Update: {
+          audit_summary?: NonNullable<Json>
+          audited_at?: string | null
+          candidate_count?: number
+          created_at?: string
+          created_by?: string | null
+          failed_count?: number
+          id?: string
+          label?: string
+          passed_count?: number
+          published_at?: string | null
+          status?: string
+          target_count?: number
+        }
+        Relationships: []
+      }
+      question_content_campaign_batches: {
+        Row: {
+          batch_id: string | null
+          campaign_id: string
+          created_at: string
+          sequence_no: number
+          status: string
+          target_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          batch_id?: string | null
+          campaign_id: string
+          created_at?: string
+          sequence_no: number
+          status?: string
+          target_count: number
+        }
+        Update: {
+          batch_id?: string | null
+          campaign_id?: string
+          created_at?: string
+          sequence_no?: number
+          status?: string
+          target_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "question_content_campaign_batches_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: true
+            referencedRelation: "question_content_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "question_content_campaign_batches_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "question_content_campaign_progress"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "question_content_campaign_batches_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "question_content_campaigns"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      question_content_campaigns: {
+        Row: {
+          batch_size: number
+          completed_at: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          label: string
+          status: string
+          target_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          batch_size?: number
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          label: string
+          status?: string
+          target_count: number
+        }
+        Update: {
+          batch_size?: number
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          label?: string
+          status?: string
+          target_count?: number
+        }
+        Relationships: []
+      }
       question_exposures: {
         Row: {
           exposed_at: string
           id: number
           question_id: string
           room_id: string | null
-          selection_scope: Json
+          selection_scope: NonNullable<Json>
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           exposed_at?: string
           id?: never
           question_id: string
           room_id?: string | null
-          selection_scope?: Json
+          selection_scope?: NonNullable<Json>
           user_id: string
         }
         Update: {
@@ -2539,7 +3009,7 @@ export type Database = {
           id?: never
           question_id?: string
           room_id?: string | null
-          selection_scope?: Json
+          selection_scope?: NonNullable<Json>
           user_id?: string
         }
         Relationships: [
@@ -2559,12 +3029,107 @@ export type Database = {
           },
         ]
       }
+      question_fact_imports: {
+        Row: {
+          created_at: string
+          fetched_at: string
+          id: string
+          imported_at: string | null
+          imported_question_count: number
+          licence_notes: string
+          payload: NonNullable<Json>
+          payload_hash: string
+          provider: string
+          source_key: string
+          source_title: string
+          source_url: string
+          sport_slug: string
+          status: string
+          validated_at: string | null
+          validation_issues: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          fetched_at: string
+          id?: string
+          imported_at?: string | null
+          imported_question_count?: number
+          licence_notes: string
+          payload: NonNullable<Json>
+          payload_hash: string
+          provider: string
+          source_key: string
+          source_title: string
+          source_url: string
+          sport_slug: string
+          status?: string
+          validated_at?: string | null
+          validation_issues?: string[]
+        }
+        Update: {
+          created_at?: string
+          fetched_at?: string
+          id?: string
+          imported_at?: string | null
+          imported_question_count?: number
+          licence_notes?: string
+          payload?: NonNullable<Json>
+          payload_hash?: string
+          provider?: string
+          source_key?: string
+          source_title?: string
+          source_url?: string
+          sport_slug?: string
+          status?: string
+          validated_at?: string | null
+          validation_issues?: string[]
+        }
+        Relationships: []
+      }
+      question_pool_targets: {
+        Row: {
+          category_key: string
+          difficulty: number
+          priority: number
+          sport_id: string
+          target_count: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          category_key: string
+          difficulty: number
+          priority?: number
+          sport_id: string
+          target_count?: number
+          updated_at?: string
+        }
+        Update: {
+          category_key?: string
+          difficulty?: number
+          priority?: number
+          sport_id?: string
+          target_count?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "question_pool_targets_sport_id_fkey"
+            columns: ["sport_id"]
+            isOneToOne: false
+            referencedRelation: "sports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       question_scope_links: {
         Row: {
           criterion_id: string
           entity_id: string
           relationship: string
         }
+        ComputedFields: never
         Insert: {
           criterion_id: string
           entity_id: string
@@ -2598,19 +3163,20 @@ export type Database = {
           cooldown_days: number
           id: number
           question_id: string | null
-          requested_scope: Json
+          requested_scope: NonNullable<Json>
           room_id: string | null
           selected_at: string
           selection_score: number | null
           target_percentile: number
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           candidate_count: number
           cooldown_days: number
           id?: never
           question_id?: string | null
-          requested_scope: Json
+          requested_scope: NonNullable<Json>
           room_id?: string | null
           selected_at?: string
           selection_score?: number | null
@@ -2622,7 +3188,7 @@ export type Database = {
           cooldown_days?: number
           id?: never
           question_id?: string | null
-          requested_scope?: Json
+          requested_scope?: NonNullable<Json>
           room_id?: string | null
           selected_at?: string
           selection_score?: number | null
@@ -2645,15 +3211,16 @@ export type Database = {
           default_time_seconds: number | null
           interaction: string
           key: string
-          scoring_rule: Json
+          scoring_rule: NonNullable<Json>
           title: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           default_time_seconds?: number | null
           interaction: string
           key: string
-          scoring_rule?: Json
+          scoring_rule?: NonNullable<Json>
           title: string
         }
         Update: {
@@ -2661,7 +3228,7 @@ export type Database = {
           default_time_seconds?: number | null
           interaction?: string
           key?: string
-          scoring_rule?: Json
+          scoring_rule?: NonNullable<Json>
           title?: string
         }
         Relationships: []
@@ -2681,6 +3248,7 @@ export type Database = {
           sport_id: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           competition_id?: string | null
           completed_at?: string | null
@@ -2735,6 +3303,7 @@ export type Database = {
           id: string
           visibility: Database["public"]["Enums"]["match_visibility"]
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -2777,7 +3346,7 @@ export type Database = {
           id: string
           kind: Database["public"]["Enums"]["scope_entity_kind"]
           name: string
-          name_i18n: Json
+          name_i18n: NonNullable<Json>
           parent_id: string | null
           slug: string
           source_id: string | null
@@ -2786,6 +3355,7 @@ export type Database = {
           valid_to: string | null
           verification_status: string
         }
+        ComputedFields: never
         Insert: {
           athlete_id?: string | null
           competition_id?: string | null
@@ -2794,7 +3364,7 @@ export type Database = {
           id?: string
           kind: Database["public"]["Enums"]["scope_entity_kind"]
           name: string
-          name_i18n?: Json
+          name_i18n?: NonNullable<Json>
           parent_id?: string | null
           slug: string
           source_id?: string | null
@@ -2811,7 +3381,7 @@ export type Database = {
           id?: string
           kind?: Database["public"]["Enums"]["scope_entity_kind"]
           name?: string
-          name_i18n?: Json
+          name_i18n?: NonNullable<Json>
           parent_id?: string | null
           slug?: string
           source_id?: string | null
@@ -2869,6 +3439,7 @@ export type Database = {
           rarity_bonus_max: number
           speed_bonus_max: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           base_points: number
@@ -2896,17 +3467,18 @@ export type Database = {
           created_at: string
           device_hash: string | null
           event_type: string
-          evidence: Json
+          evidence: NonNullable<Json>
           id: number
           ip_hash: string | null
           severity: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           device_hash?: string | null
           event_type: string
-          evidence?: Json
+          evidence?: NonNullable<Json>
           id?: never
           ip_hash?: string | null
           severity: string
@@ -2916,7 +3488,7 @@ export type Database = {
           created_at?: string
           device_hash?: string | null
           event_type?: string
-          evidence?: Json
+          evidence?: NonNullable<Json>
           id?: never
           ip_hash?: string | null
           severity?: string
@@ -2931,20 +3503,21 @@ export type Database = {
           governing_body: string | null
           historical_from: string
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           name: string
           olympic_classification: string | null
           parent_sport_id: string | null
           slug: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           accent?: string
           enabled?: boolean
           governing_body?: string | null
           historical_from?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           name: string
           olympic_classification?: string | null
           parent_sport_id?: string | null
@@ -2957,7 +3530,7 @@ export type Database = {
           governing_body?: string | null
           historical_from?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           name?: string
           olympic_classification?: string | null
           parent_sport_id?: string | null
@@ -2982,12 +3555,13 @@ export type Database = {
           expires_at: string | null
           id: string
           kind: string
-          payload: Json
+          payload: NonNullable<Json>
           read_at: string | null
           route: string | null
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string
@@ -2995,7 +3569,7 @@ export type Database = {
           expires_at?: string | null
           id?: string
           kind: string
-          payload?: Json
+          payload?: NonNullable<Json>
           read_at?: string | null
           route?: string | null
           title: string
@@ -3008,7 +3582,7 @@ export type Database = {
           expires_at?: string | null
           id?: string
           kind?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           read_at?: string | null
           route?: string | null
           title?: string
@@ -3021,6 +3595,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           role?: Database["public"]["Enums"]["app_role"]
           user_id: string
@@ -3044,6 +3619,7 @@ export type Database = {
           verified_answers: number | null
           verified_cells: number | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "grids_sport_id_fkey"
@@ -3064,6 +3640,7 @@ export type Database = {
           room_id: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "arcade_room_players_room_id_fkey"
@@ -3074,13 +3651,147 @@ export type Database = {
           },
         ]
       }
+      question_content_campaign_progress: {
+        Row: {
+          batch_size: number | null
+          completion_percent: number | null
+          id: string | null
+          label: string | null
+          planned_batches: number | null
+          published_batches: number | null
+          published_questions: number | null
+          questions_remaining: number | null
+          status: string | null
+          target_count: number | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      question_pool_coverage: {
+        Row: {
+          category_key: string | null
+          competition_id: string | null
+          difficulty: number | null
+          playable_questions: number | null
+          sport_id: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "question_bank_competition_id_fkey"
+            columns: ["competition_id"]
+            isOneToOne: false
+            referencedRelation: "competitions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "question_bank_sport_id_fkey"
+            columns: ["sport_id"]
+            isOneToOne: false
+            referencedRelation: "sports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      question_pool_readiness: {
+        Row: {
+          category_key: string | null
+          depth_target_met: boolean | null
+          easy: number | null
+          expert: number | null
+          hard: number | null
+          launch_ready: boolean | null
+          medium: number | null
+          sport_id: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "question_bank_sport_id_fkey"
+            columns: ["sport_id"]
+            isOneToOne: false
+            referencedRelation: "sports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      question_pool_target_status: {
+        Row: {
+          category_key: string | null
+          difficulty: number | null
+          playable_count: number | null
+          questions_needed: number | null
+          sport_id: string | null
+          sport_slug: string | null
+          status: string | null
+          target_count: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "question_pool_targets_sport_id_fkey"
+            columns: ["sport_id"]
+            isOneToOne: false
+            referencedRelation: "sports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
+      audit_question_content_batch: {
+        Args: { p_batch_id: string }
+        Returns: Json
+      }
       can_host_game: {
         Args: { p_mode_slug: string; p_user_id: string }
         Returns: boolean
       }
+      create_arcade_room: {
+        Args: {
+          p_category_key?: string
+          p_difficulty: number
+          p_max_players?: number
+          p_mode_slug: string
+          p_sport_id?: string
+          p_user_id: string
+        }
+        Returns: {
+          active_seat: number | null
+          code: string
+          created_at: string
+          difficulty: number
+          host_id: string
+          id: string
+          mode_slug: string
+          round_no: number
+          settings: NonNullable<Json>
+          status: string
+          turn_ends_at: string | null
+          turn_started_at: string | null
+          version: number
+          visibility: Database["public"]["Enums"]["match_visibility"]
+        }
+        SetofOptions: {
+          from: "*"
+          to: "arcade_rooms"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      create_question_content_campaign: {
+        Args: {
+          p_batch_size?: number
+          p_label: string
+          p_target_count?: number
+        }
+        Returns: string
+      }
       entitlement_verified: { Args: { p_user_id: string }; Returns: boolean }
+      fill_verified_question_pools: {
+        Args: { p_limit_each?: number }
+        Returns: Json
+      }
       fz_check_answer: {
         Args: { p_cell: number; p_grid: string; p_guess: string }
         Returns: {
@@ -3109,6 +3820,40 @@ export type Database = {
         }
         Returns: Json
       }
+      fz_find_room: {
+        Args: { p_code: string }
+        Returns: {
+          code: string
+          grid_id: string
+          id: string
+          sport_slug: string
+        }[]
+      }
+      fz_leaderboard_page: {
+        Args: {
+          p_limit: number
+          p_offset: number
+          p_season: string
+          p_sport_id: string
+        }
+        Returns: {
+          best_score: number
+          display_name: string
+          played: number
+          rating: number
+          sport_id: string
+          sport_name: string
+          streak: number
+          user_id: string
+        }[]
+      }
+      fz_monthly_standing_names: {
+        Args: { p_competition_id: string }
+        Returns: {
+          display_name: string
+          user_id: string
+        }[]
+      }
       fz_norm: { Args: { t: string }; Returns: string }
       fz_play_move: {
         Args: {
@@ -3119,6 +3864,10 @@ export type Database = {
           p_room?: string
         }
         Returns: Json
+      }
+      fz_rating_higher_count: {
+        Args: { p_rating: number; p_season: string; p_sport_id: string }
+        Returns: number
       }
       fz_reveal: {
         Args: { p_grid: string }
@@ -3137,6 +3886,14 @@ export type Database = {
         }
         Returns: string
       }
+      generate_verified_honour_questions: {
+        Args: { p_limit?: number; p_sport_id?: string }
+        Returns: number
+      }
+      generate_verified_intersection_questions: {
+        Args: { p_category_key?: string; p_limit?: number; p_sport_id?: string }
+        Returns: number
+      }
       grant_pro_lifetime: {
         Args: { p_reason?: string; p_user_id: string }
         Returns: undefined
@@ -3148,8 +3905,39 @@ export type Database = {
         }
         Returns: boolean
       }
-      has_staff_role: { Args: never; Returns: boolean }
+      has_staff_role: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_arcade_member: { Args: { p_room: string }; Returns: boolean }
+      is_arcade_participant: { Args: { p_room: string }; Returns: boolean }
+      join_arcade_room: {
+        Args: { p_code: string; p_user_id: string }
+        Returns: {
+          active_seat: number | null
+          code: string
+          created_at: string
+          difficulty: number
+          host_id: string
+          id: string
+          mode_slug: string
+          round_no: number
+          settings: NonNullable<Json>
+          status: string
+          turn_ends_at: string | null
+          turn_started_at: string | null
+          version: number
+          visibility: Database["public"]["Enums"]["match_visibility"]
+        }
+        SetofOptions: {
+          from: "*"
+          to: "arcade_rooms"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      leave_arcade_room: {
+        Args: { p_room_id: string; p_user_id: string }
+        Returns: boolean
+      }
+      list_answer_challenges: { Args: { p_limit?: number }; Returns: Json }
       matchmake_arcade_player: {
         Args: {
           p_category_key?: string
@@ -3161,14 +3949,26 @@ export type Database = {
         Returns: string
       }
       my_entitlement_status: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           ad_free: boolean
           pro_active: boolean
           verified_at: string
         }[]
       }
+      prepare_next_campaign_batch: {
+        Args: { p_campaign_id: string }
+        Returns: Json
+      }
+      prepare_verified_question_batch: {
+        Args: { p_label: string; p_target?: number }
+        Returns: Json
+      }
       publish_question: { Args: { p_question_id: string }; Returns: undefined }
+      question_difficulty_band: {
+        Args: { p_percentile: number }
+        Returns: number
+      }
       record_question_attempt: {
         Args: {
           p_correct: boolean
@@ -3194,6 +3994,14 @@ export type Database = {
         }
         Returns: undefined
       }
+      request_avatar_render: {
+        Args: { p_settings: Json; p_source_path: string }
+        Returns: string
+      }
+      reserve_crossword_puzzle: {
+        Args: { p_difficulty?: number }
+        Returns: Json
+      }
       reserve_fair_question: {
         Args: {
           p_category_key?: string
@@ -3206,6 +4014,14 @@ export type Database = {
         }
         Returns: string
       }
+      reserve_higher_lower_cards: {
+        Args: { p_difficulty?: number; p_limit?: number }
+        Returns: Json
+      }
+      resolve_answer_challenge: {
+        Args: { p_accept: boolean; p_challenge_id: string; p_note?: string }
+        Returns: undefined
+      }
       search_athletes: {
         Args: { p_limit?: number; p_query: string; p_sport_id?: string }
         Returns: {
@@ -3215,6 +4031,25 @@ export type Database = {
           name: string
           score: number
           verified: boolean
+        }[]
+      }
+      send_arcade_quick_chat: {
+        Args: { p_phrase: string; p_room_id: string }
+        Returns: undefined
+      }
+      staff_room_support: {
+        Args: { p_code?: string }
+        Returns: {
+          active_seat: number
+          deadline: string
+          finding: string
+          mode_slug: string
+          ready_seats: number
+          reference: string
+          room_status: string
+          round_no: number
+          seats: number
+          started_at: string
         }[]
       }
       unpublish_question: {

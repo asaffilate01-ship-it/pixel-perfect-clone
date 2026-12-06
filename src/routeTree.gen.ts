@@ -19,14 +19,18 @@ import { Route as FiltersRouteImport } from './routes/filters'
 import { Route as LeaderboardRouteImport } from './routes/leaderboard'
 import { Route as UpgradeRouteImport } from './routes/upgrade'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
+import { Route as AuthenticatedAnswerReviewsRouteImport } from './routes/_authenticated/answer-reviews'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthenticatedProfileRouteImport } from './routes/_authenticated/profile'
 import { Route as ArcadeBoardRouteImport } from './routes/arcade_.board'
 import { Route as ArcadeConnectFourRouteImport } from './routes/arcade_.connect-four'
+import { Route as ArcadeCrosswordRouteImport } from './routes/arcade_.crossword'
+import { Route as ArcadeHigherLowerRouteImport } from './routes/arcade_.higher-lower'
 import { Route as ArcadeMastermindRouteImport } from './routes/arcade_.mastermind'
 import { Route as ArcadeQuizRaceRouteImport } from './routes/arcade_.quiz-race'
 import { Route as ArcadeRoomsRouteImport } from './routes/arcade_.rooms'
+import { Route as ArcadeRulesRouteImport } from './routes/arcade_.rules'
 import { Route as ClueSportRouteImport } from './routes/clue.$sport'
 import { Route as EndlessSportRouteImport } from './routes/endless.$sport'
 import { Route as ModesSportRouteImport } from './routes/modes.$sport'
@@ -82,6 +86,12 @@ const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedAnswerReviewsRoute =
+  AuthenticatedAnswerReviewsRouteImport.update({
+    id: '/answer-reviews',
+    path: '/answer-reviews',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedNotificationsRoute =
   AuthenticatedNotificationsRouteImport.update({
     id: '/notifications',
@@ -108,6 +118,16 @@ const ArcadeConnectFourRoute = ArcadeConnectFourRouteImport.update({
   path: '/arcade/connect-four',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ArcadeCrosswordRoute = ArcadeCrosswordRouteImport.update({
+  id: '/arcade_/crossword',
+  path: '/arcade/crossword',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArcadeHigherLowerRoute = ArcadeHigherLowerRouteImport.update({
+  id: '/arcade_/higher-lower',
+  path: '/arcade/higher-lower',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ArcadeMastermindRoute = ArcadeMastermindRouteImport.update({
   id: '/arcade_/mastermind',
   path: '/arcade/mastermind',
@@ -121,6 +141,11 @@ const ArcadeQuizRaceRoute = ArcadeQuizRaceRouteImport.update({
 const ArcadeRoomsRoute = ArcadeRoomsRouteImport.update({
   id: '/arcade_/rooms',
   path: '/arcade/rooms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArcadeRulesRoute = ArcadeRulesRouteImport.update({
+  id: '/arcade_/rules',
+  path: '/arcade/rules',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ClueSportRoute = ClueSportRouteImport.update({
@@ -159,14 +184,18 @@ export interface FileRoutesByFullPath {
   '/leaderboard': typeof LeaderboardRoute
   '/upgrade': typeof UpgradeRoute
   '/admin': typeof AuthenticatedAdminRoute
+  '/answer-reviews': typeof AuthenticatedAnswerReviewsRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/arcade/board': typeof ArcadeBoardRoute
   '/arcade/connect-four': typeof ArcadeConnectFourRoute
+  '/arcade/crossword': typeof ArcadeCrosswordRoute
+  '/arcade/higher-lower': typeof ArcadeHigherLowerRoute
   '/arcade/mastermind': typeof ArcadeMastermindRoute
   '/arcade/quiz-race': typeof ArcadeQuizRaceRoute
   '/arcade/rooms': typeof ArcadeRoomsRoute
+  '/arcade/rules': typeof ArcadeRulesRoute
   '/clue/$sport': typeof ClueSportRoute
   '/endless/$sport': typeof EndlessSportRoute
   '/modes/$sport': typeof ModesSportRoute
@@ -183,14 +212,18 @@ export interface FileRoutesByTo {
   '/leaderboard': typeof LeaderboardRoute
   '/upgrade': typeof UpgradeRoute
   '/admin': typeof AuthenticatedAdminRoute
+  '/answer-reviews': typeof AuthenticatedAnswerReviewsRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/profile': typeof AuthenticatedProfileRoute
   '/arcade/board': typeof ArcadeBoardRoute
   '/arcade/connect-four': typeof ArcadeConnectFourRoute
+  '/arcade/crossword': typeof ArcadeCrosswordRoute
+  '/arcade/higher-lower': typeof ArcadeHigherLowerRoute
   '/arcade/mastermind': typeof ArcadeMastermindRoute
   '/arcade/quiz-race': typeof ArcadeQuizRaceRoute
   '/arcade/rooms': typeof ArcadeRoomsRoute
+  '/arcade/rules': typeof ArcadeRulesRoute
   '/clue/$sport': typeof ClueSportRoute
   '/endless/$sport': typeof EndlessSportRoute
   '/modes/$sport': typeof ModesSportRoute
@@ -209,14 +242,18 @@ export interface FileRoutesById {
   '/leaderboard': typeof LeaderboardRoute
   '/upgrade': typeof UpgradeRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
+  '/_authenticated/answer-reviews': typeof AuthenticatedAnswerReviewsRoute
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/profile': typeof AuthenticatedProfileRoute
   '/arcade_/board': typeof ArcadeBoardRoute
   '/arcade_/connect-four': typeof ArcadeConnectFourRoute
+  '/arcade_/crossword': typeof ArcadeCrosswordRoute
+  '/arcade_/higher-lower': typeof ArcadeHigherLowerRoute
   '/arcade_/mastermind': typeof ArcadeMastermindRoute
   '/arcade_/quiz-race': typeof ArcadeQuizRaceRoute
   '/arcade_/rooms': typeof ArcadeRoomsRoute
+  '/arcade_/rules': typeof ArcadeRulesRoute
   '/clue/$sport': typeof ClueSportRoute
   '/endless/$sport': typeof EndlessSportRoute
   '/modes/$sport': typeof ModesSportRoute
@@ -235,14 +272,18 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/upgrade'
     | '/admin'
+    | '/answer-reviews'
     | '/notifications'
     | '/onboarding'
     | '/profile'
     | '/arcade/board'
     | '/arcade/connect-four'
+    | '/arcade/crossword'
+    | '/arcade/higher-lower'
     | '/arcade/mastermind'
     | '/arcade/quiz-race'
     | '/arcade/rooms'
+    | '/arcade/rules'
     | '/clue/$sport'
     | '/endless/$sport'
     | '/modes/$sport'
@@ -259,14 +300,18 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/upgrade'
     | '/admin'
+    | '/answer-reviews'
     | '/notifications'
     | '/onboarding'
     | '/profile'
     | '/arcade/board'
     | '/arcade/connect-four'
+    | '/arcade/crossword'
+    | '/arcade/higher-lower'
     | '/arcade/mastermind'
     | '/arcade/quiz-race'
     | '/arcade/rooms'
+    | '/arcade/rules'
     | '/clue/$sport'
     | '/endless/$sport'
     | '/modes/$sport'
@@ -284,14 +329,18 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/upgrade'
     | '/_authenticated/admin'
+    | '/_authenticated/answer-reviews'
     | '/_authenticated/notifications'
     | '/_authenticated/onboarding'
     | '/_authenticated/profile'
     | '/arcade_/board'
     | '/arcade_/connect-four'
+    | '/arcade_/crossword'
+    | '/arcade_/higher-lower'
     | '/arcade_/mastermind'
     | '/arcade_/quiz-race'
     | '/arcade_/rooms'
+    | '/arcade_/rules'
     | '/clue/$sport'
     | '/endless/$sport'
     | '/modes/$sport'
@@ -311,9 +360,12 @@ export interface RootRouteChildren {
   UpgradeRoute: typeof UpgradeRoute
   ArcadeBoardRoute: typeof ArcadeBoardRoute
   ArcadeConnectFourRoute: typeof ArcadeConnectFourRoute
+  ArcadeCrosswordRoute: typeof ArcadeCrosswordRoute
+  ArcadeHigherLowerRoute: typeof ArcadeHigherLowerRoute
   ArcadeMastermindRoute: typeof ArcadeMastermindRoute
   ArcadeQuizRaceRoute: typeof ArcadeQuizRaceRoute
   ArcadeRoomsRoute: typeof ArcadeRoomsRoute
+  ArcadeRulesRoute: typeof ArcadeRulesRoute
   ClueSportRoute: typeof ClueSportRoute
   EndlessSportRoute: typeof EndlessSportRoute
   ModesSportRoute: typeof ModesSportRoute
@@ -393,6 +445,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/answer-reviews': {
+      id: '/_authenticated/answer-reviews'
+      path: '/answer-reviews'
+      fullPath: '/answer-reviews'
+      preLoaderRoute: typeof AuthenticatedAnswerReviewsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/notifications': {
       id: '/_authenticated/notifications'
       path: '/notifications'
@@ -428,6 +487,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ArcadeConnectFourRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/arcade_/crossword': {
+      id: '/arcade_/crossword'
+      path: '/arcade/crossword'
+      fullPath: '/arcade/crossword'
+      preLoaderRoute: typeof ArcadeCrosswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/arcade_/higher-lower': {
+      id: '/arcade_/higher-lower'
+      path: '/arcade/higher-lower'
+      fullPath: '/arcade/higher-lower'
+      preLoaderRoute: typeof ArcadeHigherLowerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/arcade_/mastermind': {
       id: '/arcade_/mastermind'
       path: '/arcade/mastermind'
@@ -447,6 +520,13 @@ declare module '@tanstack/react-router' {
       path: '/arcade/rooms'
       fullPath: '/arcade/rooms'
       preLoaderRoute: typeof ArcadeRoomsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/arcade_/rules': {
+      id: '/arcade_/rules'
+      path: '/arcade/rules'
+      fullPath: '/arcade/rules'
+      preLoaderRoute: typeof ArcadeRulesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/clue/$sport': {
@@ -489,6 +569,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
+  AuthenticatedAnswerReviewsRoute: typeof AuthenticatedAnswerReviewsRoute
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedProfileRoute: typeof AuthenticatedProfileRoute
@@ -496,6 +577,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRoute,
+  AuthenticatedAnswerReviewsRoute: AuthenticatedAnswerReviewsRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedProfileRoute: AuthenticatedProfileRoute,
@@ -516,9 +598,12 @@ const rootRouteChildren: RootRouteChildren = {
   UpgradeRoute: UpgradeRoute,
   ArcadeBoardRoute: ArcadeBoardRoute,
   ArcadeConnectFourRoute: ArcadeConnectFourRoute,
+  ArcadeCrosswordRoute: ArcadeCrosswordRoute,
+  ArcadeHigherLowerRoute: ArcadeHigherLowerRoute,
   ArcadeMastermindRoute: ArcadeMastermindRoute,
   ArcadeQuizRaceRoute: ArcadeQuizRaceRoute,
   ArcadeRoomsRoute: ArcadeRoomsRoute,
+  ArcadeRulesRoute: ArcadeRulesRoute,
   ClueSportRoute: ClueSportRoute,
   EndlessSportRoute: EndlessSportRoute,
   ModesSportRoute: ModesSportRoute,

@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { CURRENT_RATING_SEASON, ratingPageRange, splitRatingPage, rankFromHigherCount, pagedRatingRanks } from "@/lib/competitiveHub";
 
 export type Sport = {
   id: string;
@@ -126,10 +127,12 @@ export async function fetchDailyGrid(
       )
       .eq("sports.slug", slug)
       .not("published_at", "is", null)
+      .lte("scheduled_for", new Date().toISOString().slice(0, 10))
       .order("scheduled_for", { ascending: false })
       .limit(1);
 
-  let data: Awaited<ReturnType<typeof base>>["data"] extends (infer R)[] | null ? R | null : never = null;
+  let data: Awaited<ReturnType<typeof base>>["data"] extends (infer R)[] | null ? R | null : never =
+    null;
   let scopeFallback = false;
 
   if (scope.competitionId) {
@@ -178,7 +181,10 @@ export type AthleteOption = {
  * Fuzzy, typo-tolerant athlete search (accents, nicknames and transliterations).
  * Only verified athletes are returned, so a picked option is always a real answer key entry.
  */
-export async function searchAthletes(query: string, sportId?: string | null): Promise<AthleteOption[]> {
+export async function searchAthletes(
+  query: string,
+  sportId?: string | null,
+): Promise<AthleteOption[]> {
   if (query.trim().length < 2) return [];
   const { data, error } = await supabase.rpc("search_athletes", {
     p_query: query.trim(),
@@ -202,10 +208,15 @@ export type CriterionIcon = "trophy" | "flag" | "people" | "stats" | "hand" | "s
 export function criterionIcon(label: string): CriterionIcon {
   const x = label.toLowerCase();
   if (/champion|cup|trophy|winner|title|medal|ashes|series/.test(x)) return "trophy";
-  if (/represent|international|national|caps|\b(france|england|spain|pakistan|india|australia|brazil|argentina|usa)\b/.test(x))
+  if (
+    /represent|international|national|caps|\b(france|england|spain|pakistan|india|australia|brazil|argentina|usa)\b/.test(
+      x,
+    )
+  )
     return "flag";
   if (/managed|captain|coach/.test(x)) return "people";
-  if (/appearance|runs|goals|points|wickets|assists|rebounds|\d+\+|\bavg\b|average/.test(x)) return "stats";
+  if (/appearance|runs|goals|points|wickets|assists|rebounds|\d+\+|\bavg\b|average/.test(x))
+    return "stats";
   if (/left-handed|left handed|left-arm/.test(x)) return "hand";
   return "shield";
 }
@@ -223,10 +234,28 @@ export type PersistedMode = "daily" | "endless";
 
 /** Difficulty ladder shared by Endless, Pass & Play and CPU battles (mirrors `scoring_rules`). */
 export const DIFFICULTIES = [
-  { level: 1, label: "Easy", multiplier: 1 },
-  { level: 2, label: "Medium", multiplier: 2 },
-  { level: 3, label: "Hard", multiplier: 3 },
-  { level: 4, label: "Expert", multiplier: 5 },
+  {
+    level: 1,
+    label: "Easy",
+    multiplier: 1,
+    range: "0–25%",
+    description: "Well-known facts and names",
+  },
+  {
+    level: 2,
+    label: "Medium",
+    multiplier: 2,
+    range: "25–50%",
+    description: "Regular fan knowledge",
+  },
+  { level: 3, label: "Hard", multiplier: 3, range: "50–75%", description: "Deep sport knowledge" },
+  {
+    level: 4,
+    label: "Expert",
+    multiplier: 5,
+    range: "75–100%",
+    description: "Specialist and historic facts",
+  },
 ] as const;
 export type DifficultyLevel = (typeof DIFFICULTIES)[number]["level"];
 export const difficultyMeta = (level: number) =>
@@ -262,7 +291,11 @@ export async function submitGuess(args: {
 }
 
 /** Stateless validation against the answer key (used for guests and local battles). */
-export async function checkGuess(args: { gridId: string; cell: number; guess: string }): Promise<MoveResult> {
+export async function checkGuess(args: {
+  gridId: string;
+  cell: number;
+  guess: string;
+}): Promise<MoveResult> {
   const { data, error } = await supabase.rpc("fz_check_answer", {
     p_grid: args.gridId,
     p_cell: args.cell,
@@ -277,14 +310,19 @@ export async function checkGuess(args: { gridId: string; cell: number; guess: st
 export async function fetchGridById(id: string): Promise<GridPuzzle | null> {
   const { data, error } = await supabase
     .from("grids")
-    .select("id, difficulty, scheduled_for, row_criteria, column_criteria, sports!inner(id, slug, name, accent)")
+    .select(
+      "id, difficulty, scheduled_for, row_criteria, column_criteria, sports!inner(id, slug, name, accent)",
+    )
     .eq("id", id)
     .not("published_at", "is", null)
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
   const ids = [...data.row_criteria, ...data.column_criteria];
-  const { data: criteria, error: cErr } = await supabase.from("criteria").select("id, label").in("id", ids);
+  const { data: criteria, error: cErr } = await supabase
+    .from("criteria")
+    .select("id, label")
+    .in("id", ids);
   if (cErr) throw cErr;
   const byId = new Map((criteria ?? []).map((c) => [c.id, c.label]));
   return {
@@ -312,32 +350,6 @@ export async function generateEndlessGrid(args: {
   return data as string;
 }
 
-export type Owner = "p1" | "p2";
-const LINES = [
-  [0, 1, 2], [3, 4, 5], [6, 7, 8],
-  [0, 3, 6], [1, 4, 7], [2, 5, 8],
-  [0, 4, 8], [2, 4, 6],
-];
-/** Grid Battle win check: three claimed squares in a row, column or diagonal. */
-export function hasLine(owners: (Owner | undefined)[], who: Owner): boolean {
-  return LINES.some((line) => line.every((i) => owners[i] === who));
-}
-/** Simple tactical pick: win if possible, otherwise block, otherwise centre/random. */
-export function tacticalPick(owners: (Owner | undefined)[], me: Owner): number | null {
-  const free = owners.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
-  if (!free.length) return null;
-  const other: Owner = me === "p1" ? "p2" : "p1";
-  for (const who of [me, other]) {
-    for (const line of LINES) {
-      const mine = line.filter((i) => owners[i] === who).length;
-      const empty = line.filter((i) => !owners[i]);
-      if (mine === 2 && empty.length === 1) return empty[0]!;
-    }
-  }
-  if (!owners[4]) return 4;
-  return free[Math.floor(Math.random() * free.length)]!;
-}
-
 export async function fetchReveal(gridId: string): Promise<Record<number, string[]>> {
   const { data, error } = await supabase.rpc("fz_reveal", { p_grid: gridId });
   if (error) throw error;
@@ -353,19 +365,25 @@ export async function createRoom(gridId: string) {
 }
 
 export async function findRoom(code: string) {
-  const { data, error } = await supabase
-    .from("rooms")
-    .select("id, code, grid_id, grids!inner(sports!inner(slug))")
-    .eq("code", code.toUpperCase())
-    .maybeSingle();
+  // Exact-code lookup through a server-side helper; the rooms table itself is only
+  // readable by hosts, participants and public rooms.
+  const rpc = supabase.rpc.bind(supabase) as unknown as (
+    name: string,
+    args: Record<string, unknown>,
+  ) => PromiseLike<{
+    data: { id: string; code: string; grid_id: string; sport_slug: string }[] | null;
+    error: { message: string } | null;
+  }>;
+  const { data, error } = await rpc("fz_find_room", { p_code: code.toUpperCase() });
   if (error) throw error;
-  if (!data) return null;
-  const slug = (data.grids as unknown as { sports: { slug: string } }).sports.slug;
-  return { id: data.id, code: data.code, gridId: data.grid_id, sportSlug: slug };
+  const row = data?.[0];
+  if (!row) return null;
+  return { id: row.id, code: row.code, gridId: row.grid_id, sportSlug: row.sport_slug };
 }
 
 export type LeaderRow = {
   userId: string;
+  sportId: string;
   name: string;
   rating: number;
   played: number;
@@ -374,34 +392,42 @@ export type LeaderRow = {
   sport: string;
 };
 
-export async function fetchLeaderboard(sportId?: string): Promise<LeaderRow[]> {
-  let query = supabase
-    .from("player_ratings")
-    .select("user_id, rating, played, best_score, streak, sport_id, sports!inner(name)")
-    .order("rating", { ascending: false })
-    .limit(25);
-  if (sportId) query = query.eq("sport_id", sportId);
+/** Rank by server-recorded S1 values; strictly greater ratings determine shared rank. */
+export async function fetchRatingRank(rating: number, sportId?: string, signal?: AbortSignal) {
+  // Ratings are private per player; the server returns only the count of higher ratings.
+  let query = supabase.rpc("fz_rating_higher_count", {
+    p_season: CURRENT_RATING_SEASON, p_rating: rating, p_sport_id: (sportId ?? null) as unknown as string,
+  });
+  if (signal) query = query.abortSignal(signal);
+  const result = await query;
+  if (result.error) throw result.error;
+  return rankFromHigherCount(result.data);
+}
+
+export async function fetchLeaderboardPage(sportId: string | undefined, page: number, signal?: AbortSignal) {
+  const { from, to } = ratingPageRange(page);
+  // Ratings and profiles are private per player; the server returns display names and ranking fields only.
+  let query = supabase.rpc("fz_leaderboard_page", {
+    p_season: CURRENT_RATING_SEASON, p_sport_id: (sportId ?? null) as unknown as string,
+    p_offset: from, p_limit: to - from + 1,
+  });
+  if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
   if (error) throw error;
-  const rows = data ?? [];
-  const ids = [...new Set(rows.map((r) => r.user_id))];
-  const names = new Map<string, string>();
-  if (ids.length) {
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, display_name")
-      .in("id", ids);
-    for (const p of profiles ?? []) names.set(p.id, p.display_name ?? "Anonymous fan");
-  }
-  return rows.map((r) => ({
-    userId: r.user_id,
-    name: names.get(r.user_id) ?? "Anonymous fan",
-    rating: r.rating,
-    played: r.played,
-    bestScore: r.best_score,
-    streak: r.streak,
-    sport: (r.sports as unknown as { name: string }).name,
+  const { rows, hasNext } = splitRatingPage(data ?? [], page);
+  const firstRank = page > 1 && rows[0] ? await fetchRatingRank(rows[0].rating, sportId, signal) : 1;
+  // A changing leaderboard is not a transactional snapshot. Refuse an inconsistent page instead of inventing ranks.
+  if (firstRank === null || firstRank > from + 1) throw new Error("Ratings changed while loading. Refresh standings.");
+  const mapped = rows.map((row): LeaderRow => ({
+    userId: row.user_id, sportId: row.sport_id, name: row.display_name ?? "Anonymous fan",
+    rating: row.rating, played: row.played, bestScore: row.best_score, streak: row.streak,
+    sport: row.sport_name,
   }));
+  return { rows: mapped, ranks: pagedRatingRanks(mapped, page, firstRank), hasNext, namesUnavailable: false };
+}
+
+export async function fetchLeaderboard(sportId?: string): Promise<LeaderRow[]> {
+  return (await fetchLeaderboardPage(sportId, 1)).rows;
 }
 
 export async function fetchMyGame(gridId: string, userId: string, mode: PersistedMode = "daily") {
@@ -411,13 +437,15 @@ export async function fetchMyGame(gridId: string, userId: string, mode: Persiste
     .eq("grid_id", gridId)
     .eq("player_one", userId)
     .eq("mode", mode)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
   if (!game) return null;
   const { data: moves } = await supabase
     .from("game_moves")
     .select("cell_index, guess, accepted, athlete_id")
     .eq("game_id", game.id)
-    .order("created_at");
+    .order("id")
+    .throwOnError();
   return { ...game, moves: moves ?? [] };
 }
 
@@ -431,11 +459,32 @@ export type ScopeEntity = {
 };
 
 type ScopeKind = Database["public"]["Enums"]["scope_entity_kind"];
-const TEAM_KINDS: ScopeKind[] = ["team", "constructor", "manufacturer", "stable", "nation", "discipline", "country", "venue"];
-const PERSON_KINDS: ScopeKind[] = ["person", "player", "driver", "rider", "boxer", "fighter", "horse", "jockey"];
+const TEAM_KINDS: ScopeKind[] = [
+  "team",
+  "constructor",
+  "manufacturer",
+  "stable",
+  "nation",
+  "discipline",
+  "country",
+  "venue",
+];
+const PERSON_KINDS: ScopeKind[] = [
+  "person",
+  "player",
+  "driver",
+  "rider",
+  "boxer",
+  "fighter",
+  "horse",
+  "jockey",
+];
 
 /** Verified team-like or person-like scope entities for a sport (RLS hides unverified rows). */
-export async function fetchScopeEntities(sportId: string, kind: "team" | "person"): Promise<ScopeEntity[]> {
+export async function fetchScopeEntities(
+  sportId: string,
+  kind: "team" | "person",
+): Promise<ScopeEntity[]> {
   const { data, error } = await supabase
     .from("scope_entities")
     .select("id, kind, name, country_code")
@@ -443,17 +492,26 @@ export async function fetchScopeEntities(sportId: string, kind: "team" | "person
     .in("kind", kind === "team" ? TEAM_KINDS : PERSON_KINDS)
     .order("name");
   if (error) throw error;
-  return (data ?? []).map((r) => ({ id: r.id, kind: r.kind, name: r.name, countryCode: r.country_code }));
+  return (data ?? []).map((r) => ({
+    id: r.id,
+    kind: r.kind,
+    name: r.name,
+    countryCode: r.country_code,
+  }));
 }
 
 /** Sport-aware wording for the two scope pickers (F1 → drivers, horse racing → horses…). */
 export function entityLabels(sportSlug: string): { team: string; person: string } {
-  if (["f1", "nascar", "indycar"].includes(sportSlug)) return { team: "Team or constructor", person: "Driver" };
-  if (["motogp", "superbikes"].includes(sportSlug)) return { team: "Team or manufacturer", person: "Rider" };
-  if (sportSlug === "horse-racing") return { team: "Stable, trainer or nation", person: "Horse or jockey" };
+  if (["f1", "nascar", "indycar"].includes(sportSlug))
+    return { team: "Team or constructor", person: "Driver" };
+  if (["motogp", "superbikes"].includes(sportSlug))
+    return { team: "Team or manufacturer", person: "Rider" };
+  if (sportSlug === "horse-racing")
+    return { team: "Stable, trainer or nation", person: "Horse or jockey" };
   if (sportSlug === "boxing-pro") return { team: "Governing body or nation", person: "Boxer" };
   if (sportSlug === "ufc") return { team: "Division or nation", person: "Fighter" };
-  if (["golf", "tennis", "snooker", "darts"].includes(sportSlug)) return { team: "Tour, nation or event", person: "Player" };
+  if (["golf", "tennis", "snooker", "darts"].includes(sportSlug))
+    return { team: "Tour, nation or event", person: "Player" };
   if (sportSlug === "cricket") return { team: "Team, county or franchise", person: "Player" };
   return { team: "Team, club or nation", person: "Player" };
 }

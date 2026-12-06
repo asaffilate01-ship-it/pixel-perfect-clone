@@ -1,31 +1,48 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
+  AlertCircle,
   ArrowRight,
+  BookOpen,
   Clock,
   Gamepad2,
   Gem,
   Lock,
   Play,
   Radio,
+  RefreshCw,
   Search,
   Sparkles,
   Users,
+  X,
+  WifiOff,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
 import { useEntitlements } from "@/lib/entitlements";
-import {
-  GAME_ART,
-  GAME_FILTERS,
-  TONE_GRADIENT,
-  TONE_TEXT,
-  type GameArt,
-} from "@/lib/gameCatalog";
+import { useAuth } from "@/hooks/useAuth";
+import { ArcadeProgress } from "@/components/game/ArcadeProgress";
+import { useQuizPrefs } from "@/lib/quizPrefs";
+import { gridSportOrDefault } from "@/lib/playerJourney";
+import { Button } from "@/components/ui/button";
+import { GAME_ART, GAME_FILTERS, TONE_GRADIENT, TONE_TEXT, type GameArt } from "@/lib/gameCatalog";
 import statCards from "@/assets/games/stat-cards.jpg";
 
+type ArcadeFilter = (typeof GAME_FILTERS)[number]["key"];
+type ArcadeSearch = { category?: ArcadeFilter; q?: string };
+
+const practiceGames = [
+  { title: "Kit Pairs", href: "/practice/index.html", icon: WifiOff, description: "Match the shirts. Play solo or share one device with a second player.", tags: "football memory two players pass and play board", board: true },
+  { title: "Score School", href: "/practice/training.html", icon: BookOpen, description: "Practise scoring in cricket, basketball and darts with three drills per pack.", tags: "solo training maths", board: false },
+];
+
 export const Route = createFileRoute("/arcade")({
+  validateSearch: (raw: Record<string, unknown>): ArcadeSearch => {
+    const category = GAME_FILTERS.find(f => f.key === raw["category"])?.key;
+    const q = raw["q"];
+    return { ...(category && category !== "all" ? {category} : {}), ...(typeof q === "string" && q ? {q: q.slice(0,120)} : {}) };
+  },
   head: () => ({
     meta: [
       { title: "Tactical Arcade — Fanzeno" },
@@ -37,7 +54,7 @@ export const Route = createFileRoute("/arcade")({
       { property: "og:title", content: "Tactical Arcade — Fanzeno" },
       {
         property: "og:description",
-        content: "Twelve tactical sports games. Board games and Mastermind are live now.",
+        content: "Play sports trivia, tactical boards, quiz races and puzzle challenges.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -58,17 +75,23 @@ async function fetchGameModes() {
 
 type ModeRoute =
   | { to: "/arcade/connect-four" }
-  | { to: "/compete" }
+  | { to: "/arcade/higher-lower" }
+  | { to: "/arcade/crossword" }
+  | { to: "/modes/$sport"; params: { sport: string } }
   | { to: "/arcade/mastermind" }
   | { to: "/arcade/rooms" }
   | { to: "/arcade/quiz-race"; search: { game: "ludo" | "snakes" } }
   | {
       to: "/arcade/board";
-      search: { mode: "territory" | "501" | "connections" | "draft" | "bingo" };
+      search: {
+        mode: "territory" | "501" | "connections" | "draft" | "bingo" | "tower" | "cards";
+      };
     };
 
 const ROUTES: Record<string, ModeRoute> = {
-  "tic-tac-toe": { to: "/compete" },
+  "higher-lower": { to: "/arcade/higher-lower" },
+  "crossword-quiz": { to: "/arcade/crossword" },
+  "tic-tac-toe": { to: "/modes/$sport", params: { sport: "football" } },
   "connect-four": { to: "/arcade/connect-four" },
   "quiz-ludo": { to: "/arcade/quiz-race", search: { game: "ludo" } },
   "quiz-snakes-ladders": { to: "/arcade/quiz-race", search: { game: "snakes" } },
@@ -78,6 +101,8 @@ const ROUTES: Record<string, ModeRoute> = {
   connections: { to: "/arcade/board", search: { mode: "connections" } },
   "draft-xi": { to: "/arcade/board", search: { mode: "draft" } },
   bingo: { to: "/arcade/board", search: { mode: "bingo" } },
+  "category-tower": { to: "/arcade/board", search: { mode: "tower" } },
+  "stat-cards": { to: "/arcade/board", search: { mode: "cards" } },
 };
 
 const FALLBACK_ART: GameArt = {
@@ -90,10 +115,25 @@ const FALLBACK_ART: GameArt = {
 };
 
 function Arcade() {
-  const { data, isLoading } = useQuery({ queryKey: ["game-modes"], queryFn: fetchGameModes });
-  const { pro } = useEntitlements();
-  const [filter, setFilter] = useState<(typeof GAME_FILTERS)[number]["key"]>("all");
-  const [q, setQ] = useState("");
+  const {category: filter = "all", q = ""} = Route.useSearch();
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
+    queryKey: ["game-modes"],
+    queryFn: fetchGameModes,
+    enabled: filter !== "offline",
+  });
+  const { pro, loading: membershipLoading, error: membershipError, retry: retryMembership } = useEntitlements();
+  const { prefs } = useQuizPrefs();
+  const { user, loading: authLoading } = useAuth();
+  const gridSport = gridSportOrDefault(prefs.sport);
+  const navigate = Route.useNavigate();
+  const setFilter = (category: ArcadeFilter) => void navigate({search: q ? {category, q} : {category}, resetScroll: false});
+  const setQ = (value: string) => void navigate({search: {category: filter, q: value}, replace: true, resetScroll: false});
+  const offlineOnly = filter === "offline";
+  const needle = q.trim().toLowerCase();
+  const practice = practiceGames.filter(game =>
+    (["all","free","solo","offline"].includes(filter) || (filter === "board" && game.board)) &&
+    `${game.title} ${game.description} ${game.tags} offline practice free`.toLowerCase().includes(needle)
+  );
 
   const modes = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -116,6 +156,9 @@ function Arcade() {
   }, [data, filter, q]);
 
   const liveCount = (data ?? []).filter((m) => ROUTES[m.slug]).length;
+  const filtersActive = filter !== "all" || q.trim().length > 0;
+  const catalogueFailed = isError && !data;
+  const clearFilters = () => void navigate({search: {}, resetScroll: false});
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:py-10">
@@ -124,19 +167,33 @@ function Arcade() {
           <p className="eyebrow">Fanzeno arcade</p>
           <h1 className="mt-3 text-5xl">Pick a game</h1>
           <p className="mt-3 max-w-lg text-sm text-muted-foreground">
-            Every move is a verified sports answer. {liveCount} games live now, more on the way.
+            {liveCount > 0 ? `Explore ${liveCount} arcade modes` : "Explore the arcade"}, from
+            verified questions to casual practice puzzles.
           </p>
         </div>
-        <Gamepad2 className="hidden size-10 text-primary sm:block" />
+        <Button asChild variant="outline" className="shrink-0">
+          <Link to="/arcade/rules">
+            <BookOpen className="size-4" /> <span className="hidden sm:inline">How to play</span>
+            <span className="sm:hidden">Rules</span>
+          </Link>
+        </Button>
       </div>
 
+      <nav className="play-lanes" aria-label="Play options">
+        <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
+      </nav>
+      {user && !authLoading && !offlineOnly && <ArcadeProgress key={user.id} userId={user.id} compact />}
       <TopAdBanner placement="arcade" />
       <SideAdRail placement="arcade" />
 
       {/* Filter bar */}
       <div className="sticky top-16 z-20 -mx-4 mt-6 border-y border-border bg-background/85 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-1 flex-wrap gap-1.5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div
+            role="group"
+            aria-label="Filter arcade games"
+            className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+          >
             {GAME_FILTERS.map((f) => {
               const on = f.key === filter;
               return (
@@ -145,7 +202,7 @@ function Arcade() {
                   type="button"
                   aria-pressed={on}
                   onClick={() => setFilter(f.key)}
-                  className={`rounded-full border px-3.5 py-1.5 text-[0.64rem] font-black uppercase tracking-[0.12em] transition-colors ${
+                  className={`min-h-11 shrink-0 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-bold uppercase tracking-[0.08em] transition-colors ${
                     on
                       ? f.key === "pro"
                         ? "border-gold bg-gold text-gold-foreground"
@@ -163,40 +220,88 @@ function Arcade() {
           <label className="relative block w-full sm:w-56">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
+              type="search"
+              maxLength={120}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search games"
               aria-label="Search games"
-              className="h-10 w-full rounded-xl border border-border bg-surface/60 pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"
+              className="h-11 w-full rounded-xl border border-border bg-surface/60 pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:border-primary"
             />
           </label>
         </div>
       </div>
 
-      {!pro && (
+      {membershipError && <div role="alert" className="panel mt-5 flex flex-wrap items-center justify-between gap-3 p-4 text-sm">Membership verification unavailable. Free games are still available.<Button variant="outline" onClick={retryMembership}>Retry membership</Button></div>}
+      {!pro && !membershipLoading && !membershipError && (
         <Link
           to="/upgrade"
           className="mt-5 flex items-center gap-3 rounded-2xl border border-gold/40 bg-gold/8 p-4 text-xs text-gold/90 hover:border-gold"
         >
           <Gem className="size-4 shrink-0 text-gold" />
           <span>
-            <span className="font-black uppercase tracking-[0.14em]">Fanzeno Pro</span> unlocks Quiz
-            Ludo, Sports Mastermind and every premium game — one payment, lifetime.
+            <span className="font-black uppercase tracking-[0.14em]">Fanzeno Pro</span> includes
+            premium arcade modes for existing members. New lifetime purchases are coming soon.
           </span>
           <ArrowRight className="ml-auto size-4 shrink-0" />
         </Link>
       )}
 
+      {(offlineOnly || (!catalogueFailed && !isLoading)) && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <p role="status" aria-live="polite" className="text-xs font-semibold text-muted-foreground">
+            Showing {modes.length + practice.length} of {practiceGames.length + (offlineOnly ? 0 : (data?.length ?? 0))} {offlineOnly ? "offline games" : "games"}
+          </p>
+          {filtersActive && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10"
+            >
+              <X className="size-4" aria-hidden /> Clear filters
+            </button>
+          )}
+        </div>
+      )}
+
+      {!offlineOnly && catalogueFailed && (
+        <div role="alert" className="panel mt-6 flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="mt-0.5 size-5 shrink-0 text-gold" aria-hidden />
+            <div>
+              <p className="font-semibold">Couldn&apos;t load the arcade catalogue</p>
+              <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again. Your game progress hasn&apos;t been changed.</p>
+            </div>
+          </div>
+          <Button variant="outline" disabled={isFetching} onClick={() => void refetch()}>
+            <RefreshCw className="size-4" aria-hidden /> Try again
+          </Button>
+        </div>
+      )}
+      {!offlineOnly && isError && data && (
+        <p role="status" className="mt-3 text-xs text-gold">Unable to refresh right now. Showing the last loaded games.</p>
+      )}
+
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {isLoading &&
+        {practice.map(({title, href, description, icon: Icon}) => (
+          <a key={href} href={href} className="panel group flex flex-col gap-3 border-primary/25 bg-gradient-to-br from-primary/10 to-surface p-5 hover:border-primary">
+            <div className="flex items-center justify-between gap-2 text-sm font-semibold text-primary"><Icon className="size-5" aria-hidden/>Offline practice</div>
+            <h2 className="font-display text-3xl">{title}</h2>
+            <p className="flex-1 text-sm text-muted-foreground">{description}</p>
+            <span className="flex items-center justify-between font-bold">Play free <ArrowRight className="size-4" aria-hidden/></span>
+          </a>
+        ))}
+        {!offlineOnly && isLoading && !data &&
           Array.from({ length: 6 }, (_, i) => (
-            <div key={i} className="panel h-72 animate-pulse" aria-hidden />
+            <div key={i} className="panel h-72 motion-safe:animate-pulse" aria-hidden />
           ))}
         {modes.map((mode) => {
           const art = GAME_ART[mode.slug] ?? FALLBACK_ART;
           const isPro = mode.access_tier === "pro";
           const locked = isPro && !pro;
-          const route = ROUTES[mode.slug];
+          const route: ModeRoute | undefined = mode.slug === "tic-tac-toe"
+            ? { to: "/modes/$sport", params: { sport: gridSport } }
+            : ROUTES[mode.slug];
           const playable = !!route;
           const players =
             mode.min_players === mode.max_players
@@ -214,12 +319,12 @@ function Arcade() {
                   width={768}
                   height={512}
                   loading="lazy"
-                  className={`absolute inset-0 size-full object-cover opacity-20 mix-blend-overlay transition-transform duration-500 ${
-                    playable ? "group-hover:scale-105" : "saturate-50"
+                  className={`absolute inset-0 size-full object-cover opacity-95 motion-safe:transition-transform motion-safe:duration-500 ${
+                    playable ? "motion-safe:group-hover:scale-105" : "saturate-50"
                   }`}
                 />
-                <span className="absolute inset-0 flex items-center justify-center">
-                  <GameIcon className={`size-20 ${TONE_TEXT[art.tone]}`} />
+                <span className="absolute bottom-2 right-3 z-10 grid size-8 place-items-center rounded-full border border-white/15 bg-background/80">
+                  <GameIcon className={`size-4 ${TONE_TEXT[art.tone]}`} />
                 </span>
                 <span className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-card to-transparent" />
                 <span className="absolute left-3 top-3 flex gap-1.5">
@@ -242,7 +347,9 @@ function Arcade() {
                 )}
               </span>
               <span className="flex flex-1 flex-col p-4 pt-2">
-                <span className="font-display text-2xl leading-none tracking-wide">{mode.name}</span>
+                <span className="font-display text-2xl leading-none tracking-wide">
+                  {mode.name}
+                </span>
                 <span className="mt-1.5 line-clamp-2 flex-1 text-xs text-muted-foreground">
                   {mode.description}
                 </span>
@@ -253,7 +360,7 @@ function Arcade() {
                   <span className="inline-flex items-center gap-1">
                     <Clock className="size-3" /> {art.time}
                   </span>
-                  <span>{art.kindLabel}</span>
+                  <span>{mode.slug === "tic-tac-toe" ? `${art.kindLabel} · ${gridSport.toUpperCase()}` : art.kindLabel}</span>
                 </span>
                 <span
                   className={`mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-xl text-xs font-black uppercase tracking-[0.16em] transition-colors ${
@@ -265,10 +372,10 @@ function Arcade() {
                   }`}
                 >
                   {!playable ? (
-                    "Notify me"
+                    "Coming later"
                   ) : locked ? (
                     <>
-                      <Gem className="size-3.5" /> Unlock with Pro
+                      <Gem className="size-3.5" /> {membershipLoading ? "Checking membership" : membershipError ? "Verify membership" : "Pro members only"}
                     </>
                   ) : (
                     <>
@@ -282,7 +389,7 @@ function Arcade() {
 
           const cls = `game-card group relative flex flex-col overflow-hidden p-0 text-left transition-all ${
             playable
-              ? "hover:-translate-y-1 hover:border-primary/40 hover:shadow-xl hover:shadow-black/40 active:scale-[0.99]"
+              ? "motion-safe:hover:-translate-y-1 hover:border-primary/40 hover:shadow-xl hover:shadow-black/40 motion-safe:active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-primary"
               : "opacity-75"
           }`;
           if (!route) {
@@ -299,7 +406,9 @@ function Arcade() {
               </Link>
             );
           }
-          return "search" in route ? (
+          return "params" in route ? (
+            <Link key={mode.slug} {...route} className={cls}>{body}</Link>
+          ) : "search" in route ? (
             <Link key={mode.slug} to={route.to} search={route.search as never} className={cls}>
               {body}
             </Link>
@@ -309,34 +418,35 @@ function Arcade() {
             </Link>
           );
         })}
-        {!isLoading && modes.length === 0 && (
-          <p className="col-span-full rounded-2xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-            No games match that filter yet.
-          </p>
+        {(offlineOnly || (!isLoading && !catalogueFailed)) && practice.length + modes.length === 0 && (
+          <div className="col-span-full rounded-2xl border border-dashed border-border p-8 text-center sm:p-10">
+            <p className="font-display text-2xl text-foreground">
+              {filtersActive ? "No matching games" : "No games are available right now"}
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {filtersActive ? "Try another category or clear your search." : "The arcade catalogue is empty. Please check back later."}
+            </p>
+            {filtersActive && (
+              <Button type="button" variant="outline" className="mt-4" onClick={clearFilters}>
+                Show all games
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
-      <Link
-        to="/arcade/rooms"
-        className="mt-8 flex items-center gap-4 rounded-2xl border border-primary/40 bg-primary/8 p-5 transition-colors hover:border-primary"
-      >
-        <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary/15">
-          <Radio className="size-5 text-primary" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-display text-2xl">Play friends online</span>
-          <span className="block text-xs text-muted-foreground">
-            Host a private room for Quiz Ludo, Snakes &amp; Ladders or Mastermind, or hit random
-            matchmaking. Friends join by code on their own devices.
-          </span>
-        </span>
-        <ArrowRight className="size-4 shrink-0 text-primary" />
-      </Link>
+
     </div>
   );
 }
 
-function Badge({ tone, children }: { tone: "primary" | "gold" | "muted"; children: React.ReactNode }) {
+function Badge({
+  tone,
+  children,
+}: {
+  tone: "primary" | "gold" | "muted";
+  children: React.ReactNode;
+}) {
   const cls =
     tone === "gold"
       ? "border-gold/50 bg-gold/90 text-gold-foreground"

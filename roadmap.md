@@ -42,7 +42,6 @@
   `nextFairQuestion` / `submitArcadeAnswer`, 18 seeded verified questions; "Quiz form" on profile
 
 ## Open
-- Arcade presence heartbeat + reconnect UI (table + realtime exist; no client heartbeat yet)
 - Online Quiz Ludo races a single token per player (local mode keeps four tokens + captures)
 - Question bank authoring/calibration review in admin (18 starter questions only)
 - Stripe checkout for the £4.99 lifetime ad-free pass
@@ -62,6 +61,7 @@
 
 ## Done (Sep 4 UI pass)
 - Games UI/UX overhaul: consistent game cards with proper icons across Arcade hub, modes and boards
+- 3D-styled physical boards (Connect Four, Ludo, Snakes, dartboard 501, wooden tic-tac-toe, Mastermind studio, felt Bingo card); fixed question loader getting stuck on "Picking a fair question…"
   (refs: National Lottery instant-win games grid, Dribbble sport-quiz UI). No team logos or player photos (copyright).
 - Simpler sport / sport-category filtering UX (home sport picker + /filters page): clear chips, search, grouped categories
 - Sport hierarchy: Sport (American Football, Basketball…) → League/competition (NFL, CFL, NCAA / NBA, NCAA, EuroBasket, FIBA Worlds, Olympics) → categories
@@ -69,4 +69,27 @@
 - Fixed guest data loading: RLS helper functions re-granted to anon
 
 ## In progress
-- In-game UI/UX polish: boards and play screens need stronger icons, avatars, colour hierarchy, and game-card feel inspired by the National Lottery instant-win grid and Dribbble sport-quiz references; avoid team logos or player likenesses (copyright).
+- In-game UI/UX polish: boards and play screens need stronger icons, avatars, colour hierarchy, and game-card feel inspired by the National Lottery instant-win grid and Dribbble sport-quiz references (user to share links); avoid team logos or player likenesses (copyright).
+- Confirm final colour-scheme direction with user (currently dark pitch-green + mint primary + gold rewards).
+
+## Done (Sep 4 data/account)
+- Unlocked Fanzeno Pro for the testfan account only so every game can be tested; all other accounts keep the normal Pro gates.
+
+- [x] Home page: replace full sport grid with cascading dropdown selection (sport -> category -> sub-category)
+- [x] Apply migration 20260904183000_answer_challenge_workflow.sql to live DB
+- [x] Fix editDistance strict-index typecheck errors
+
+- [ ] 3D-look, realistic game boards for all arcade games (Ludo, Connect 4, 501 darts, tic-tac-toe, Snakes, Mastermind, boards)
+- [x] Investigate: rooms cannot be opened/set up; confirm testfan has Pro access to all games
+
+## Done (Sep 4 evening snapshot fold-in)
+- Atomic create/join/leave room RPCs (`create_arcade_room`, `join_arcade_room`, `leave_arcade_room`) applied live; fixed `gen_random_bytes` schema + unbound `rpc` call
+- Arcade presence heartbeat (`useArcadePresence`) with online dots + reconnect banner in lobby, Quiz Race and Mastermind
+- `/auth?next=` redirect back to rooms after sign-in
+
+## Done (Sep 5 phase merge)
+- Higher or Lower game registered live; question quality depth phase 1 applied (40 new sourced questions across 10 sports, editorial difficulty + play-based recalibration, staff pool-readiness report, 18 unsourced legacy questions parked for review)
+
+- [x] 2026-09-05: batch-audit migration applied live (batch blocked 96/1000); two-device room create/join proven; fixed entitlements typecheck
+
+- [x] 2026-09-05: 3D crossword board (wooden frame, ivory tiles), chunky Higher/Lower cards + buttons; fixed Higher/Lower load glitch

@@ -9,6 +9,7 @@ import {
   Layers,
   LayoutGrid,
   Link,
+  Puzzle,
   Target,
   Trophy,
   Users,
@@ -43,6 +44,15 @@ export type GameArt = {
 };
 
 export const GAME_ART: Record<string, GameArt> = {
+  "higher-lower": {
+    art: statCards,
+    icon: ArrowUpDown,
+    tone: "accent",
+    kind: "solo",
+    kindLabel: "Higher or lower",
+    time: "3 min",
+    isNew: true,
+  },
   "tic-tac-toe": {
     art: ticTacToe,
     icon: Grid3x3,
@@ -96,8 +106,8 @@ export const GAME_ART: Record<string, GameArt> = {
     art: categoryTower,
     icon: Layers,
     tone: "secondary",
-    kind: "live",
-    kindLabel: "1v1 climb",
+    kind: "solo",
+    kindLabel: "Quiz climb",
     time: "10 min",
   },
   "sports-501": {
@@ -116,6 +126,15 @@ export const GAME_ART: Record<string, GameArt> = {
     kind: "solo",
     kindLabel: "Logic puzzle",
     time: "4 min",
+    isNew: true,
+  },
+  "crossword-quiz": {
+    art: connections,
+    icon: Puzzle,
+    tone: "primary",
+    kind: "solo",
+    kindLabel: "Clue puzzle",
+    time: "6 min",
     isNew: true,
   },
   "draft-xi": {
@@ -149,8 +168,8 @@ export const GAME_ART: Record<string, GameArt> = {
 export const TONE_TEXT: Record<GameTone, string> = {
   primary: "text-primary",
   gold: "text-gold",
-  accent: "text-accent",
-  secondary: "text-secondary",
+  accent: "text-foreground",
+  secondary: "text-muted-foreground",
   destructive: "text-destructive",
 };
 
@@ -162,8 +181,9 @@ export const TONE_GRADIENT: Record<GameTone, string> = {
   destructive: "from-destructive/15 to-surface-strong",
 };
 
-export const GAME_FILTERS: { key: "all" | "free" | "pro" | GameKind | "new"; label: string }[] = [
+export const GAME_FILTERS: { key: "all" | "free" | "pro" | GameKind | "new" | "offline"; label: string }[] = [
   { key: "all", label: "All games" },
+  { key: "offline", label: "Offline practice" },
   { key: "new", label: "New" },
   { key: "free", label: "Free" },
   { key: "pro", label: "Pro" },
