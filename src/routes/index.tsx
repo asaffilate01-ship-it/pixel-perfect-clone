@@ -16,6 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 import { GridDisplay } from "@/components/game/GridDisplay";
+import { ResumePlay } from "@/components/game/ResumePlay";
 import { fetchSports } from "@/lib/fanzeno";
 import { SportCascadePicker } from "@/components/game/SportCascadePicker";
 import { scopeLabel, useQuizPrefs } from "@/lib/quizPrefs";
@@ -47,7 +48,7 @@ function Home() {
   const navigate = useNavigate();
   const { data: sports } = useQuery({ queryKey: ["sports"], queryFn: fetchSports });
   const { prefs, hydrated, setPrefs } = useQuizPrefs();
-  const { user, onboarded } = useAuth();
+  const { user, onboarded, loading: authLoading } = useAuth();
   const [sport, setSportLocal] = useState("football");
   useEffect(() => {
     if (hydrated) setSportLocal(prefs.sport);
@@ -117,6 +118,8 @@ function Home() {
         </div>
         <GridDisplay />
       </section>
+
+      {user && !authLoading && <ResumePlay key={user.id} userId={user.id} />}
 
       <nav aria-label="Choose how to play" className="play-lanes">
         <Link to="/clue/$sport" params={{ sport }} className="play-lane">

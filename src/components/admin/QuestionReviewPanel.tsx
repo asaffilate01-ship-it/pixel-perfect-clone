@@ -5,6 +5,7 @@ import { BookOpenCheck, Check, ExternalLink, Flag, Gem, ShieldCheck, Undo2, X } 
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { QuestionDraftPreflight } from "@/components/admin/QuestionDraftPreflight";
 
 type Status = "pending" | "verified";
 
@@ -139,6 +140,7 @@ export function QuestionReviewPanel() {
 
   return (
     <>
+      <QuestionDraftPreflight />
       <div className="panel mt-5 divide-y divide-border/70">
         <div className="flex items-center gap-2 px-5 py-3.5">
           <Flag className="size-4 text-gold" />

@@ -48,7 +48,7 @@ export function useArcadePresence(roomId: string | undefined, userId: string | u
   const [connection] = useState(connectionId);
   const [now, setNow] = useState(Date.now());
   const [writeFailed, setWriteFailed] = useState(true);
-  const queryKey = ["arcade-presence", roomId] as const;
+  const queryKey = ["arcade-presence", roomId, userId] as const;
   const { data = [], isError } = useQuery({
     queryKey,
     queryFn: () => fetchPresence(roomId!),
