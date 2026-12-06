@@ -75,3 +75,11 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -f tests/sql/grid_review_explanations.sql
+      - name: Verify private arcade progression and scoring access
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/private_arcade_progress.sql
+      - name: Verify private profiles and rating projections
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/private_profiles_ratings.sql

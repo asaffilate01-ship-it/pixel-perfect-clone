@@ -103,5 +103,11 @@ async def audit_competitive_hub() -> CheckResult:
     return await run_check("--experimental-strip-types", "--test", "tests/competitiveHub.test.mjs", "tests/competitivePaging.test.mjs")
 
 
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def audit_private_progression() -> CheckResult:
+    """Check local progression and authentication-aware standings rules; no player data is read or written."""
+    return await run_check("--experimental-strip-types", "--test", "tests/privateProgression.test.mjs")
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")
