@@ -97,5 +97,11 @@ async def preflight_question_draft(draft: DraftInput) -> DraftPreflight:
     return DraftPreflight.model_validate(json.loads(stdout))
 
 
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def audit_competitive_hub() -> CheckResult:
+    """Run local ranking, competition-date, invitation and rematch setup regression tests. No account or score is modified."""
+    return await run_check("--experimental-strip-types", "--test", "tests/competitiveHub.test.mjs")
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")

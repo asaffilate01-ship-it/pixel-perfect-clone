@@ -18,6 +18,7 @@ import { ConnectionBanner, PresenceDot } from "@/components/game/RoomPresence";
 import { useArcadePresence } from "@/hooks/useArcadePresence";
 import { canEditRoomSeat, isArcadeRoomComplete, isRoomSeatReady } from "@/lib/roomLifecycle";
 import { canResumeRoom, createActionGate } from "@/lib/resumePlay";
+import { parseRoomLaunch } from "@/lib/playerJourney";
 
 export const Route = createFileRoute("/arcade_/rooms_/$id")({
   head: () => ({
@@ -257,7 +258,8 @@ function RoomLobbySession() {
           )}
         </section>
         <div className="mt-4 flex flex-wrap gap-3">
-          <Button asChild><Link to="/arcade/rooms">Browse rooms</Link></Button>
+          {completed && me && !playersError && <Button asChild><Link to="/arcade/rooms" search={parseRoomLaunch({mode:room.mode_slug,difficulty:room.difficulty,players:room.settings?.max_players})}>Play again with same setup</Link></Button>}
+          <Button variant={completed && me ? "outline" : "default"} asChild><Link to="/arcade/rooms">Browse rooms</Link></Button>
           <Button variant="outline" asChild><Link to="/profile">Player profile</Link></Button>
         </div>
       </Shell>
