@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { CURRENT_RATING_SEASON, ratingPageRange, splitRatingPage, rankFromHigherCount, pagedRatingRanks } from "@/lib/competitiveHub";
 
 export type Sport = {
   id: string;
@@ -391,12 +392,22 @@ export type LeaderRow = {
   sport: string;
 };
 
+/** Rank by server-recorded S1 values; strictly greater ratings determine shared rank. */
+export async function fetchRatingRank(rating: number, sportId?: string, signal?: AbortSignal) {
+  let query = supabase.from("player_ratings").select("user_id", { head: true, count: "exact" })
+    .eq("season", CURRENT_RATING_SEASON).gt("rating", rating);
+  if (sportId) query = query.eq("sport_id", sportId);
+  if (signal) query = query.abortSignal(signal);
+  const result = await query;
+  if (result.error) throw result.error;
+  return rankFromHigherCount(result.count);
+}
+
 export async function fetchLeaderboardPage(sportId: string | undefined, page: number, signal?: AbortSignal) {
-  const { GRID_RATING_SEASON, rankPageRange, splitRankPage } = await import("@/lib/competitiveView");
-  const { from, to } = rankPageRange(page);
+  const { from, to } = ratingPageRange(page);
   let query = supabase.from("player_ratings")
     .select("user_id, rating, played, best_score, streak, sport_id, sports!inner(name)")
-    .eq("season", GRID_RATING_SEASON)
+    .eq("season", CURRENT_RATING_SEASON)
     .order("rating", { ascending: false })
     .order("user_id", { ascending: true })
     .order("sport_id", { ascending: true })
@@ -405,7 +416,10 @@ export async function fetchLeaderboardPage(sportId: string | undefined, page: nu
   if (signal) query = query.abortSignal(signal);
   const { data, error } = await query;
   if (error) throw error;
-  const { rows, hasNext } = splitRankPage(data ?? [], page);
+  const { rows, hasNext } = splitRatingPage(data ?? [], page);
+  const firstRank = page > 1 && rows[0] ? await fetchRatingRank(rows[0].rating, sportId, signal) : 1;
+  // A changing leaderboard is not a transactional snapshot. Refuse an inconsistent page instead of inventing ranks.
+  if (firstRank === null || firstRank > from + 1) throw new Error("Ratings changed while loading. Refresh standings.");
   const names = new Map<string, string>();
   let namesUnavailable = false;
   if (rows.length) {
@@ -415,48 +429,16 @@ export async function fetchLeaderboardPage(sportId: string | undefined, page: nu
     namesUnavailable = !!result.error;
     for (const person of result.data ?? []) names.set(person.id, person.display_name ?? "Anonymous fan");
   }
-  return {
-    rows: rows.map((row): LeaderRow => ({
-      userId: row.user_id,
-      sportId: row.sport_id,
-      name: names.get(row.user_id) ?? "Anonymous fan",
-      rating: row.rating,
-      played: row.played,
-      bestScore: row.best_score,
-      streak: row.streak,
-      sport: (row.sports as unknown as { name: string }).name,
-    })),
-    hasNext,
-    namesUnavailable,
-  };
+  const mapped = rows.map((row): LeaderRow => ({
+    userId: row.user_id, sportId: row.sport_id, name: names.get(row.user_id) ?? "Anonymous fan",
+    rating: row.rating, played: row.played, bestScore: row.best_score, streak: row.streak,
+    sport: (row.sports as unknown as { name: string }).name,
+  }));
+  return { rows: mapped, ranks: pagedRatingRanks(mapped, page, firstRank), hasNext, namesUnavailable };
 }
 
-/** Keep the existing first-page helper available for older callers. */
 export async function fetchLeaderboard(sportId?: string): Promise<LeaderRow[]> {
   return (await fetchLeaderboardPage(sportId, 1)).rows;
-}
-
-export async function fetchPersonalRatings(userId: string, sportId?: string, signal?: AbortSignal) {
-  const { GRID_RATING_SEASON, rankFromHigherCount } = await import("@/lib/competitiveView");
-  let query = supabase.from("player_ratings")
-    .select("sport_id,rating,played,best_score,streak,sports!inner(name)")
-    .eq("season", GRID_RATING_SEASON).eq("user_id", userId)
-    .order("rating", { ascending: false }).order("sport_id", { ascending: true });
-  if (sportId) query = query.eq("sport_id", sportId);
-  if (signal) query = query.abortSignal(signal);
-  const { data, error } = await query;
-  if (error) throw error;
-  const rows = data ?? [];
-  let rank: number | null = null;
-  if (sportId && rows[0]) {
-    let higher = supabase.from("player_ratings").select("user_id", { head: true, count: "exact" })
-      .eq("season", GRID_RATING_SEASON).eq("sport_id", sportId).gt("rating", rows[0].rating);
-    if (signal) higher = higher.abortSignal(signal);
-    const result = await higher;
-    if (result.error) throw result.error;
-    rank = rankFromHigherCount(result.count);
-  }
-  return { rows, rank };
 }
 
 export async function fetchMyGame(gridId: string, userId: string, mode: PersistedMode = "daily") {

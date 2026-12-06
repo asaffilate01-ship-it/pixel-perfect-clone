@@ -24,9 +24,9 @@ import { arcadeRoomAction } from "@/lib/arcadeRooms.functions";
 import { useAuth } from "@/hooks/useAuth";
 import { useEntitlements } from "@/lib/entitlements";
 import { useQuizPrefs } from "@/lib/quizPrefs";
-import { parseRoomLaunch, roomReturnPath } from "@/lib/playerJourney";
+import { parseRoomLaunch, roomReturnPath, type RoomLaunch, type RoomMode } from "@/lib/playerJourney";
 
-type Search = { code?: string; sport?: string; difficulty?: number };
+type Search = RoomLaunch & { code?: string };
 
 export const Route = createFileRoute("/arcade_/rooms")({
   validateSearch: (raw: Record<string, unknown>): Search => ({
@@ -75,9 +75,11 @@ function RoomsPage() {
   const navigate = useNavigate();
   const { user, loading } = useAuth();
   const { pro, loading: membershipLoading, error: membershipError, retry: retryMembership } = useEntitlements();
-  const [mode, setMode] = useState<(typeof MODES)[number]["slug"]>("quiz-snakes-ladders");
-  const [players, setPlayers] = useState(4);
-  const { code: invited, sport: requestedSport, difficulty: requestedDifficulty } = Route.useSearch();
+  const { code: invited, sport: requestedSport, difficulty: requestedDifficulty, mode: requestedMode, players: requestedPlayers } = Route.useSearch();
+  const [chosenMode, setMode] = useState<RoomMode | null>(null);
+  const [chosenPlayers, setPlayers] = useState<number | null>(null);
+  const mode = chosenMode ?? requestedMode ?? "quiz-snakes-ladders";
+  const players = chosenPlayers ?? requestedPlayers ?? 4;
   const { prefs } = useQuizPrefs();
   const [chosenDifficulty, setDifficulty] = useState<number | null>(null);
   const difficulty = chosenDifficulty ?? requestedDifficulty ?? 2;
@@ -131,7 +133,7 @@ function RoomsPage() {
     }
     setJoinError("");
     if (!user) {
-      await navigate({ to: "/auth", search: { next: roomReturnPath(matchSport, difficulty, clean) } });
+      await navigate({ to: "/auth", search: { next: roomReturnPath(matchSport, difficulty, clean, mode, players) } });
       return;
     }
     if (!actionGate.acquire()) return;
@@ -232,7 +234,7 @@ function RoomsPage() {
             in.
           </p>
           <Button asChild className="mt-4">
-            <Link to="/auth" search={{ next: roomReturnPath(matchSport, difficulty, code) }}>
+            <Link to="/auth" search={{ next: roomReturnPath(matchSport, difficulty, code, mode, players) }}>
               Sign in to play online
             </Link>
           </Button>
@@ -274,6 +276,7 @@ function RoomsPage() {
         </p>
       </div>
 
+      {requestedMode && <p role="status" className="mt-5 rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm">Previous game setup loaded. Creating a room starts a fresh match with a new invite code; previous opponents are not automatically added.</p>}
       <Label>Create a room</Label>
       <div className="space-y-2">
         {MODES.map((m) => {
@@ -384,7 +387,7 @@ function RoomsPage() {
       {user && selected.pro && membershipError && <p role="alert" className="mt-4 text-sm">Membership could not be checked. <button type="button" className="min-h-11 text-primary underline" onClick={retryMembership}>Retry membership</button></p>}
       {!loading && !user ? (
         <Button asChild size="lg" className="mt-6 w-full font-bold uppercase tracking-[0.14em]">
-          <Link to="/auth" search={{ next: roomReturnPath(matchSport, difficulty, code) }}>
+          <Link to="/auth" search={{ next: roomReturnPath(matchSport, difficulty, code, mode, players) }}>
             Sign in to host a room <ArrowRight className="size-4" />
           </Link>
         </Button>

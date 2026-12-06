@@ -1,4 +1,5 @@
 import { DailyGridArchive } from "@/components/game/DailyGridArchive";
+import { gridSignInPath } from "@/lib/competitiveHub";
 import { GridAnswerReport } from "@/components/game/GridAnswerReport";
 import { rejectedGuesses, reportSquare } from "@/lib/gridReports";
 import { hasLine, pickCpuAnswer, type Owner } from "@/lib/gridCpu";
@@ -490,10 +491,10 @@ function PlayPage() {
       {!user && !battle && (
         <div className="panel mt-5 flex flex-wrap items-center gap-3 p-4 text-sm">
           <span className="text-muted-foreground">
-            Playing as a guest — sign in to save streaks, points and ranks.
+            Playing as a guest — sign in to save your next attempt, streaks, points and ranks. Guest moves are not transferred.
           </span>
           <Button asChild size="sm" variant="outline" className="ml-auto">
-            <Link to="/auth" search={{ next: "/play/" + encodeURIComponent(sport) + "?" + new URLSearchParams({ grid: grid.id, mode, difficulty: String(difficulty) }).toString() }}>Sign in</Link>
+            <Link to="/auth" search={{next: grid ? gridSignInPath(sport,grid.id,mode === "endless" ? "endless" : "daily") : "/"}}>Sign in</Link>
           </Button>
         </div>
       )}

@@ -98,9 +98,9 @@ async def preflight_question_draft(draft: DraftInput) -> DraftPreflight:
 
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
-async def audit_competitive_navigation() -> CheckResult:
-    """Run local rank paging, competition selection, integrity display and invitation validation regressions."""
-    return await run_check("--experimental-strip-types", "--test", "tests/competitiveView.test.mjs")
+async def audit_competitive_hub() -> CheckResult:
+    """Run local ranking, competition-date, invitation and rematch setup regression tests. No account or score is modified."""
+    return await run_check("--experimental-strip-types", "--test", "tests/competitiveHub.test.mjs", "tests/competitivePaging.test.mjs")
 
 
 if __name__ == "__main__":
