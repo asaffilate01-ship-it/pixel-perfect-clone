@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
+import { CURRENT_RATING_SEASON, RATING_PAGE_SIZE } from "@/lib/competitiveHub";
 
 export type Sport = {
   id: string;
@@ -382,6 +383,7 @@ export async function findRoom(code: string) {
 
 export type LeaderRow = {
   userId: string;
+  sportId: string;
   name: string;
   rating: number;
   played: number;
@@ -394,8 +396,11 @@ export async function fetchLeaderboard(sportId?: string): Promise<LeaderRow[]> {
   let query = supabase
     .from("player_ratings")
     .select("user_id, rating, played, best_score, streak, sport_id, sports!inner(name)")
+    .eq("season", CURRENT_RATING_SEASON)
     .order("rating", { ascending: false })
-    .limit(25);
+    .order("user_id", { ascending: true })
+    .order("sport_id", { ascending: true })
+    .limit(RATING_PAGE_SIZE);
   if (sportId) query = query.eq("sport_id", sportId);
   const { data, error } = await query;
   if (error) throw error;
@@ -411,6 +416,7 @@ export async function fetchLeaderboard(sportId?: string): Promise<LeaderRow[]> {
   }
   return rows.map((r) => ({
     userId: r.user_id,
+    sportId: r.sport_id,
     name: names.get(r.user_id) ?? "Anonymous fan",
     rating: r.rating,
     played: r.played,

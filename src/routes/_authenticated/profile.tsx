@@ -10,6 +10,7 @@ import { useEntitlements } from "@/lib/entitlements";
 import { Avatar, AvatarPicker } from "@/components/game/AvatarPicker";
 import { PhotoAvatarStudio } from "@/components/game/PhotoAvatarStudio";
 import { TrainingForm } from "@/components/game/TrainingForm";
+import { CURRENT_RATING_SEASON } from "@/lib/competitiveHub";
 
 import {
   DEFAULT_AVATAR_SETTINGS,
@@ -44,6 +45,7 @@ async function fetchMyStats(userId: string) {
       supabase
         .from("player_ratings")
         .select("rating, played, best_score, streak, sports!inner(name)")
+        .eq("season", CURRENT_RATING_SEASON)
         .eq("user_id", userId)
         .order("rating", { ascending: false })
         .throwOnError(),
@@ -161,7 +163,7 @@ function ProfileDashboard() {
         </p>
       )}
       <div className="panel mt-7 grid grid-cols-3 divide-x divide-border/70">
-        <Stat value={data ? String(played) : "—"} label="Grids played" />
+        <Stat value={data ? String(played) : "—"} label="Season grids played" />
         <Stat value={data ? String(bestStreak) : "—"} label="Best current sport streak" />
         <Stat value={data ? String(cluePoints) : "—"} label="Clue points" />
       </div>
@@ -210,7 +212,7 @@ function ProfileDashboard() {
         </>
       )}
 
-      <h2 className="mt-9 text-2xl">Sport ratings</h2>
+      <h2 className="mt-9 text-2xl">Season One sport ratings</h2>
       <div className="panel mt-4 divide-y divide-border/70">
         {data && ratings.length === 0 && (
           <div className="p-8 text-center">
