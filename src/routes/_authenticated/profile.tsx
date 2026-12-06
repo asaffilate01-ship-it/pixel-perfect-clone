@@ -10,6 +10,7 @@ import { useEntitlements } from "@/lib/entitlements";
 import { Avatar, AvatarPicker } from "@/components/game/AvatarPicker";
 import { PhotoAvatarStudio } from "@/components/game/PhotoAvatarStudio";
 import { TrainingForm } from "@/components/game/TrainingForm";
+import { ArcadeProgress } from "@/components/game/ArcadeProgress";
 import { CURRENT_RATING_SEASON } from "@/lib/competitiveHub";
 
 import {
@@ -168,6 +169,7 @@ function ProfileDashboard() {
         <Stat value={data ? String(cluePoints) : "—"} label="Clue points" />
       </div>
 
+      {user && <ArcadeProgress key={user.id} userId={user.id} />}
       {user && <TrainingForm userId={user.id} />}
       {user && (
         <div className="grid items-start gap-x-5 lg:grid-cols-[3fr_2fr]">

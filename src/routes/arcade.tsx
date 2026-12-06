@@ -21,6 +21,8 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
 import { useEntitlements } from "@/lib/entitlements";
+import { useAuth } from "@/hooks/useAuth";
+import { ArcadeProgress } from "@/components/game/ArcadeProgress";
 import { useQuizPrefs } from "@/lib/quizPrefs";
 import { gridSportOrDefault } from "@/lib/playerJourney";
 import { Button } from "@/components/ui/button";
@@ -121,6 +123,7 @@ function Arcade() {
   });
   const { pro, loading: membershipLoading, error: membershipError, retry: retryMembership } = useEntitlements();
   const { prefs } = useQuizPrefs();
+  const { user, loading: authLoading } = useAuth();
   const gridSport = gridSportOrDefault(prefs.sport);
   const navigate = Route.useNavigate();
   const setFilter = (category: ArcadeFilter) => void navigate({search: q ? {category, q} : {category}, resetScroll: false});
@@ -179,6 +182,7 @@ function Arcade() {
       <nav className="play-lanes" aria-label="Play options">
         <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
       </nav>
+      {user && !authLoading && !offlineOnly && <ArcadeProgress key={user.id} userId={user.id} compact />}
       <TopAdBanner placement="arcade" />
       <SideAdRail placement="arcade" />
 
