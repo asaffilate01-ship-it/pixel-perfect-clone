@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { optionalFieldsClient } from "@/lib/optionalDatabaseFields";
 import { supportsMatchResults, type InboxFilter } from "@/lib/inboxSettings";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -165,7 +166,7 @@ export function useNotificationPrefs() {
     queryKey: key,
     enabled: !!id,
     queryFn: async () => {
-      const { data } = await supabase
+      const { data } = await optionalFieldsClient
         .from("notification_preferences")
         .select("*")
         .eq("user_id", id!)
@@ -179,7 +180,7 @@ export function useNotificationPrefs() {
   });
   const save = useMutation({
     mutationFn: async (patch: Partial<NotificationPrefs>) => {
-      const { data } = await supabase
+      const { data } = await optionalFieldsClient
         .from("notification_preferences")
         .upsert(
           { user_id: id!, ...patch, updated_at: new Date().toISOString() },

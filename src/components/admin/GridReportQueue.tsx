@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { optionalFieldsClient } from "@/lib/optionalDatabaseFields";
 import { checkGuess, fetchGridById } from "@/lib/fanzeno";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -19,7 +19,7 @@ export function GridReportQueue() {
     queryKey: [...key, filter],
     initialPageParam: null as { id: string; created_at: string } | null,
     queryFn: async ({ pageParam }) => {
-      let query = supabase
+      let query = optionalFieldsClient
         .from("answer_reports")
         .select("*")
         .eq("status", filter);
@@ -70,7 +70,7 @@ export function GridReportQueue() {
   });
   const decision = useMutation({
     mutationFn: async ({ id, status, note }: { id: string; status: Decision; note: string }) => {
-      const { data } = await supabase
+      const { data } = await optionalFieldsClient
         .from("answer_reports")
         .update(note.trim() ? { status, decision_note: note.trim() } : { status })
         .eq("id", id)

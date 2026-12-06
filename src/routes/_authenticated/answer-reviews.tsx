@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { reportSquare } from "@/lib/gridReports";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { optionalFieldsClient } from "@/lib/optionalDatabaseFields";
 
 export const Route = createFileRoute("/_authenticated/answer-reviews")({
   validateSearch: (raw: Record<string, unknown>): { report?: string } => {
@@ -13,7 +13,15 @@ export const Route = createFileRoute("/_authenticated/answer-reviews")({
     return result.success ? { report: result.data } : {};
   },
   head: () => ({
-    meta: [{ title: "Your answer reviews — Fanzeno" }, { name: "robots", content: "noindex" }],
+    meta: [
+      { title: "Your answer reviews — Fanzeno" },
+      { name: "description", content: "Track your reported grid answers and editorial review outcomes in Fanzeno." },
+      { property: "og:title", content: "Your answer reviews — Fanzeno" },
+      { property: "og:description", content: "Track your reported grid answers and editorial review outcomes in Fanzeno." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex" },
+    ],
   }),
   component: AnswerReviews,
 });
@@ -35,7 +43,7 @@ function AnswerReviews() {
     enabled: !!user,
     initialPageParam: null as Cursor | null,
     queryFn: async ({ pageParam }) => {
-      let query = supabase
+      let query = optionalFieldsClient
         .from("answer_reports")
         .select("*,grids(sports(slug,name))")
         .eq("reporter_id", user!.id);
