@@ -54,7 +54,8 @@ function CompeteSession() {
   const [chosenSport, setSport] = useState<string | null>(null);
   const sport = chosenSport ?? requestedSport ?? (hydrated && isGridSport(prefs.sport) ? prefs.sport : "football");
   const [code, setCode] = useState(invitedCode ?? "");
-  useEffect(() => { setCode(invitedCode ?? ""); }, [invitedCode]);
+  const [joinError, setJoinError] = useState("");
+  useEffect(() => { setCode(invitedCode ?? ""); setJoinError(""); }, [invitedCode]);
   const [created, setCreated] = useState<{ code: string; gridId: string; sport: string } | null>(
     null,
   );
@@ -91,21 +92,22 @@ function CompeteSession() {
 
   const join = async () => {
     const clean = gridChallengeCode(code);
-    if (!clean || !gate.acquire()) return;
+    if (authLoading || !clean || !gate.acquire()) return;
+    setJoinError("");
     setBusy(true);
     try {
       const room = await findRoom(clean);
       if (!room) {
-        toast.error("No room with that code.");
+        setJoinError("No shared grid found with that code.");
         return;
       }
       await navigate({
         to: "/play/$sport",
         params: { sport: room.sportSlug },
-        search: { grid: room.gridId },
+        search: { grid: room.gridId, mode: "daily" },
       });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not join that room.");
+      setJoinError(error instanceof Error ? error.message : "Could not open the shared grid. Try again.");
     } finally {
       gate.release();
       setBusy(false);
@@ -219,17 +221,23 @@ function CompeteSession() {
           >
             <Input
               value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              onChange={(e) => { setCode(e.target.value.toUpperCase()); setJoinError(""); }}
+              disabled={busy}
+              autoComplete="off"
+              aria-invalid={!!joinError}
+              aria-describedby={joinError ? "shared-grid-error" : undefined}
               aria-label="Shared grid code"
               placeholder="FZ-1234"
               maxLength={8}
               className="min-w-0 flex-1 font-display text-xl tracking-[0.15em]"
             />
-            <Button type="submit" variant="secondary" disabled={busy || !gridChallengeCode(code)}>
+            <Button type="submit" variant="secondary" disabled={authLoading || busy || !gridChallengeCode(code)}>
               Open grid
             </Button>
           </form>
+          {joinError && <p id="shared-grid-error" role="alert" className="mt-3 text-sm text-destructive">{joinError}</p>}
           {invitedCode && <p className="mt-3 text-xs text-muted-foreground">Invitation received. Select Open grid when you are ready.</p>}
+          {!authLoading && !user && gridChallengeCode(code) && <Link to="/auth" search={{next:gridChallengePath(code,sport)}} className="mt-2 inline-flex min-h-11 items-center text-sm text-primary underline">Sign in first to save your result</Link>}
           <p className="mt-4 text-xs text-muted-foreground">
             Prefer solo? The{" "}
             <Link to="/play/$sport" params={{ sport }} className="text-primary underline">

@@ -5,11 +5,12 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
-import { competitionState, selectCompetition, publicSlug, monthlyRanks, safeRulesUrl, MONTHLY_PAGE_SIZE } from "@/lib/competitiveHub";
+import { competitionState, selectCompetition, publicSlug, monthlyRanks, safeRulesUrl, MONTHLY_PAGE_SIZE, parseDivision, filterCompetitionDivision, type DivisionFilter } from "@/lib/competitiveHub";
 
 export const Route = createFileRoute("/competitions")({
-  validateSearch: (raw: Record<string,unknown>): { event?: string } => {
-    const event=publicSlug(raw["event"]); return event ? {event} : {};
+  validateSearch: (raw: Record<string,unknown>): { event?: string; division?: DivisionFilter } => {
+    const event=publicSlug(raw["event"]), division=parseDivision(raw["division"]);
+    return {...(event ? {event} : {}), ...(division === "all" ? {} : {division})};
   },
   head: () => ({meta:[
     {title:"Monthly skill competitions — Fanzeno"},
@@ -43,12 +44,13 @@ function fmt(iso:string) {
 }
 function CompetitionsPage() {
   const {user,loading:authLoading}=useAuth();
-  const {event}=Route.useSearch();
+  const {event,division="all"}=Route.useSearch();
   const navigate=Route.useNavigate();
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{const t=window.setInterval(()=>setNow(Date.now()),30000);return()=>window.clearInterval(t);},[]);
   const comps=useQuery({queryKey:["monthly-competitions","published"],queryFn:fetchCompetitions});
-  const selected=selectCompetition(comps.data??[],event,now);
+  const filtered=filterCompetitionDivision(comps.data??[],division);
+  const selected=selectCompetition(filtered,event,now);
   const state=selected?competitionState(selected,now):undefined;
   const rules=selected?safeRulesUrl(selected.official_rules_url):undefined;
   const scores=useQuery({queryKey:["monthly-verified-scores",selected?.id],enabled:!!selected,queryFn:()=>fetchScores(selected!.id)});
@@ -64,19 +66,19 @@ function CompetitionsPage() {
     <header className="panel stadium-line p-5 sm:p-7">
       <p className="eyebrow">Competitive play</p><h1 className="mt-2 text-4xl sm:text-5xl">Monthly competitions</h1>
       <p className="mt-3 max-w-2xl text-sm text-muted-foreground">Explore published Open and Pro events. Only server-verified results enter the public standings; awards remain subject to official rules and eligibility review.</p>
-      <Button asChild variant="outline" className="mt-4"><Link to="/leaderboard">Season ranks</Link></Button>
+      <div className="mt-4 flex flex-wrap items-center gap-2"><Button asChild variant="outline"><Link to="/leaderboard">Season ranks</Link></Button><nav aria-label="Competition divisions" className="flex flex-wrap gap-2">{(["all","open","pro"] as const).map(value => <Button key={value} variant={division === value ? "default" : "outline"} aria-pressed={division === value} onClick={() => void navigate({search:value === "all" ? {} : {division:value},resetScroll:false})}>{value === "all" ? "All divisions" : value === "open" ? "Open" : "Pro"}</Button>)}</nav></div>
     </header>
     {comps.isPending ? <p role="status" className="mt-5">Loading competitions…</p> : comps.isError ? <p role="alert" className="mt-5">Could not load competitions. <Button variant="outline" onClick={()=>void comps.refetch()}>Retry</Button></p> :
-      !comps.data?.length ? <p className="panel mt-5 p-5 text-sm text-muted-foreground">No published competition is available right now.</p> :
+      !filtered.length ? <p className="panel mt-5 p-5 text-sm text-muted-foreground">No published competition in this division. Choose another division to browse events.</p> :
       <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
         <section className="panel p-4" aria-label="Published competitions">
           <h2 className="text-xl">Event calendar</h2>
           <p className="mt-1 text-xs text-muted-foreground">Choose an event to view its standings.</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-1">{comps.data.map(c=><Link key={c.id} to="/competitions" search={{event:c.slug}} resetScroll={false} aria-current={selected?.id===c.id?"location":undefined} className={`block rounded-xl border p-3 ${selected?.id===c.id?"border-primary bg-primary/10":"border-border hover:border-primary/60"}`}>
+          <div className="mt-3 grid max-h-[32rem] gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-1">{filtered.map(c=><Link key={c.id} to="/competitions" search={{event:c.slug,...(division==="all"?{}:{division})}} resetScroll={false} aria-current={selected?.id===c.id?"location":undefined} className={`block rounded-xl border p-3 ${selected?.id===c.id?"border-primary bg-primary/10":"border-border hover:border-primary/60"}`}>
             <strong className="block break-words text-sm">{c.name}</strong><small className="mt-1 block text-muted-foreground">{c.division} · {competitionState(c,now)}</small><small className="block text-muted-foreground">{fmt(c.starts_at)} – {fmt(c.ends_at)}</small>
           </Link>)}</div>
         </section>
-        {!selected ? <section role="alert" className="panel p-5"><h2 className="text-xl">Competition unavailable</h2><p className="mt-2 text-sm text-muted-foreground">This link does not match a published event.</p><Button className="mt-3" onClick={()=>void navigate({search:{},resetScroll:false})}>Show current event</Button></section> :
+        {!selected ? <section role="alert" className="panel p-5"><h2 className="text-xl">Competition unavailable</h2><p className="mt-2 text-sm text-muted-foreground">This link does not match a published event.</p><Button className="mt-3" onClick={()=>void navigate({search:division==="all"?{}:{division},resetScroll:false})}>Show current event</Button></section> :
         <section className="panel min-w-0 p-4 sm:p-6" aria-label={selected.name}>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0"><p className="eyebrow">{selected.division} division · {state}</p><h2 className="mt-2 break-words text-3xl">{selected.name}</h2><p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><CalendarDays className="size-4 shrink-0" aria-hidden/>{fmt(selected.starts_at)} – {fmt(selected.ends_at)} (UTC)</p></div>

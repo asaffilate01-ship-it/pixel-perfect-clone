@@ -65,3 +65,36 @@ export function gridSignInPath(sport: string, gridId: string, mode: "daily" | "e
   const query = new URLSearchParams({ grid: gridId, mode });
   return "/play/" + encodeURIComponent(sport) + "?" + query.toString();
 }
+
+/** Browse 25 rows at a time. A sentinel row controls the next-page affordance. */
+export const MAX_RATING_PAGE = 100;
+export function parseRankPage(value: unknown): number {
+  const parsed = typeof value === "number" ? value : typeof value === "string" && /^[1-9][0-9]*$/.test(value) ? Number(value) : NaN;
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_RATING_PAGE ? parsed : 1;
+}
+export function ratingPageRange(page: number) {
+  const from = (parseRankPage(page) - 1) * RATING_PAGE_SIZE;
+  return { from, to: from + RATING_PAGE_SIZE };
+}
+export function splitRatingPage<T>(rows: readonly T[], page: number) {
+  return { rows: rows.slice(0, RATING_PAGE_SIZE), hasNext: rows.length > RATING_PAGE_SIZE && parseRankPage(page) < MAX_RATING_PAGE };
+}
+export function rankFromHigherCount(count: number | null): number | null {
+  return count !== null && Number.isSafeInteger(count) && count >= 0 && count < Number.MAX_SAFE_INTEGER ? count + 1 : null;
+}
+/** First group's rank comes from a server count so a rating tie can cross pages. */
+export function pagedRatingRanks<T extends { rating: number }>(rows: readonly T[], page: number, firstRank: number) {
+  const { from } = ratingPageRange(page);
+  let rank = firstRank;
+  return rows.map((row,i) => {
+    if (i > 0 && row.rating !== rows[i-1]!.rating) rank = from + i + 1;
+    return { row, rank };
+  });
+}
+export type DivisionFilter = "all" | "open" | "pro";
+export function parseDivision(value: unknown): DivisionFilter {
+  return value === "open" || value === "pro" ? value : "all";
+}
+export function filterCompetitionDivision<T extends { status: string; division: string }>(rows: readonly T[], division: DivisionFilter): T[] {
+  return rows.filter(row => ["open","review","final"].includes(row.status) && (division === "all" || row.division === division));
+}
