@@ -17,6 +17,7 @@ import { RoomQuickChat } from "@/components/game/RoomQuickChat";
 import { ConnectionBanner, PresenceDot } from "@/components/game/RoomPresence";
 import { useArcadePresence } from "@/hooks/useArcadePresence";
 import { canEditRoomSeat, isArcadeRoomComplete, isRoomSeatReady } from "@/lib/roomLifecycle";
+import { canResumeRoom, createActionGate } from "@/lib/resumePlay";
 
 export const Route = createFileRoute("/arcade_/rooms_/$id")({
   head: () => ({
@@ -38,6 +39,12 @@ export const Route = createFileRoute("/arcade_/rooms_/$id")({
 });
 
 function RoomLobby() {
+  const { id } = Route.useParams();
+  const { user } = useAuth();
+  return <RoomLobbySession key={`${id}:${user?.id ?? "guest"}`} />;
+}
+
+function RoomLobbySession() {
   const { id } = Route.useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -77,9 +84,10 @@ function RoomLobby() {
     enabled: room?.status === "lobby",
   });
   const [busy, setBusy] = useState(false);
-  const presence = useArcadePresence(user && liveRoom ? id : undefined, user?.id);
-
+  const [actionGate] = useState(createActionGate);
   const me = players.find((p) => p.user_id === user?.id);
+  const reserved = !playersPending && !playersError && canResumeRoom(room?.status, me?.status);
+  const presence = useArcadePresence(user && reserved ? id : undefined, user?.id);
   const isHost = room?.host_id === user?.id;
   const max = room?.settings?.max_players ?? 4;
 
@@ -110,10 +118,9 @@ function RoomLobby() {
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "arcade_rooms", filter: `id=eq.${id}` },
-        (e) => {
+        () => {
           refresh();
-          const next = e.new as { status?: string; mode_slug?: string };
-          if (next.status === "active" && next.mode_slug) launch(next.mode_slug);
+          // Re-fetch room and membership before launching; a realtime event is not proof of a seat.
         },
       )
       .subscribe();
@@ -124,24 +131,26 @@ function RoomLobby() {
   }, [id, user, liveRoom]);
 
   useEffect(() => {
-    if (room?.status === "active") launch(room.mode_slug);
+    if (room?.status === "active" && reserved) launch(room.mode_slug);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room?.status]);
+  }, [room?.status, room?.mode_slug, reserved]);
 
   const act = async (data: ArcadeRoomInput): Promise<boolean> => {
-    if (busy) return false;
+    if (!user || !reserved || !actionGate.acquire()) return false;
     setBusy(true);
     try {
       await arcadeRoomAction({ data });
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["arcade-room-players", id] }),
         qc.invalidateQueries({ queryKey: ["arcade-room", id] }),
+        qc.invalidateQueries({ queryKey: ["resume-rooms", user.id] }),
       ]);
       return true;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Room update failed");
       return false;
     } finally {
+      actionGate.release();
       setBusy(false);
     }
   };
@@ -254,6 +263,14 @@ function RoomLobby() {
       </Shell>
     );
   }
+
+  if (liveRoom && (playersPending || playersError || !reserved)) {
+    return <Shell title="Private room"><section className="panel mt-6 p-5">
+      {playersPending ? <p role="status">Checking your reserved seat…</p> : playersError ? <div role="alert"><p>Could not verify your seat. No room action was taken.</p><Button className="mt-3" onClick={() => void retryPlayers()}>Retry seat check</Button></div> : <><p>This account has no active reserved seat in this room.</p>{room?.status === "lobby" && <Button asChild className="mt-3"><Link to="/arcade/rooms" search={{ code: room.code }}>Join with room code</Link></Button>}</>}
+      <Link to="/arcade/rooms" className="mt-3 inline-flex min-h-11 items-center text-primary underline">Back to rooms</Link>
+    </section></Shell>;
+  }
+  if (room?.status === "active" && reserved) return <Shell title="Resuming match"><p role="status" className="panel mt-6 p-5">Opening your reserved match…</p></Shell>;
 
   const myCategories = me?.sport_id
     ? groupCompetitions(competitions.filter((c) => c.sport_id === me.sport_id))
@@ -445,7 +462,7 @@ function RoomLobby() {
       <Button
         variant="ghost"
         className="mt-2 w-full text-muted-foreground"
-        disabled={busy}
+        disabled={busy || !reserved}
         onClick={async () => {
           if (await act({ action: "leave", roomId: id })) {
             void navigate({ to: "/arcade/rooms" });
