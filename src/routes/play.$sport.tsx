@@ -3,6 +3,7 @@ import { gridSignInPath } from "@/lib/competitiveHub";
 import { GridAnswerReport } from "@/components/game/GridAnswerReport";
 import { rejectedGuesses, reportSquare } from "@/lib/gridReports";
 import { hasLine, pickCpuAnswer, type Owner } from "@/lib/gridCpu";
+import { hasRejectedAnswer, rememberRejectedAnswer } from "@/lib/gridBattleRetry";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -53,13 +54,6 @@ type PlaySearch = {
 
 const MODES: PlayMode[] = ["daily", "endless", "pass", "cpu"];
 
-const normaliseAttempt = (value: string) =>
-  value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-
 export const Route = createFileRoute("/play/$sport")({
   validateSearch: (raw: Record<string, unknown>): PlaySearch => {
     const out: PlaySearch = {};
@@ -108,6 +102,7 @@ function PlayPage() {
   const [revealed, setRevealed] = useState<Record<number, string[]> | null>(null);
   const [failedAnswers, setFailedAnswers] = useState<Record<number, string[]>>({});
   const roundVersion = useRef(0);
+  const pendingVersion = useRef<number | null>(null);
   const [cpuError, setCpuError] = useState("");
   const answerBank = useRef<Record<number, string[]> | null>(null);
 
@@ -160,7 +155,9 @@ function PlayPage() {
 
   const resetLocal = () => {
     roundVersion.current++;
+    pendingVersion.current = null;
     setPending(false);
+    setGuess("");
     setCpuError("");
     setActive(null);
     setClosed(false);
@@ -265,18 +262,14 @@ function PlayPage() {
   };
 
   const send = async () => {
-    if (!grid || active === null || !guess.trim()) return;
+    if (!grid || active === null || !guess.trim() || pendingVersion.current !== null || finished || (battle && mode === "cpu" && turn === "p2")) return;
     const version = roundVersion.current;
     const attempt = guess.trim();
-    if (
-      battle &&
-      (failedAnswers[active] ?? []).some(
-        (failed) => normaliseAttempt(failed) === normaliseAttempt(attempt),
-      )
-    ) {
+    if (battle && hasRejectedAnswer(failedAnswers, active, attempt)) {
       toast.error("That answer was already rejected for this square. Try a new name.");
       return;
     }
+    pendingVersion.current = version;
     setPending(true);
     try {
       const result = battle
@@ -306,10 +299,7 @@ function PlayPage() {
           setOwners(nextOwners);
           toast.success(`${result.athlete_name} — square claimed.`);
         } else {
-          setFailedAnswers((current) => ({
-            ...current,
-            [active]: [...(current[active] ?? []), attempt],
-          }));
+          setFailedAnswers((current) => rememberRejectedAnswer(current, active, attempt));
           toast.error("Name not recognised for this square. It stays open for the next turn.");
           // A wrong guess frees the cell again for either player.
           nextBoard[active] = { status: "empty" };
@@ -344,7 +334,10 @@ function PlayPage() {
       }
       toast.error(error instanceof Error ? error.message : "Could not confirm the answer. Check the board before retrying.");
     } finally {
-      if (version === roundVersion.current) setPending(false);
+      if (version === roundVersion.current) {
+        pendingVersion.current = null;
+        setPending(false);
+      }
     }
   };
 
