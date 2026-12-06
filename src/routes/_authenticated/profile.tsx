@@ -9,6 +9,7 @@ import { modeName } from "@/lib/arcadeQuiz";
 import { useEntitlements } from "@/lib/entitlements";
 import { Avatar, AvatarPicker } from "@/components/game/AvatarPicker";
 import { PhotoAvatarStudio } from "@/components/game/PhotoAvatarStudio";
+import { TrainingForm } from "@/components/game/TrainingForm";
 
 import {
   DEFAULT_AVATAR_SETTINGS,
@@ -71,6 +72,12 @@ async function fetchMyStats(userId: string) {
 }
 
 function ProfilePage() {
+  const { user } = useAuth();
+  if (!user) return <p role="status" className="mx-auto max-w-xl px-4 py-12">Loading your account…</p>;
+  return <ProfileDashboard key={user.id} />;
+}
+
+function ProfileDashboard() {
   const { user, displayName } = useAuth();
   const { pro } = useEntitlements();
   const [avatar, setAvatar] = useState("captain");
@@ -155,10 +162,11 @@ function ProfilePage() {
       )}
       <div className="panel mt-7 grid grid-cols-3 divide-x divide-border/70">
         <Stat value={data ? String(played) : "—"} label="Grids played" />
-        <Stat value={data ? String(bestStreak) : "—"} label="Longest current streak" />
+        <Stat value={data ? String(bestStreak) : "—"} label="Best current sport streak" />
         <Stat value={data ? String(cluePoints) : "—"} label="Clue points" />
       </div>
 
+      {user && <TrainingForm userId={user.id} />}
       {user && (
         <div className="grid items-start gap-x-5 lg:grid-cols-[3fr_2fr]">
           <RecentGrids userId={user.id} />

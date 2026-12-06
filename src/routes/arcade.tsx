@@ -119,7 +119,7 @@ function Arcade() {
     queryFn: fetchGameModes,
     enabled: filter !== "offline",
   });
-  const { pro } = useEntitlements();
+  const { pro, loading: membershipLoading, error: membershipError, retry: retryMembership } = useEntitlements();
   const { prefs } = useQuizPrefs();
   const gridSport = gridSportOrDefault(prefs.sport);
   const navigate = Route.useNavigate();
@@ -228,7 +228,8 @@ function Arcade() {
         </div>
       </div>
 
-      {!pro && (
+      {membershipError && <div role="alert" className="panel mt-5 flex flex-wrap items-center justify-between gap-3 p-4 text-sm">Membership verification unavailable. Free games are still available.<Button variant="outline" onClick={retryMembership}>Retry membership</Button></div>}
+      {!pro && !membershipLoading && !membershipError && (
         <Link
           to="/upgrade"
           className="mt-5 flex items-center gap-3 rounded-2xl border border-gold/40 bg-gold/8 p-4 text-xs text-gold/90 hover:border-gold"
@@ -370,7 +371,7 @@ function Arcade() {
                     "Coming later"
                   ) : locked ? (
                     <>
-                      <Gem className="size-3.5" /> Pro members only
+                      <Gem className="size-3.5" /> {membershipLoading ? "Checking membership" : membershipError ? "Verify membership" : "Pro members only"}
                     </>
                   ) : (
                     <>
