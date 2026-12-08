@@ -93,6 +93,8 @@ export function QuestionCard({
   const [reveal, setReveal] = useState<{ correct: boolean; answer: string } | null>(null);
   const [submittedAnswer, setSubmittedAnswer] = useState("");
   const [challenged, setChallenged] = useState(false);
+  const [challengeBusy, setChallengeBusy] = useState(false);
+  const challengePending = useRef(false);
   const started = useRef(Date.now());
   const loadedFor = useRef<string | null>(null);
   const resolveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -140,6 +142,10 @@ export function QuestionCard({
     setReveal(null);
     setSubmittedAnswer("");
     setChallenged(false);
+    setChallengeBusy(false);
+    challengePending.current = false;
+    submitting.current = false;
+    setBusy(false);
     setLoadError(null);
     setSubmitError(null);
     setCheckingSavedResult(false);
@@ -353,8 +359,10 @@ export function QuestionCard({
         if (roomId && question.roomQuestionId) await checkSavedAnswer(false);
       }
     } finally {
-      submitting.current = false;
-      if (mounted.current && loadedFor.current === loadKey) setBusy(false);
+      if (mounted.current && loadedFor.current === loadKey) {
+        submitting.current = false;
+        setBusy(false);
+      }
     }
   };
 
@@ -364,9 +372,9 @@ export function QuestionCard({
   const promptLoading = observing ? observingPending : loading;
   const borderAccent = accentClass.replace("text-", "border-");
   return (
-    <div className={`game-card relative mt-4 overflow-hidden border-t-4 ${borderAccent} p-5`}>
+    <div className={`game-card relative mt-4 overflow-hidden border-t-4 ${borderAccent} p-4 sm:p-5`}>
       <div className="pointer-events-none absolute -right-12 -top-16 size-36 rounded-full bg-gradient-to-br from-primary/10 to-gold/10 blur-3xl" />
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p
           className={`text-[0.62rem] font-black uppercase tracking-[0.16em] ${clue ? "text-gold" : accentClass}`}
         >
@@ -379,8 +387,8 @@ export function QuestionCard({
         )}
       </div>
       <p
-        className={`relative mt-3 font-display text-3xl leading-tight sm:text-4xl ${promptLoading ? "text-muted-foreground" : "text-foreground"}`}
-        aria-live={observing ? "polite" : undefined}
+        className={`relative mt-3 break-words font-display text-2xl leading-tight sm:text-4xl ${promptLoading ? "text-muted-foreground" : "text-foreground"}`}
+        aria-live="polite"
       >
         {promptLoading ? (
           <span className="inline-flex items-center gap-2">
@@ -398,7 +406,7 @@ export function QuestionCard({
           <button
             type="button"
             onClick={() => setReload((value) => value + 1)}
-            className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 font-bold text-amber-200 active:scale-95"
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 font-bold text-amber-200 active:scale-95"
           >
             <RefreshCw className="size-3.5" /> Retry
           </button>
@@ -407,13 +415,13 @@ export function QuestionCard({
       {clue && (
         <p className="mt-2 flex items-center gap-2 text-xs text-gold">
           <Lightbulb className="size-3.5" />
-          {clueText ?? question?.clue ?? "Hint: think of a player active in the last two decades."}
+          {clueText ?? (question ? "No verified hint is available." : "Ask another player for a hint. This is human-checked practice.")}
         </p>
       )}
 
       {reveal ? (
         <div
-          className={`game-feedback mt-5 w-full justify-center ${
+          className={`game-feedback mt-5 w-full flex-wrap justify-center ${
             reveal.correct ? "game-feedback-success" : "game-feedback-error"
           }`}
         >
@@ -423,7 +431,7 @@ export function QuestionCard({
             <X className="size-5 text-destructive-foreground" />
           )}
           <div>
-            <p className="text-sm font-black uppercase tracking-[0.1em]">
+            <p role="status" className="text-sm font-black uppercase tracking-[0.1em]">
               {reveal.correct ? "Correct" : "Not this time"}
             </p>
             <p className="text-xs opacity-90">Answer: {reveal.answer}</p>
@@ -433,26 +441,34 @@ export function QuestionCard({
               type="button"
               size="sm"
               variant="outline"
-              disabled={challenged}
-              className="ml-auto border-current/30 bg-background/20"
+              disabled={challenged || challengeBusy}
+              className="ml-auto min-h-11 border-current/30 bg-background/20"
               onClick={async () => {
-                if (!question) return;
+                if (!question || challengePending.current || challenged) return;
+                const challengeKey = loadKey;
+                challengePending.current = true;
+                setChallengeBusy(true);
                 try {
                   await challengeArcadeAnswer({
                     data: { questionId: question.id, answer: submittedAnswer },
                   });
-                  setChallenged(true);
+                  if (mounted.current && loadedFor.current === challengeKey) setChallenged(true);
                   toast.success("Answer sent for review");
                 } catch (error) {
                   toast.error(error instanceof Error ? error.message : "Could not send challenge");
+                } finally {
+                  if (mounted.current && loadedFor.current === challengeKey) {
+                    challengePending.current = false;
+                    setChallengeBusy(false);
+                  }
                 }
               }}
             >
-              <Flag className="size-3.5" /> {challenged ? "Sent" : "Challenge"}
+              <Flag className="size-3.5" /> {challenged ? "Sent" : challengeBusy ? "Sending…" : "Challenge"}
             </Button>
           )}
           {!reveal.correct && (
-            <Button type="button" className="ml-auto" size="sm" onClick={advanceTurn}>
+            <Button type="button" className="ml-auto min-h-11" size="sm" onClick={advanceTurn}>
               Continue
             </Button>
           )}
@@ -470,7 +486,7 @@ export function QuestionCard({
             <Button
               variant="outline"
               size="sm"
-              className="mt-4"
+              className="mt-4 min-h-11"
               onClick={() => void requestClue()}
               disabled={busy || clueBusy || checkingSavedResult || incompleteReceipt}
             >
@@ -509,6 +525,7 @@ export function QuestionCard({
           ) : (
             <AnswerComposer
               key={loadKey}
+              retainOnSubmit
               disabled={loading}
               busy={busy || clueBusy || checkingSavedResult || incompleteReceipt}
               onSubmit={(a) => void resolveServer(a)}
@@ -517,7 +534,7 @@ export function QuestionCard({
           )}
           {submitError && (
             <div role="alert" className="mt-3 space-y-2">
-              <p className="text-xs text-destructive">{submitError}</p>
+              <p className="text-sm text-destructive">{submitError}</p>
               {roomId && question.roomQuestionId && (
                 <Button
                   type="button"
