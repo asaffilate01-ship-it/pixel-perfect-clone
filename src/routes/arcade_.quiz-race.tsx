@@ -119,7 +119,7 @@ function QuizRaceSession() {
     isError: roomError,
     refetch: retryRoom,
   } = useQuery({
-    queryKey: ["arcade-room", roomId],
+    queryKey: ["arcade-room", roomId, user?.id],
     queryFn: () => fetchRoom(roomId!),
     enabled: online && !!user,
     refetchInterval: online ? 8_000 : false,
@@ -130,7 +130,7 @@ function QuizRaceSession() {
     isError: playersError,
     refetch: retryPlayers,
   } = useQuery({
-    queryKey: ["arcade-room-players", roomId],
+    queryKey: ["arcade-room-players", roomId, user?.id],
     queryFn: () => fetchRoomPlayers(roomId!),
     enabled: online && !!user,
     refetchInterval: online ? 8_000 : false,
@@ -265,7 +265,7 @@ function QuizRaceSession() {
   const onlineDifficulty = online ? (room?.difficulty ?? 2) : difficulty;
   const myTurn = online ? active?.userId === user?.id : true;
   const onlineTurnKey = online
-    ? `${room?.active_seat}-${room?.round_no}-${roomPlayers?.map((p) => p.position).join(",")}`
+    ? `${room?.active_seat}-${room?.round_no}-${room?.turn_started_at}`
     : turnKey;
 
   const title = game === "ludo" ? "Quiz Ludo" : "Quiz Snakes & Ladders";
@@ -391,7 +391,7 @@ function QuizRaceSession() {
             ? "A first-attempt correct answer earns 6 and another turn after a legal move; a correct answer with a hint earns 5. Choose any legal token. A 6 enters a token at its start cell. Reach home exactly and capture rivals only on unprotected shared-track cells."
             : "Correct answers move you 6 (or 5 after a hint). Ladders lift you up the board, snakes drag you down. First to 100 wins."}
         </p>
-        <p className="mt-3 text-sm text-muted-foreground">Shared-device practice uses human-checked answers. No account XP, rank points or competitive results are recorded. Online rooms use server-checked questions and the single-counter Ludo variant.</p>
+        <p className="mt-3 text-sm text-muted-foreground">Shared-device practice uses sport-specific, human-checked criteria; category and difficulty are not independently calibrated in this mode. No account XP, rank points or competitive results are recorded. Online rooms use server-checked questions and the single-counter Ludo variant.</p>
         <Link
           to="/arcade/rooms"
           className="mt-4 flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/8 p-3 text-xs hover:border-primary"
@@ -581,7 +581,7 @@ function QuizRaceSession() {
           className="mt-3 grid gap-2"
           style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
         >
-          {list.map((p, i) => (
+          {list.slice(0,n).map((p, i) => (
             <div
               key={i}
               className={`game-card p-2 text-center ${i === activeIdx ? "border-primary" : ""}`}
@@ -591,7 +591,7 @@ function QuizRaceSession() {
               </div>
               <span className="min-w-0">
                 <span
-                  className={`block truncate text-[0.58rem] font-black uppercase tracking-[0.12em] ${SEAT_TEXT[i % 4]}`}
+                  className={`block truncate text-[0.58rem] font-black uppercase tracking-[0.12em] ${SEAT_TEXT[(p.seat??i) % 4]}`}
                 >
                   {p.name} {p.userId && <PresenceDot status={presence.byUser.get(p.userId)} />}
                 </span>
@@ -953,16 +953,18 @@ function LudoBoard({
           {/* Tokens */}
           {players.map((p, index) => {
             const seat=p.seat??index;
-            return (online ? [p.position] : p.tokens).map((v, tokenIdx) => (
-              <LudoPawn
+            return (online ? [p.position] : p.tokens).flatMap((v, tokenIdx) => {
+              const cell=ludoTokenCell(seat,v,tokenIdx);
+              if(!cell)return [];
+              return [<LudoPawn
                 key={`${seat}-${tokenIdx}`}
                 seat={seat}
                 tokenIdx={tokenIdx}
-                cell={ludoTokenCell(seat, v, tokenIdx)!}
+                cell={cell}
                 style={p.tokenStyle}
                 color={p.tokenColor}
-              />
-            ));
+              />];
+            });
           })}
         </div>
       </div>
