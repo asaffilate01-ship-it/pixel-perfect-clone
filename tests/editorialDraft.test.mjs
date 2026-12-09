@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { preflightQuestionDraft, preflightQuestionBatch, QUESTION_DRAFT_TEMPLATE, DRAFT_MAX_CHARS } from "../src/lib/editorialDraft.ts";
+import { preflightQuestionDraft, preflightQuestionBatch, QUESTION_DRAFT_TEMPLATE, CHOICE_DRAFT_TEMPLATE, DRAFT_MAX_CHARS } from "../src/lib/editorialDraft.ts";
 const sample = { sport:"football", prompt:"Which fictional club won the sample match?", canonicalAnswer:"Example City", aliases:["Example C."], explanation:"This is a synthetic test fixture, not a sporting fact.", sources:[{url:"https://example.org/report",title:"Fixture source",evidence:"Synthetic source evidence for schema testing only."}] };
 const check = value => preflightQuestionDraft(JSON.stringify(value));
 test("complete draft passes structure but explicitly requires human review", () => {
@@ -48,4 +48,12 @@ test("batch preflight detects duplicate prompts and conflicting keys",()=>{
   assert.equal(report([]).readyForHumanReview,false);
   assert.equal(report([sample,{...sample,explanation:""}]).readyForHumanReview,false);
   assert.equal(report(sample).readyForHumanReview,true);
+});
+
+test("choice drafts require an offered unique canonical answer in both scoring engines",()=>{
+ const choice={...sample,questionType:"single_choice",options:["Example City","Other City","Third City"]};
+ assert.equal(check(choice).readyForHumanReview,true);
+ for(const invalid of [{options:["Other City","Third City"]},{options:["Example City","example city"]},{aliases:["Other City"]},{options:["Example City","Example-City"]},{options:["Example City"]},{questionType:"typed_single"}])assert.equal(check({...choice,...invalid}).readyForHumanReview,false);
+ assert.equal(preflightQuestionDraft(CHOICE_DRAFT_TEMPLATE).readyForHumanReview,false);
+ assert.equal(check({...sample,canonicalAnswer:"19999",aliases:[],questionType:"single_choice",options:["19998","19999"]}).readyForHumanReview,true);
 });

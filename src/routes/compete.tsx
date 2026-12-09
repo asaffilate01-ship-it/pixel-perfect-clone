@@ -44,6 +44,8 @@ const sports = [
 
 function Compete() {
   const { user, loading: authLoading } = useAuth();
+  // Do not mount the invitation reader under a transient guest key before auth resolves.
+  if (authLoading) return <main className="mx-auto max-w-6xl px-4 py-10" role="status">Opening the arena…</main>;
   return <CompeteSession key={user?.id ?? "guest"} />;
 }
 

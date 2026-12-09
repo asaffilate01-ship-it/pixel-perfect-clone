@@ -3,6 +3,9 @@ import {Link} from "@tanstack/react-router";
 import {useQuery} from "@tanstack/react-query";
 import {ArrowLeft,Gamepad2,Users,Trophy} from "lucide-react";
 import {Button} from "@/components/ui/button";
+import {TacticalBoard} from "@/components/game/TacticalBoard";
+import {tacticalLanding} from "@/lib/tacticalBoard";
+import {localSeriesAfter} from "@/lib/localTactical";
 import {fetchSports} from "@/lib/fanzeno";
 import {fetchClueBank} from "@/lib/arcadeQuiz";
 import {QuestionCard} from "@/components/game/QuestionCard";
@@ -13,16 +16,19 @@ export function LocalTacticalArena(){
  const [sport,setSport]=useState("");
  const [game,setGame]=useState<LocalTacticalState|null>(null);
  const [round,setRound]=useState(0);
+ const [series,setSeries]=useState({first:0,second:0,draws:0});
+ const [recorded,setRecorded]=useState(0);
  const [confirmReset,setConfirmReset]=useState(false);
  const sportsQuery=useQuery({queryKey:["sports"],queryFn:fetchSports});
  const bankQuery=useQuery({queryKey:["clue-bank"],queryFn:fetchClueBank});
  const sports=(sportsQuery.data??[]).filter(s=>s.enabled);
  const selected=sports.find(s=>s.id===sport)?.id??sports[0]?.id??"";
  const active=game?.seat==="them"?1:0;
- const start=()=>{if(selected){setSport(selected);setGame(newLocalTactical(mode));setRound(n=>n+1);setConfirmReset(false);}};
+ const start=()=>{if(selected){setSport(selected);setGame(newLocalTactical(mode,round%2===0?"me":"them"));setRound(n=>n+1);setConfirmReset(false);}};
  const name=(i:number)=>names[i]?.trim()||"Player "+(i+1);
  const choose=(target:number)=>setGame(s=>s?chooseLocalTarget(s,target):s);
- useEffect(()=>{setConfirmReset(false);},[game?.finished]);
+ useEffect(()=>{setConfirmReset(false);if(game?.finished&&recorded!==round){setSeries(s=>localSeriesAfter(s,game));setRecorded(round);}},[game,round,recorded]);
+ const board=(game?.board??[]).map(v=>v==="me"?1 as const:v==="them"?2 as const:0 as const);
  return <section className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-10" aria-label="Same-device tactical arena">
  <Button asChild variant="ghost"><Link to="/compete"><ArrowLeft className="size-4"/> All play options</Link></Button>
  <header className="panel stadium-line mt-3 p-5 sm:p-7"><p className="eyebrow flex items-center gap-2"><Users className="size-4" aria-hidden/> Same-device play</p><h1 className="mt-2 text-4xl sm:text-5xl">Challenge a friend</h1><p className="mt-2 max-w-2xl text-sm text-muted-foreground">Two players, one screen. Answer sport-specific criteria and take turns claiming a board. Players adjudicate each other; no account XP, rating or prizes are recorded. Internet is required to load the practice criteria.</p></header>
@@ -33,15 +39,14 @@ export function LocalTacticalArena(){
  {(sportsQuery.isError||bankQuery.isError)&&<p role="alert" className="text-sm">Practice catalogue unavailable. <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry</button></p>}
  <Button className="min-h-12 w-full sm:w-auto" disabled={!selected||!bankQuery.data?.[selected]?.length} onClick={start}>Start same-device match</Button>
  </div>:<>
- <div className="mt-5 grid grid-cols-2 gap-3">{[0,1].map(i=><div key={i} className={`rounded-2xl border p-4 ${!game.finished&&active===i?"border-primary bg-primary/10":"border-border bg-surface"}`}><p className="text-xs text-muted-foreground">{i===0?"X / Circle":"O / Diamond"} · Player {i+1}</p><p className="mt-1 break-words text-xl font-bold">{name(i)}</p><p className="mt-1 text-xs">{!game.finished&&active===i?"Your turn":"Waiting"}</p></div>)}</div>
- <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"><div className="game-card p-3 sm:p-5">
- {game.mode==="connect-four"&&<div className="mb-2 grid grid-cols-7 gap-1">{Array.from({length:7},(_,i)=><Button key={i} variant="outline" disabled={game.finished||game.target!==null||game.board[i]!==null} onClick={()=>choose(i)} className="h-11 min-w-0 p-0" aria-label={"Drop in column "+(i+1)}>{i+1}</Button>)}</div>}
- <div className={`grid gap-1.5 ${game.mode==="connect-four"?"grid-cols-7":"grid-cols-3"}`} aria-label="Local match board">{game.board.map((v,i)=>{const cls=`grid aspect-square place-items-center rounded-xl border font-bold text-xl sm:text-3xl ${v==="me"?"border-primary bg-primary/20 text-primary":v==="them"?"border-gold bg-gold/20 text-gold":"border-border bg-background"} ${game.target===i&&game.mode==="tic-tac-toe"?"ring-2 ring-primary":""}`;const mark=v==="me"?(game.mode==="tic-tac-toe"?"X":"●"):v==="them"?(game.mode==="tic-tac-toe"?"O":"◆"):"";return game.mode==="tic-tac-toe"?<button key={i} type="button" disabled={game.finished||game.target!==null||v!==null} aria-label={`Square ${i+1}, ${mark||"empty"}`} className={cls} onClick={()=>choose(i)}>{mark}</button>:<div key={i} role="img" aria-label={`Row ${Math.floor(i/7)+1}, column ${i%7+1}, ${v==="me"?name(0):v==="them"?name(1):"empty"}`} className={cls}>{mark}</div>;})}</div>
- </div><div className="min-w-0">
+ <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl border border-border bg-surface p-3 text-center"><div><p className="text-xs text-muted-foreground">{name(0)} wins</p><p className="text-2xl font-bold text-primary">{series.first}</p></div><div><p className="text-xs text-muted-foreground">Draws · Round {round}</p><p className="text-2xl font-bold">{series.draws}</p></div><div><p className="text-xs text-muted-foreground">{name(1)} wins</p><p className="text-2xl font-bold text-gold">{series.second}</p></div></div>
+ <div className="mt-3 grid grid-cols-2 gap-3">{[0,1].map(i=><div key={i} className={`rounded-2xl border p-4 ${!game.finished&&active===i?"border-primary bg-primary/10":"border-border bg-surface"}`}><p className="text-xs text-muted-foreground">{i===0?"X / Circle":"O / Diamond"} · Player {i+1}</p><p className="mt-1 break-words text-xl font-bold">{name(i)}</p><p className="mt-1 text-xs">{!game.finished&&active===i?"Your turn":"Waiting"}</p></div>)}</div>
+ <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"><TacticalBoard mode={game.mode} board={board} names={[name(0),name(1)]} active={active===0?1:2} canSelect={!game.finished&&game.target===null} selectedCell={game.target===null?null:tacticalLanding(board,game.mode,game.target)} onSelect={choose}/>
+ <div className="min-w-0">
  {game.finished?<div className="game-card p-5"><Trophy className="size-8 text-gold" aria-hidden/><p className="eyebrow mt-3">Match complete</p><h2 className="mt-2 text-3xl">{game.winner?name(game.winner==="me"?0:1)+" wins!":"Draw"}</h2><p className="mt-2 text-sm text-muted-foreground">Local practice result. No account points.</p><Button className="mt-4" onClick={start}>Rematch</Button></div>:game.target===null?<div className="game-card p-5"><p className="eyebrow">Turn {game.turn}</p><h2 className="mt-2 text-2xl">{name(active)}, choose your {game.mode==="connect-four"?"column":"square"}</h2><p className="mt-2 text-sm text-muted-foreground">A correct answer claims the selected position. A wrong answer leaves it open for the other player.</p><Button variant="outline" className="mt-4" onClick={()=>setGame(s=>s?passLocalTurn(s):s)}>Pass turn</Button></div>:<QuestionCard key={round+":"+game.turn} turnKey={round+":"+game.turn} sportId={sport} difficulty={2} humanPractice bank={bankQuery.data} accentClass={active===0?"text-primary":"text-gold"} rewardLabel={()=>name(active)+" · claim the position"} onResolved={o=>setGame(s=>s?resolveLocalTarget(s,game.turn,o.correct):s)}/>}
  {game.target!==null&&!game.finished&&<Button variant="ghost" className="mt-3 min-h-11" onClick={()=>setGame(s=>s?resolveLocalTarget(s,game.turn,false):s)}>Pass selected question</Button>}
  </div></div>
- <div className="mt-5 flex flex-wrap gap-2">{confirmReset?<><Button variant="destructive" onClick={()=>{setGame(null);setConfirmReset(false);}}>End and change setup</Button><Button variant="outline" onClick={()=>setConfirmReset(false)}>Continue playing</Button></>:<Button variant="outline" onClick={()=>game.finished?setGame(null):setConfirmReset(true)}>Change setup</Button>}</div>
+ <div className="mt-5 flex flex-wrap gap-2">{confirmReset?<><Button variant="destructive" onClick={()=>{setGame(null);setConfirmReset(false);setSeries({first:0,second:0,draws:0});setRound(0);setRecorded(0);}}>End and change setup</Button><Button variant="outline" onClick={()=>setConfirmReset(false)}>Continue playing</Button></>:<Button variant="outline" onClick={()=>{if(game.finished){setGame(null);setSeries({first:0,second:0,draws:0});setRound(0);setRecorded(0);}else setConfirmReset(true);}}>Change setup</Button>}</div>
  </>}
  </section>;
 }

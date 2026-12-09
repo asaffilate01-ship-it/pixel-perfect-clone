@@ -131,5 +131,11 @@ async def audit_duel_and_answer_integrity() -> CheckResult:
     return await run_check("--experimental-strip-types", "--test", "tests/answerMatching.test.mjs", "tests/tacticalDuel.test.mjs", "tests/localRaceRules.test.mjs", "tests/dailyGridShare.test.mjs")
 
 
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def audit_private_tactical_arena() -> CheckResult:
+    """Check local boards, invite handling, approval projection, rematch and editorial preflight without live writes."""
+    return await run_check("--experimental-strip-types", "--test", "tests/tacticalRooms.test.mjs", "tests/localTactical.test.mjs", "tests/tacticalBoard.test.mjs", "tests/editorialDraft.test.mjs")
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")
