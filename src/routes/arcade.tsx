@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   Clock,
   Gamepad2,
   Gem,
+  Heart,
   Lock,
   Play,
   Radio,
@@ -26,6 +27,7 @@ import { ArcadeProgress } from "@/components/game/ArcadeProgress";
 import { useQuizPrefs } from "@/lib/quizPrefs";
 import { gridSportOrDefault } from "@/lib/playerJourney";
 import { Button } from "@/components/ui/button";
+import { savedGameKey, parseSavedGames, toggleSavedGame } from "@/lib/savedGames";
 import { GAME_ART, GAME_FILTERS, TONE_GRADIENT, TONE_TEXT, type GameArt } from "@/lib/gameCatalog";
 import statCards from "@/assets/games/stat-cards.jpg";
 
@@ -115,6 +117,12 @@ const FALLBACK_ART: GameArt = {
 };
 
 function Arcade() {
+  const { user, loading } = useAuth();
+  // Remount the local preference state on account transition, never show another account's list.
+  return <ArcadeCatalogue key={loading ? "loading" : user?.id ? savedGameKey(user.id) : "guest"} />;
+}
+
+function ArcadeCatalogue() {
   const {category: filter = "all", q = ""} = Route.useSearch();
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["game-modes"],
@@ -124,6 +132,23 @@ function Arcade() {
   const { pro, loading: membershipLoading, error: membershipError, retry: retryMembership } = useEntitlements();
   const { prefs } = useQuizPrefs();
   const { user, loading: authLoading } = useAuth();
+  const [saved, setSaved] = useState<string[]>([]);
+  const [savedReady, setSavedReady] = useState(false);
+  const [storageError, setStorageError] = useState(false);
+  const storageKey = savedGameKey(user?.id);
+  useEffect(() => {
+    if (authLoading) return;
+    try { setSaved(parseSavedGames(window.localStorage.getItem(storageKey))); }
+    catch { setStorageError(true); }
+    setSavedReady(true);
+  }, [authLoading, storageKey]);
+  const toggleFavourite = (slug: string) => {
+    if (!savedReady || authLoading) return;
+    const next = toggleSavedGame(saved, slug);
+    setSaved(next);
+    try { window.localStorage.setItem(storageKey, JSON.stringify(next)); setStorageError(false); }
+    catch { setStorageError(true); }
+  };
   const gridSport = gridSportOrDefault(prefs.sport);
   const navigate = Route.useNavigate();
   const setFilter = (category: ArcadeFilter) => void navigate({search: q ? {category, q} : {category}, resetScroll: false});
@@ -142,6 +167,7 @@ function Arcade() {
       const isPro = m.access_tier === "pro";
       const passes =
         filter === "all" ||
+        (filter === "saved" && saved.includes(m.slug) && !!ROUTES[m.slug]) ||
         (filter === "new" && !!art.isNew) ||
         (filter === "free" && !isPro) ||
         (filter === "pro" && isPro) ||
@@ -153,7 +179,7 @@ function Arcade() {
           (m.description ?? "").toLowerCase().includes(needle))
       );
     });
-  }, [data, filter, q]);
+  }, [data, filter, q, saved]);
 
   const liveCount = (data ?? []).filter((m) => ROUTES[m.slug]).length;
   const filtersActive = filter !== "all" || q.trim().length > 0;
@@ -232,6 +258,7 @@ function Arcade() {
         </div>
       </div>
 
+      {filter === "saved" && <p role="status" className="mt-3 text-sm text-muted-foreground">{!savedReady ? "Loading saved games…" : storageError ? "Saved games are available for this session only. Device storage is unavailable." : "Your saved games are kept on this device for the current account or guest. They do not sync between devices."}</p>}
       {membershipError && <div role="alert" className="panel mt-5 flex flex-wrap items-center justify-between gap-3 p-4 text-sm">Membership verification unavailable. Free games are still available.<Button variant="outline" onClick={retryMembership}>Retry membership</Button></div>}
       {!pro && !membershipLoading && !membershipError && (
         <Link
@@ -250,7 +277,7 @@ function Arcade() {
       {(offlineOnly || (!catalogueFailed && !isLoading)) && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <p role="status" aria-live="polite" className="text-xs font-semibold text-muted-foreground">
-            Showing {modes.length + practice.length} of {practiceGames.length + (offlineOnly ? 0 : (data?.length ?? 0))} {offlineOnly ? "offline games" : "games"}
+            Showing {modes.length + practice.length} of {filter === "saved" ? (data ?? []).filter(m => saved.includes(m.slug) && !!ROUTES[m.slug]).length : practiceGames.length + (offlineOnly ? 0 : (data?.length ?? 0))} {filter === "saved" ? "saved games" : offlineOnly ? "offline games" : "games"}
           </p>
           {filtersActive && (
             <button
@@ -399,24 +426,22 @@ function Arcade() {
               </div>
             );
           }
-          if (locked) {
-            return (
-              <Link key={mode.slug} to="/upgrade" className={`${cls} hover:border-gold/60`}>
-                {body}
-              </Link>
+          const card = locked ? (
+              <Link to="/upgrade" className={cls + " hover:border-gold/60 flex-1"}>{body}</Link>
+            ) : "params" in route ? (
+              <Link {...route} className={cls + " flex-1"}>{body}</Link>
+            ) : "search" in route ? (
+              <Link to={route.to} search={route.search as never} className={cls + " flex-1"}>{body}</Link>
+            ) : (
+              <Link to={route.to} className={cls + " flex-1"}>{body}</Link>
             );
-          }
-          return "params" in route ? (
-            <Link key={mode.slug} {...route} className={cls}>{body}</Link>
-          ) : "search" in route ? (
-            <Link key={mode.slug} to={route.to} search={route.search as never} className={cls}>
-              {body}
-            </Link>
-          ) : (
-            <Link key={mode.slug} to={route.to} className={cls}>
-              {body}
-            </Link>
-          );
+          const favourite = saved.includes(mode.slug);
+          return <div key={mode.slug} className="flex min-w-0 flex-col gap-1">
+            {card}
+            <Button type="button" variant="ghost" disabled={!savedReady || authLoading} aria-pressed={favourite} aria-label={(favourite ? "Remove " : "Save ") + mode.name} className="min-h-11 justify-start text-muted-foreground hover:text-primary" onClick={()=>toggleFavourite(mode.slug)}>
+              <Heart className={favourite ? "size-4 fill-primary text-primary" : "size-4"} aria-hidden /> {favourite ? "Saved" : "Save game"}
+            </Button>
+          </div>;
         })}
         {(offlineOnly || (!isLoading && !catalogueFailed)) && practice.length + modes.length === 0 && (
           <div className="col-span-full rounded-2xl border border-dashed border-border p-8 text-center sm:p-10">
@@ -424,7 +449,7 @@ function Arcade() {
               {filtersActive ? "No matching games" : "No games are available right now"}
             </p>
             <p className="mt-2 text-sm text-muted-foreground">
-              {filtersActive ? "Try another category or clear your search." : "The arcade catalogue is empty. Please check back later."}
+              {filter === "saved" ? "Save a game from the arcade to find it here next time." : filtersActive ? "Try another category or clear your search." : "The arcade catalogue is empty. Please check back later."}
             </p>
             {filtersActive && (
               <Button type="button" variant="outline" className="mt-4" onClick={clearFilters}>
