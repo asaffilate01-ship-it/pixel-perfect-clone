@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arcadeProgressSummary } from "../src/lib/arcadeProgress.ts";
+import { arcadeProgressSummary, dailyAnswerMission } from "../src/lib/arcadeProgress.ts";
 import { competitionAccess, rankingReturnPath, monthlyReturnPath } from "../src/lib/privateCompetition.ts";
 const row={xp:750,rank_points:550,answered:20,correct_answers:10,best_answer_streak:5,best_daily_streak:3,last_correct_date:"2026-12-01"};
 test("arcade summary uses the recorded counters and separates XP, rank points and answer accuracy",()=>{
@@ -28,4 +28,15 @@ test("sign-in links preserve selected sport, rank page, event and division safel
   assert.equal(rankingReturnPath("../admin",999),"/leaderboard");
   assert.equal(monthlyReturnPath("2026-09-open","open"),"/competitions?event=2026-09-open&division=open");
   assert.equal(monthlyReturnPath("a&next=/admin","../admin"),"/competitions");
+});
+
+test("daily mission uses UTC rollover and never invents completion for malformed or future records",()=>{
+ const now=Date.parse("2026-12-09T23:59:59Z");
+ assert.equal(dailyAnswerMission("2026-12-09",10,now),"complete");
+ assert.equal(dailyAnswerMission("2026-12-09",10,now+1000),"open");
+ assert.equal(dailyAnswerMission("2026-12-10",10,now),"unknown");
+ assert.equal(dailyAnswerMission("2026-02-30",10,now),"unknown");
+ assert.equal(dailyAnswerMission(null,0,now),"open");
+ assert.equal(dailyAnswerMission(null,10,now),"unknown");
+ assert.equal(dailyAnswerMission("2026-12-09",0,now),"unknown");
 });
