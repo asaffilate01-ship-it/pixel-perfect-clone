@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {tacticalRoomsEnabled,tacticalActionSchema,tacticalRoomSchema,legalTacticalTarget,tacticalInviteFromHash,tacticalInviteLink,parseTacticalInvite,tacticalSecondsLeft,tacticalCanRematch,tacticalHistorySchema,tacticalHistorySummary} from "../src/lib/tacticalRooms.ts";
+import {tacticalRoomsEnabled,tacticalActionSchema,tacticalRoomSchema,legalTacticalTarget,tacticalInviteFromHash,tacticalInviteLink,parseTacticalInvite,tacticalSecondsLeft,tacticalCanRematch,tacticalHistorySchema,tacticalHistorySummary,rivalrySchema} from "../src/lib/tacticalRooms.ts";
 const id="00000000-0000-4000-8000-000000000001";
 const base={id,mode:"tic-tac-toe",sportId:id,difficulty:2,status:"active",board:Array(9).fill(0),seat:1,activeSeat:1,hasGuest:true,revision:1,turn:1,deadline:"2026-12-09T10:00:00+00:00",winner:null,reason:null,expiresAt:"2026-12-09T12:00:00+00:00",question:null,approvalCode:null,rematchId:null,rematchRequested:false,opponentRematchRequested:false,serverNow:"2026-12-09T09:59:30+00:00"};
 test("room rollout fails closed and rejects client-owned actor, board or correctness fields",()=>{
@@ -88,4 +88,11 @@ test("race room boards and reserved strides enforce ownership and legal position
  assert.equal(tacticalActionSchema.safeParse(reserve).success,true);
  assert.equal(tacticalActionSchema.safeParse({...reserve,stride:7}).success,false);
  assert.equal(tacticalActionSchema.safeParse({action:"answer",roomId:id,revision:1,reservation:id,choice:"Alpha",stride:6}).success,false);
+});
+
+test("rivalry lookup requires a room, not a user-controlled opponent identity",()=>{
+ assert.equal(tacticalActionSchema.safeParse({action:"rivalry",roomId:id}).success,true);
+ assert.equal(tacticalActionSchema.safeParse({action:"rivalry",roomId:id,opponentId:id}).success,false);
+ assert.equal(rivalrySchema.safeParse({matches:3,wins:1,losses:1,draws:1}).success,true);
+ assert.equal(rivalrySchema.safeParse({matches:3,wins:2,losses:2,draws:1}).success,false);
 });
