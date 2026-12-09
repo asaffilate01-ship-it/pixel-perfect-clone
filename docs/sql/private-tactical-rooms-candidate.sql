@@ -129,7 +129,7 @@ begin
   return jsonb_build_object('history',coalesce((select jsonb_agg(item order by ended desc,mid desc) from (
     select t.id mid,t.finished_at ended,jsonb_build_object(
       'id',t.id,'mode',t.mode,'sportId',t.sport_id,'difficulty',t.difficulty,
-      'finishedAt',t.finished_at,'reason',t.reason,'turns',t.turn_no,
+      'finishedAt',t.finished_at,'reason',t.reason,'turns',greatest(t.turn_no-1,0),
       'outcome',case when t.winner=0 then 'draw'
         when (t.winner=1 and t.host_id=p_actor) or (t.winner=2 and t.guest_id=p_actor) then 'win' else 'loss' end
       ) item
