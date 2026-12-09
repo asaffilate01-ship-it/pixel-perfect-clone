@@ -42,3 +42,26 @@ export function legalTacticalTarget(room:TacticalRoom,target:number){
  if(!Number.isInteger(target)||target<0||room.status!=="active"||room.seat!==room.activeSeat||room.question)return false;
  return room.mode==="connect-four"?target<7&&room.board[target]===0:target<9&&room.board[target]===0;
 }
+
+/** Private invitation stays in a URL fragment, never a query string or auth redirect. */
+export function tacticalInviteFromHash(hash:string):string|null {
+ const match=/^#fz-invite=([a-f0-9]{32})$/i.exec(hash);
+ return match?.[1]?.toLowerCase()??null;
+}
+export function tacticalInviteLink(origin:string,token:string):string|null {
+ if(!/^[a-f0-9]{32}$/i.test(token))return null;
+ try{const url=new URL("/compete",origin);if(url.protocol!=="https:"&&url.hostname!=="localhost")return null;url.hash="fz-invite="+token.toLowerCase();return url.href;}catch{return null;}
+}
+export function parseTacticalInvite(input:string,origin:string):string|null {
+ const clean=input.trim();
+ if(/^[a-f0-9]{32}$/i.test(clean))return clean.toLowerCase();
+ try{const url=new URL(clean);if(url.origin!==origin||url.pathname!=="/compete"||url.search||url.username||url.password)return null;return tacticalInviteFromHash(url.hash);}catch{return null;}
+}
+export function tacticalSecondsLeft(deadline:string|null,serverOffset:number,clientNow:number):number {
+ if(!deadline||!Number.isFinite(serverOffset)||!Number.isFinite(clientNow))return 0;
+ const value=Date.parse(deadline);
+ return Number.isFinite(value)?Math.max(0,Math.min(60,Math.ceil((value-clientNow-serverOffset)/1000))):0;
+}
+export function tacticalCanRematch(room:TacticalRoom):boolean {
+ return room.status==="finished"&&room.hasGuest&&room.reason!==null&&room.reason!=="cancelled";
+}
