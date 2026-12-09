@@ -242,6 +242,7 @@ function RoomsPage() {
       )}
 
       {user && !loading && <ResumePlay key={user.id} userId={user.id} roomsOnly />}
+      <Link to="/compete" className="mt-5 flex items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4"><ShieldCheck className="size-5 shrink-0 text-primary" aria-hidden/><span className="flex-1"><strong className="block">Two-player tactical rooms</strong><small className="text-muted-foreground">For Connect Four and Tic-Tac-Toe, check private-room availability in the arena.</small></span><ArrowRight className="size-4" aria-hidden/></Link>
 
       <div className="panel mt-6 p-5">
         <p className="text-[0.62rem] font-black uppercase tracking-[0.18em] text-gold">

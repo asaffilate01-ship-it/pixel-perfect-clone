@@ -53,6 +53,10 @@ type P = {
 };
 
 function MastermindPage() {
+  const {room}=Route.useSearch();const {user,loading}=useAuth();
+  return <MastermindSession key={`${room??"local"}:${loading?"checking":user?.id??"guest"}`}/>;
+}
+function MastermindSession() {
   const { room: roomId } = Route.useSearch();
   const online = !!roomId;
   const navigate = useNavigate();
@@ -68,7 +72,7 @@ function MastermindPage() {
     isError: roomError,
     refetch: retryRoom,
   } = useQuery({
-    queryKey: ["arcade-room", roomId],
+    queryKey: ["arcade-room", roomId,user?.id],
     queryFn: () => fetchRoom(roomId!),
     enabled: online && !!user,
     refetchInterval: online ? 8_000 : false,
@@ -79,7 +83,7 @@ function MastermindPage() {
     isError: playersError,
     refetch: retryPlayers,
   } = useQuery({
-    queryKey: ["arcade-room-players", roomId],
+    queryKey: ["arcade-room-players", roomId,user?.id],
     queryFn: () => fetchRoomPlayers(roomId!),
     enabled: online && !!user,
     refetchInterval: online ? 8_000 : false,
@@ -302,6 +306,8 @@ function MastermindPage() {
     setPlayers((x) => x.map((p) => ({ ...p, points: 0, passes: 0, correct: 0 })));
   };
 
+  if (!online && entLoading) return <Shell onBack={()=>void navigate({to:"/arcade"})}><p role="status" className="mt-6">Checking Pro access…</p></Shell>;
+  if(online&&room&&room.mode_slug!=="sports-mastermind")return <Shell onBack={reset}><p role="alert" className="mt-6">This room is for a different game. Return to the room lobby.</p></Shell>;
   if (!online && !entLoading && !pro) {
     return (
       <Shell onBack={() => void navigate({ to: "/arcade" })}>
@@ -527,6 +533,7 @@ function MastermindPage() {
         difficulty={online ? (room?.difficulty ?? 2) : 2}
         roomId={roomId ?? null}
         canAnswer={myTurn}
+        humanPractice={!online&&count>1}
         bank={bank}
         accentClass={SEAT_TEXT[activeIdx % 4]!}
         rewardLabel={() => `Question ${question} · +100`}
@@ -536,8 +543,7 @@ function MastermindPage() {
         }}
       />
       <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-        <Eye className="size-3.5 text-primary" /> Only the active player can answer; scores are
-        shared live with everyone in the room.
+        <Eye className="size-3.5 text-primary" /> {online?"Only the active player can answer; scores are shared live with room members.":count>1?"Same-device practice: answers are human-checked and no account XP is awarded.":"Solo practice."}
       </p>
       {(!online || canAdvanceOnline) && (
         <Button
@@ -568,7 +574,7 @@ function Shell({
   studio?: boolean;
 }) {
   return (
-    <div className={`mx-auto w-full max-w-2xl px-4 py-8 ${studio ? "studio-set rounded-3xl" : ""}`}>
+    <div className={`mx-auto w-full max-w-4xl px-4 py-6 sm:py-8 ${studio ? "studio-set rounded-3xl" : ""}`}>
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" aria-label="Back" onClick={onBack}>
           <ChevronLeft className="size-5" />

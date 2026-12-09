@@ -22,7 +22,7 @@ export const GAME_RULES: Record<string, GameRule> = {
   },
   "connect-four": {
     name: "Connect Four",
-    players: "Solo versus the computer",
+    players: "Solo versus CPU or two-player same-device practice",
     goal: "Connect four tokens horizontally, vertically or diagonally.",
     steps: [
       "Select an open column.",
@@ -30,7 +30,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "A correct answer drops your token; a wrong answer or pass gives the rival the turn.",
       "The first line of four wins.",
     ],
-    scoring: "Question difficulty changes the points earned; board position decides the match.",
+    scoring: "Board position decides the match. Same-device questions are human-checked and grant no account points.",
   },
   "quiz-ludo": {
     name: "Quiz Ludo",

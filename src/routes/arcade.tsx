@@ -206,6 +206,8 @@ function ArcadeCatalogue() {
       </div>
 
       <nav className="play-lanes" aria-label="Play options">
+        <Link to="/arcade/connect-four" search={{session:"local"}} className="play-lane"><Users/><span><strong>Same-device games</strong><small>Connect Four · Tic-Tac-Toe</small></span><ArrowRight/></Link>
+        <Link to="/compete" className="play-lane"><Users/><span><strong>Private tactical arena</strong><small>Check secure-room availability</small></span><ArrowRight/></Link>
         <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
       </nav>
       {user && !authLoading && !offlineOnly && <ArcadeProgress key={user.id} userId={user.id} compact />}

@@ -1,0 +1,38 @@
+import {z} from "zod";
+const uuid=z.string().uuid();
+export const tacticalMode=z.enum(["connect-four","tic-tac-toe"]);
+const roomKey={roomId:uuid};
+const turnKey={...roomKey,revision:z.number().int().nonnegative()};
+export const tacticalActionSchema=z.discriminatedUnion("action",[
+ z.object({action:z.literal("list")}).strict(),
+ z.object({action:z.literal("create"),mode:tacticalMode,sportId:uuid,difficulty:z.number().int().min(1).max(4),requestId:uuid}).strict(),
+ z.object({action:z.literal("join"),invite:z.string().trim().toLowerCase().regex(/^[a-f0-9]{32}$/)}).strict(),
+ z.object({action:z.literal("read"),...roomKey}).strict(),
+ z.object({action:z.literal("rotate"),...roomKey}).strict(),
+ z.object({action:z.literal("leave"),...roomKey}).strict(),
+ z.object({action:z.literal("reserve"),...turnKey,target:z.number().int().min(0).max(8)}).strict(),
+ z.object({action:z.literal("answer"),...turnKey,reservation:uuid,choice:z.string().min(1).max(90)}).strict(),
+ z.object({action:z.literal("pass"),...turnKey}).strict()
+]);
+export type TacticalAction=z.infer<typeof tacticalActionSchema>;
+export const tacticalRoomSchema=z.object({
+ id:uuid,mode:tacticalMode,sportId:uuid,difficulty:z.number().int().min(1).max(4),status:z.enum(["lobby","active","finished"]),
+ board:z.array(z.union([z.literal(0),z.literal(1),z.literal(2)])).max(42),
+ seat:z.union([z.literal(1),z.literal(2)]),hasGuest:z.boolean(),activeSeat:z.union([z.literal(1),z.literal(2)]),
+ revision:z.number().int().nonnegative(),turn:z.number().int().positive(),deadline:z.string().datetime({offset:true}).nullable(),
+ winner:z.union([z.literal(0),z.literal(1),z.literal(2)]).nullable(),reason:z.enum(["line","board_full","timeout","turn_limit","resigned","cancelled"]).nullable(),
+ expiresAt:z.string().datetime({offset:true}),question:z.object({reservation:uuid,prompt:z.string().min(12).max(500),choices:z.array(z.string().min(1).max(90)).min(2).max(6),target:z.number().int().min(1).max(42)}).nullable().optional()
+}).superRefine((room,ctx)=>{
+ if(room.board.length!==(room.mode==="connect-four"?42:9)||room.status==="active"&&(!room.hasGuest||!room.deadline)||room.question&&
+   (room.status!=="active"||room.seat!==room.activeSeat||room.question.target>room.board.length||room.board[room.question.target-1]!==0))
+  ctx.addIssue({code:z.ZodIssueCode.custom,message:"Invalid room state"});
+});
+export type TacticalRoom=z.infer<typeof tacticalRoomSchema>;
+export const tacticalResponseSchema=z.object({room:tacticalRoomSchema.optional(),rooms:z.array(tacticalRoomSchema).max(10).optional(),
+ invite:z.string().regex(/^[a-f0-9]{32}$/).optional(),correct:z.boolean().optional(),duplicate:z.boolean().optional(),error:z.string().max(200).optional()});
+export type TacticalResponse=z.infer<typeof tacticalResponseSchema>;
+export function tacticalRoomsEnabled(flag:string|undefined){return flag==="enabled";}
+export function legalTacticalTarget(room:TacticalRoom,target:number){
+ if(!Number.isInteger(target)||target<0||room.status!=="active"||room.seat!==room.activeSeat||room.question)return false;
+ return room.mode==="connect-four"?target<7&&room.board[target]===0:target<9&&room.board[target]===0;
+}

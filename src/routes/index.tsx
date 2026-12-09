@@ -125,6 +125,7 @@ function Home() {
       {user && !authLoading && <><ResumePlay key={user.id} userId={user.id} /><ArcadeProgress key={"mission-"+user.id} userId={user.id} compact /></>}
 
       <nav aria-label="Choose how to play" className="play-lanes">
+        <Link to="/compete" className="play-lane"><Users aria-hidden/><span><strong>Play together</strong><small>One screen or invite a friend online</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/arcade" search={{category:"saved"}} className="play-lane"><Heart aria-hidden /><span><strong>Saved games</strong><small>Return to your favourites</small></span><ArrowRight aria-hidden /></Link>
         <Link to="/clue/$sport" params={{ sport }} className="play-lane">
           <Thermometer />
