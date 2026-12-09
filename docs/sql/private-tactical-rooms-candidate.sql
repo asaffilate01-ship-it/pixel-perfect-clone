@@ -12,7 +12,7 @@ create table fanzeno_tactical_private.rooms (
  mode text not null check(mode in ('connect-four','tic-tac-toe')),
  sport_id uuid not null, difficulty integer not null check(difficulty between 1 and 4),
  invite_hash bytea unique, invite_expires timestamptz not null,
- expires_at timestamptz not null, created_at timestamptz not null default clock_timestamp(),
+ expires_at timestamptz not null, created_at timestamptz not null default clock_timestamp(), finished_at timestamptz,
  status text not null default 'lobby' check(status in ('lobby','active','finished')),
  board integer[] not null, active_seat int not null default 1 check(active_seat in (1,2)),
  revision int not null default 0, turn_no int not null default 1,
@@ -38,6 +38,8 @@ grant select,insert,delete on fanzeno_tactical_private.room_questions to service
 
 create index tactical_host_rooms on fanzeno_tactical_private.rooms(host_id,expires_at);
 create index tactical_guest_rooms on fanzeno_tactical_private.rooms(guest_id,expires_at);
+create index tactical_host_history on fanzeno_tactical_private.rooms(host_id,finished_at desc) where status='finished';
+create index tactical_guest_history on fanzeno_tactical_private.rooms(guest_id,finished_at desc) where status='finished';
 alter table fanzeno_tactical_private.rooms enable row level security;
 alter table fanzeno_tactical_private.receipts enable row level security;
 alter table fanzeno_tactical_private.requests enable row level security;
@@ -121,6 +123,22 @@ begin
   return jsonb_build_object('rooms',coalesce((select jsonb_agg(s) from
     (select fanzeno_tactical_private.snapshot(t,p_actor) - 'question' as s from fanzeno_tactical_private.rooms t
      where (host_id=p_actor or guest_id=p_actor) and expires_at>now_at order by created_at desc limit 10) z),'[]'::jsonb));
+ elsif p_action='history' then
+  -- The only history view is actor-scoped and contains no board, reservation,
+  -- invitation, answer text, opponent identity or privileged question data.
+  return jsonb_build_object('history',coalesce((select jsonb_agg(item order by ended desc,mid desc) from (
+    select t.id mid,t.finished_at ended,jsonb_build_object(
+      'id',t.id,'mode',t.mode,'sportId',t.sport_id,'difficulty',t.difficulty,
+      'finishedAt',t.finished_at,'reason',t.reason,'turns',greatest(t.turn_no-1,0),
+      'outcome',case when t.winner=0 then 'draw'
+        when (t.winner=1 and t.host_id=p_actor) or (t.winner=2 and t.guest_id=p_actor) then 'win' else 'loss' end
+      ) item
+    from fanzeno_tactical_private.rooms t
+    where (t.host_id=p_actor or t.guest_id=p_actor) and t.status='finished'
+     and t.guest_id is not null and t.winner is not null and t.reason in ('line','board_full','timeout','turn_limit','resigned')
+     and t.finished_at>=now_at-interval '30 days' and t.finished_at<=now_at
+    order by t.finished_at desc,t.id desc limit 50
+  ) h),'[]'::jsonb));
  elsif p_action='create' then
   mode_name:=p_args->>'mode'; sport:=(p_args->>'sportId')::uuid; level:=(p_args->>'difficulty')::int;
   create_key_value:=(p_args->>'requestId')::uuid;
@@ -149,7 +167,7 @@ begin
  if not found or r.expires_at<=now_at then return jsonb_build_object('error','Room unavailable'); end if;
  seat:=case when r.host_id=p_actor then 1 else 2 end;
  if r.status='active' and r.deadline<=now_at then
-  update fanzeno_tactical_private.rooms set status='finished',winner=3-active_seat,reason='timeout',revision=revision+1,
+  update fanzeno_tactical_private.rooms set status='finished',finished_at=now_at,winner=3-active_seat,reason='timeout',revision=revision+1,
    reservation=null,question_id=null,target=null,prompt=null,choices=null,correct_choice=null where id=r.id returning * into r;
  end if;
  if p_action='read' then return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor)); end if;
@@ -189,7 +207,7 @@ begin
  end if;
  if p_action='leave' and r.status in ('active','lobby') then
   if r.status='lobby' and seat=2 then return jsonb_build_object('error','Withdraw the pending join request instead'); end if;
-  update fanzeno_tactical_private.rooms set status='finished',winner=case when status='lobby' then 0 else 3-seat end,reason=case when status='lobby' then 'cancelled' else 'resigned' end,invite_hash=null,approval_code=null,
+  update fanzeno_tactical_private.rooms set status='finished',finished_at=now_at,winner=case when status='lobby' then 0 else 3-seat end,reason=case when status='lobby' then 'cancelled' else 'resigned' end,invite_hash=null,approval_code=null,
    reservation=null,question_id=null,target=null,prompt=null,choices=null,correct_choice=null,revision=revision+1 where id=r.id returning * into r;
   return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor));
  end if;
@@ -239,6 +257,7 @@ begin
   won:=fanzeno_tactical_private.line_winner(r.board,r.mode);
   update fanzeno_tactical_private.rooms set board=r.board,active_seat=3-seat,revision=revision+1,turn_no=turn_no+1,deadline=now_at+interval '60 seconds',
    status=case when won>0 or not (0=any(r.board)) or r.turn_no>=120 then 'finished' else 'active' end,
+   finished_at=case when won>0 or not (0=any(r.board)) or r.turn_no>=120 then now_at else null end,
    winner=case when won>0 then won when not (0=any(r.board)) or r.turn_no>=120 then 0 else null end,
    reason=case when won>0 then 'line' when not (0=any(r.board)) then 'board_full' when r.turn_no>=120 then 'turn_limit' else null end,
    reservation=null,question_id=null,target=null,prompt=null,choices=null,correct_choice=null where id=r.id returning * into r;

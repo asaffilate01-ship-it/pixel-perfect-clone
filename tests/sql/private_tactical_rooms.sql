@@ -125,6 +125,18 @@ begin
  update fanzeno_tactical_private.rooms set deadline=clock_timestamp()-interval '1 second' where id=rid;
  x:=public.fz_private_tactical_action(a,'read',jsonb_build_object('roomId',rid));assert x->'room'->>'reason'='timeout' and x->'room'->>'winner'='1';
  assert fanzeno_tactical_private.line_winner(array[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0],'connect-four')=1;
+ -- Completed history remains accessible after play expiry but exposes no answer,
+ -- board, invitation or opponent identity and is always scoped to the actor.
+ update fanzeno_tactical_private.rooms set expires_at=clock_timestamp()-interval '1 second' where id=rid;
+ x:=public.fz_private_tactical_action(a,'history','{}');
+ assert jsonb_array_length(x->'history')=2;
+ assert x->'history'->0->>'outcome'='win' and x->'history'->0->>'reason'='timeout';
+ assert (x->'history'->0->>'turns')::int=1;
+ assert not ((x->'history'->0)?'board') and not ((x->'history'->0)?'guest_id') and not ((x->'history'->0)?'question') and not ((x->'history'->0)?'invite');
+ x:=public.fz_private_tactical_action(b,'history','{}');assert jsonb_array_length(x->'history')=2 and x->'history'->0->>'outcome'='loss';
+ assert jsonb_array_length(public.fz_private_tactical_action(c,'history','{}')->'history')=0;
+ update fanzeno_tactical_private.rooms set finished_at=clock_timestamp()-interval '31 days' where id=rid;
+ assert jsonb_array_length(public.fz_private_tactical_action(a,'history','{}')->'history')=1;
  update fanzeno_tactical_private.requests set attempts=90,window_at=clock_timestamp() where actor=c;
  assert public.fz_private_tactical_action(c,'list','{}')?'error';
 end $$;

@@ -40,7 +40,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "Choose a sport, category and difficulty.",
       "Answer without a clue to earn six (not a random dice roll). In local practice a six may enter a token at its starting square.",
       "Use the clue and answer correctly to move five.",
-      "In four-token local practice, choose a legal token, reach home exactly and capture on unprotected shared-track squares only.",
+      "In four-token local practice, choose a legal token, finish when earned movement covers the remaining spaces, and capture on unprotected shared-track squares only.",
       "A wrong answer or pass scores zero movement.",
     ],
     scoring: "First home wins. Shared-device practice is human-checked and grants no account XP; supported online verified answers may contribute to progression.",

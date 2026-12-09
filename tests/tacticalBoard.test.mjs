@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {tacticalLanding,tacticalWinningCells} from "../src/lib/tacticalBoard.ts";
+import {tacticalLanding,tacticalWinningCells,newTacticalPlacement} from "../src/lib/tacticalBoard.ts";
 test("Connect Four landing previews use the lowest available slot",()=>{
  const board=Array(42).fill(0);
  assert.equal(tacticalLanding(board,"connect-four",3),38);
@@ -18,4 +18,13 @@ test("winning cells highlight only complete lines and never wrap rows",()=>{
  const wrap=Array(42).fill(0);[5,6,7,8].forEach(i=>wrap[i]=1);
  assert.deepEqual(tacticalWinningCells(wrap,"connect-four"),[]);
  assert.deepEqual(tacticalWinningCells([2,0,1,0,2,1,0,0,2],"tic-tac-toe"),[0,4,8]);
+});
+
+test("new placement effects are emitted only for a single confirmed token",()=>{
+ const empty=Array(9).fill(0),next=[...empty];next[4]=1;
+ assert.equal(newTacticalPlacement(empty,next),4);
+ assert.equal(newTacticalPlacement(next,next),null);
+ assert.equal(newTacticalPlacement(next,empty),null);
+ assert.equal(newTacticalPlacement(empty,[1,2,...empty.slice(2)]),null);
+ assert.equal(newTacticalPlacement(empty,Array(42).fill(0)),null);
 });
