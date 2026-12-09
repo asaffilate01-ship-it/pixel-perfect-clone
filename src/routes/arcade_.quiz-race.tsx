@@ -388,7 +388,7 @@ function QuizRaceSession() {
       <Shell title={title} onBack={() => void navigate({ to: "/arcade" })}>
         <p className="mt-6 text-sm text-muted-foreground">
           {game === "ludo"
-            ? "A first-attempt correct answer earns 6 and another turn after a legal move; a correct answer with a hint earns 5. Choose any legal token. A 6 enters a token at its start cell. Reach home exactly and capture rivals only on unprotected shared-track cells."
+            ? "A first-attempt correct answer earns 6 and another turn after a legal move; a correct answer with a hint earns 5. Choose any legal token. A 6 enters a token at its start cell. Reach home when earned movement covers the remaining spaces; unused spaces are discarded. Capture rivals only on unprotected shared-track cells."
             : "Correct answers move you 6 (or 5 after a hint). Ladders lift you up the board, snakes drag you down. First to 100 wins."}
         </p>
         <p className="mt-3 text-sm text-muted-foreground">Shared-device practice uses sport-specific, human-checked criteria; category and difficulty are not independently calibrated in this mode. No account XP, rank points or competitive results are recorded. Online rooms use server-checked questions and the single-counter Ludo variant.</p>
@@ -617,7 +617,7 @@ function QuizRaceSession() {
           {!online && pendingMove!==null ? (
             <section className="game-card p-4" aria-label="Choose a Ludo token">
               <h2 className="text-2xl">Choose your token</h2>
-              <p className="mt-2 text-sm text-muted-foreground">{active.name} earned {pendingMove} spaces. Home requires an exact move.</p>
+              <p className="mt-2 text-sm text-muted-foreground">{active.name} earned {pendingMove} spaces. Home uses only the remaining spaces; excess movement is discarded.</p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 {active.tokens.map((value,index)=>{
                   const legal=localLudoChoices(active.tokens,pendingMove).includes(index);
