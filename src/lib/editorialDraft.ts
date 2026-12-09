@@ -1,7 +1,9 @@
-/** Provider-neutral English text-question draft. Structural checks do not verify sporting facts. */
+import {arcadeAnswerCorrect} from "./answerMatching.ts";
+/** Provider-neutral English question draft. Structural checks do not verify sporting facts. */
 export const DRAFT_MAX_CHARS = 24_000;
 export const QUESTION_DRAFT_TEMPLATE = JSON.stringify({
   sport: "football",
+  questionType: "typed_single",
   prompt: "",
   canonicalAnswer: "",
   aliases: [],
@@ -9,6 +11,8 @@ export const QUESTION_DRAFT_TEMPLATE = JSON.stringify({
   asOfDate: "",
   sources: [{ url: "", title: "", evidence: "" }],
 }, null, 2);
+
+export const CHOICE_DRAFT_TEMPLATE = JSON.stringify({...JSON.parse(QUESTION_DRAFT_TEMPLATE),questionType:"single_choice",options:["","","",""]},null,2);
 
 type DraftReport = { readyForHumanReview: boolean; issues: string[]; warnings: string[] };
 const normalise = (s: string) => s.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]/gu, "");
@@ -23,7 +27,7 @@ export function preflightQuestionDraft(raw: string): DraftReport {
   let draft: unknown;
   try { draft = JSON.parse(raw); } catch { issues.push("Paste one valid JSON object."); return result(); }
   if (!object(draft)) { issues.push("A single draft object is required."); return result(); }
-  const allowed = new Set(["sport", "prompt", "canonicalAnswer", "aliases", "explanation", "sources", "asOfDate"]);
+  const allowed = new Set(["sport", "prompt", "canonicalAnswer", "aliases", "explanation", "sources", "asOfDate", "questionType", "options"]);
   if (Object.keys(draft).some(key => !allowed.has(key))) issues.push("Unexpected fields: use the draft-only template, not publication or scoring fields.");
   if (!text(draft["sport"], 1, 48) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(draft["sport"])) issues.push("Use a valid lowercase sport slug.");
   if (!text(draft["prompt"], 12, 500)) issues.push("Question prompt must contain 12–500 characters.");
@@ -47,6 +51,27 @@ export function preflightQuestionDraft(raw: string): DraftReport {
     if (seen.has(key)) warnings.push("An alias is equivalent to another accepted spelling after normalisation; review whether it is needed.");
     seen.add(key);
   }
+  const kind=draft["questionType"]??"typed_single";
+  if(kind!=="typed_single"&&kind!=="single_choice")issues.push("Choose typed_single or single_choice.");
+  if(kind==="typed_single"&&draft["options"]!==undefined)issues.push("Typed questions must not have answer choices.");
+  if(kind==="single_choice"){
+    const options=draft["options"];
+    const canonical=draft["canonicalAnswer"];
+    if(!Array.isArray(options)||options.length<2||options.length>6||!options.every(o=>text(o,1,90)&&o===o.trim())){
+      issues.push("Provide 2–6 nonblank, distinct answer choices, each at most 90 characters, without padding.");
+    }else{
+      const aliases=Array.isArray(draft["aliases"])?draft["aliases"].filter(a=>typeof a==="string"):[];
+      const accepted=[canonical,...aliases].filter(a=>typeof a==="string");
+      // Require the literal offered canonical label, as the private-room SQL does;
+      // also check the stricter general arcade matcher for accent/punctuation collisions.
+      const key=(s:string)=>s.trim().toLowerCase();
+      const direct=options.filter(o=>accepted.some(a=>key(a)===key(o)));
+      const arcade=options.filter(o=>arcadeAnswerCorrect(o,"single_choice",{accepted,options}));
+      if(typeof canonical!=="string"||!options.includes(canonical)||new Set(options.map(key)).size!==options.length||direct.length!==1||arcade.length!==1||direct[0]!==canonical||arcade[0]!==canonical)
+        issues.push("Single-choice answers must have exactly one unambiguous offered canonical label; check duplicate options and conflicting aliases.");
+      if(options.some(o=>/^(all|none) of (the )?above$/i.test(o)))warnings.push("Avoid positional choices such as all/none of the above: options are shuffled in multiplayer.");
+    }
+  }
   if (!Array.isArray(draft["sources"]) || draft["sources"].length < 1 || draft["sources"].length > 4) issues.push("Provide 1–4 source records with a public HTTPS URL, title and supporting evidence.");
   else {
     const links = new Set<string>();
@@ -66,7 +91,7 @@ export function preflightQuestionDraft(raw: string): DraftReport {
   if (text(draft["prompt"], 12, 500) && text(draft["canonicalAnswer"], 1, 120)) {
     const answer = normalise(draft["canonicalAnswer"]);
     if (answer.length >= 4 && normalise(draft["prompt"]).includes(answer)) warnings.push("The prompt may reveal the answer. Check the question wording.");
-    if (/\bwhich of (?:the )?following\b/i.test(draft["prompt"])) warnings.push("This is a typed-answer draft. Check whether the question needs explicit choices instead.");
+    if (kind==="typed_single" && /\bwhich of (?:the )?following\b/i.test(draft["prompt"])) warnings.push("This is a typed-answer draft. Check whether the question needs explicit choices instead.");
   }
   if (issues.length === 0) warnings.push("Human review is required: open each source, verify the sporting fact and aliases, check rights and ambiguity, and use the existing editorial approval process. URLs and evidence have not been fetched or verified.");
   return result();
