@@ -38,7 +38,7 @@ export type TacticalRoom=z.infer<typeof tacticalRoomSchema>;
 export const tacticalHistorySchema=z.object({
  id:uuid,mode:tacticalMode,sportId:uuid,difficulty:z.number().int().min(1).max(4),
  finishedAt:z.string().datetime({offset:true}),reason:z.enum(["line","board_full","timeout","turn_limit","resigned"]),
- turns:z.number().int().min(1).max(121),outcome:z.enum(["win","loss","draw"])
+ turns:z.number().int().min(0).max(120),outcome:z.enum(["win","loss","draw"])
 });
 export type TacticalHistoryEntry=z.infer<typeof tacticalHistorySchema>;
 export function tacticalHistorySummary(entries:readonly TacticalHistoryEntry[]){
