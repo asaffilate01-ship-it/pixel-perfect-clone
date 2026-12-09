@@ -31,7 +31,7 @@ test("room launch accepts valid deep-link sport and difficulty only", () => {
 });
 
 test("mobile route ownership is exclusive and works for nested player pages", () => {
-  for (const [path, section] of [["/", "home"], ["/play/cricket", "home"], ["/modes/nba", "home"], ["/clue/football", "home"], ["/endless/nba", "home"], ["/arcade", "arcade"], ["/arcade/connect-four", "arcade"], ["/arcade/rooms/abc", "rooms"], ["/arcade/rooms/", "rooms"], ["/leaderboard", "ranks"], ["/practice/training.html", "arcade"], ["/profile", "more"], ["/notifications", "more"], ["/compete", "more"], ["/arcade-other", "more"]]) assert.equal(mobileSection(path), section, path);
+  for (const [path, section] of [["/", "home"], ["/play/cricket", "home"], ["/modes/nba", "home"], ["/clue/football", "home"], ["/endless/nba", "home"], ["/arcade", "arcade"], ["/arcade/connect-four", "arcade"], ["/arcade/rooms/abc", "compete"], ["/arcade/rooms/", "compete"], ["/leaderboard", "ranks"], ["/practice/training.html", "arcade"], ["/profile", "more"], ["/notifications", "more"], ["/compete", "compete"], ["/competitions", "compete"], ["/arcade-other", "more"]]) assert.equal(mobileSection(path), section, path);
 });
 
 test("sign-in continuation preserves the chosen setup and safely encodes invitation input", () => {
