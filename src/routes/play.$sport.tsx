@@ -1,3 +1,4 @@
+import { DailyGridShare } from "@/components/game/DailyGridShare";
 import { DailyGridArchive } from "@/components/game/DailyGridArchive";
 import { gridSignInPath } from "@/lib/competitiveHub";
 import { GridAnswerReport } from "@/components/game/GridAnswerReport";
@@ -636,6 +637,8 @@ function PlayPage() {
           </Link>
         </Button>
       </div>
+
+      {mode === "daily" && finished && !pending && <DailyGridShare key={`${grid.id}:${user?.id??"guest"}`} sport={sport} gridId={grid.id} status={board.map(cell=>cell.status)} score={correct} saved={Boolean(saveKey && loadedKey===saveKey)} />}
 
       {mode === "daily" && (
         <DailyGridArchive sport={sport} name={grid.sport.name} gridId={grid.id} specific={!!search.grid} />
