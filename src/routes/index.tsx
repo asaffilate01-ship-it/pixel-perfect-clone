@@ -19,6 +19,7 @@ import {
 import { GridDisplay } from "@/components/game/GridDisplay";
 import { ResumePlay } from "@/components/game/ResumePlay";
 import { ArcadeProgress } from "@/components/game/ArcadeProgress";
+import { InstallFanzeno } from "@/components/site/InstallFanzeno";
 import { fetchSports } from "@/lib/fanzeno";
 import { SportCascadePicker } from "@/components/game/SportCascadePicker";
 import { scopeLabel, useQuizPrefs } from "@/lib/quizPrefs";
@@ -151,6 +152,7 @@ function Home() {
         </a>
       </nav>
 
+      <InstallFanzeno />
       <TopAdBanner placement="home" />
 
       <section className="mt-12">
