@@ -9,7 +9,7 @@ create table fanzeno_tactical_private.rooms (
  host_id uuid not null, guest_id uuid, create_key uuid not null,
  approval_code text, host_rematch boolean not null default false, guest_rematch boolean not null default false,
  rematch_id uuid references fanzeno_tactical_private.rooms(id) on delete set null, starting_seat int not null default 1 check(starting_seat in (1,2)),
- mode text not null check(mode in ('connect-four','tic-tac-toe')),
+ mode text not null check(mode in ('connect-four','tic-tac-toe','ludo-four','snakes-race')),
  sport_id uuid not null, difficulty integer not null check(difficulty between 1 and 4),
  invite_hash bytea unique, invite_expires timestamptz not null,
  expires_at timestamptz not null, created_at timestamptz not null default clock_timestamp(), finished_at timestamptz,
@@ -87,6 +87,54 @@ begin
  return 0;
 end $$;
 
+-- Race variants are distinct from the existing single-counter arcade rooms.
+-- The private room stores positions rather than client-owned movement claims.
+create function fanzeno_tactical_private.race_move(b int[],p_mode text,p_seat int,p_target int) returns int[]
+language plpgsql immutable security invoker set search_path=pg_catalog,pg_temp as $$
+declare next_board int[]:=b; pos int; physical int; rival int; i int; first_token int; last_token int;
+begin
+ if p_seat is null or p_seat not in (1,2) or p_target is null or array_lower(b,1) is distinct from 1 then return null; end if;
+ if p_mode='ludo-four' then
+  if cardinality(b)<>8 or exists(select 1 from unnest(b) x where x is null or x<0 or x>57) then return null; end if;
+  first_token:=(p_seat-1)*4+1; last_token:=first_token+3;
+  if p_target not between first_token and last_token or b[p_target]=57 then return null; end if;
+  pos:=case when b[p_target]=0 then 1 else least(57,b[p_target]+6) end;
+  next_board[p_target]:=pos;
+  if pos between 1 and 51 then
+   physical:=mod((p_seat-1)*13+pos-1,52)+1;
+   if physical not in (1,9,14,22,27,35,40,48) then
+    rival:=3-p_seat;
+    for i in (rival-1)*4+1..rival*4 loop
+     if b[i] between 1 and 51 and mod((rival-1)*13+b[i]-1,52)+1=physical then next_board[i]:=0; end if;
+    end loop;
+   end if;
+  end if;
+  return next_board;
+ elsif p_mode='snakes-race' then
+  if cardinality(b)<>2 or exists(select 1 from unnest(b) x where x is null or x<0 or x>100) or p_target<>p_seat or b[p_seat]>=100 then return null; end if;
+  pos:=least(100,b[p_seat]+6);
+  next_board[p_seat]:=case pos when 4 then 14 when 14 then 28 when 40 then 59 when 51 then 71 when 63 then 84
+    when 17 then 7 when 32 then 12 when 48 then 26 when 69 then 49 when 88 then 68 when 96 then 76 else pos end;
+  return next_board;
+ end if;
+ return null;
+end $$;
+
+create function fanzeno_tactical_private.game_winner(b int[],p_mode text) returns int
+language plpgsql immutable security invoker set search_path=pg_catalog,pg_temp as $$
+begin
+ if p_mode='ludo-four' then
+  if b[1:4]=array[57,57,57,57] then return 1; end if;
+  if b[5:8]=array[57,57,57,57] then return 2; end if;
+  return 0;
+ elsif p_mode='snakes-race' then
+  if b[1]=100 then return 1; end if;
+  if b[2]=100 then return 2; end if;
+  return 0;
+ end if;
+ return fanzeno_tactical_private.line_winner(b,p_mode);
+end $$;
+
 create function fanzeno_tactical_private.snapshot(r fanzeno_tactical_private.rooms,actor uuid) returns jsonb
 language sql volatile security invoker set search_path=pg_catalog,pg_temp as $$
  select jsonb_build_object('id',r.id,'mode',r.mode,'sportId',r.sport_id,'difficulty',r.difficulty,
@@ -110,7 +158,7 @@ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
 declare r fanzeno_tactical_private.rooms%rowtype;
  now_at timestamptz; token text; seat int; n int; idx int; row_no int; col int; key text;
  qid uuid; qprompt text; qoptions text[]; receipt fanzeno_tactical_private.receipts%rowtype;
- correct boolean; won int; mode_name text; sport uuid; level int; create_key_value uuid; child_id uuid;
+ correct boolean; won int; full_board boolean; race_board int[]; mode_name text; sport uuid; level int; create_key_value uuid; child_id uuid;
 begin
  if p_actor is null then return jsonb_build_object('error','Sign in required'); end if;
  now_at:=clock_timestamp();
@@ -135,22 +183,23 @@ begin
       ) item
     from fanzeno_tactical_private.rooms t
     where (t.host_id=p_actor or t.guest_id=p_actor) and t.status='finished'
-     and t.guest_id is not null and t.winner is not null and t.reason in ('line','board_full','timeout','turn_limit','resigned')
+     and t.guest_id is not null and t.winner is not null and t.reason in ('line','board_full','race_finish','timeout','turn_limit','resigned')
      and t.finished_at>=now_at-interval '30 days' and t.finished_at<=now_at
     order by t.finished_at desc,t.id desc limit 50
   ) h),'[]'::jsonb));
  elsif p_action='create' then
   mode_name:=p_args->>'mode'; sport:=(p_args->>'sportId')::uuid; level:=(p_args->>'difficulty')::int;
   create_key_value:=(p_args->>'requestId')::uuid;
-  if mode_name is null or mode_name not in ('connect-four','tic-tac-toe') or level is null or level not between 1 and 4 or create_key_value is null
+  if mode_name is null or mode_name not in ('connect-four','tic-tac-toe','ludo-four','snakes-race') or level is null or level not between 1 and 4 or create_key_value is null
      or not exists(select 1 from public.sports s where s.id=sport and s.enabled) then return jsonb_build_object('error','Invalid match setup'); end if;
+  if mode_name='ludo-four' and not coalesce(public.can_host_game(p_user_id=>p_actor,p_mode_slug=>'quiz-ludo'),false) then return jsonb_build_object('error','Fanzeno Pro is required to host four-token Ludo'); end if;
   select * into r from fanzeno_tactical_private.rooms where host_id=p_actor and create_key=create_key_value;
   if found then return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor)); end if;
   if (select count(*) from fanzeno_tactical_private.rooms where host_id=p_actor and expires_at>now_at and status<>'finished')>=3 then return jsonb_build_object('error','Finish an existing room first'); end if;
   token:=replace(gen_random_uuid()::text,'-','');
   insert into fanzeno_tactical_private.rooms(host_id,create_key,mode,sport_id,difficulty,invite_hash,invite_expires,expires_at,board)
    values(p_actor,create_key_value,mode_name,sport,level,sha256(convert_to(token,'UTF8')),now_at+interval '30 minutes',now_at+interval '30 minutes',
-    array_fill(0,array[case when mode_name='connect-four' then 42 else 9 end])) returning * into r;
+    array_fill(0,array[case mode_name when 'connect-four' then 42 when 'tic-tac-toe' then 9 when 'ludo-four' then 8 else 2 end])) returning * into r;
   return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor),'invite',token);
  elsif p_action='join' then
   token:=lower(p_args->>'invite');
@@ -175,6 +224,7 @@ begin
   if r.status<>'lobby' or r.guest_id is null or (p_args->>'revision')::int is distinct from r.revision then return jsonb_build_object('error','Join request changed. Refresh the room.'); end if;
   if (p_action in ('approve','decline') and seat<>1) or (p_action='withdraw' and seat<>2) then return jsonb_build_object('error','Not permitted'); end if;
   if p_action='approve' then
+   if r.mode='ludo-four' and not coalesce(public.can_host_game(p_user_id=>r.host_id,p_mode_slug=>'quiz-ludo'),false) then return jsonb_build_object('error','The host requires Fanzeno Pro to start Ludo'); end if;
    update fanzeno_tactical_private.rooms set status='active',approval_code=null,deadline=now_at+interval '60 seconds',expires_at=now_at+interval '2 hours',revision=revision+1 where id=r.id returning * into r;
   else
    update fanzeno_tactical_private.rooms set guest_id=null,approval_code=null,invite_hash=null,revision=revision+1 where id=r.id returning * into r;
@@ -186,6 +236,7 @@ begin
   -- Consent is recorded against the finished room. Never reset its board or receipts.
   if r.status<>'finished' or r.guest_id is null or r.reason is null or r.reason='cancelled' then return jsonb_build_object('error','Rematch unavailable'); end if;
   if r.rematch_id is not null then return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor)); end if;
+  if r.mode='ludo-four' and not coalesce(public.can_host_game(p_user_id=>r.host_id,p_mode_slug=>'quiz-ludo'),false) then return jsonb_build_object('error','The host requires Fanzeno Pro for a Ludo rematch'); end if;
   if (p_args->>'revision')::int is distinct from r.revision or jsonb_typeof(p_args->'ready') is distinct from 'boolean' then return jsonb_build_object('error','Match changed. Refresh before choosing.'); end if;
   update fanzeno_tactical_private.rooms set host_rematch=case when seat=1 then (p_args->>'ready')::boolean else host_rematch end,
    guest_rematch=case when seat=2 then (p_args->>'ready')::boolean else guest_rematch end,revision=revision+1 where id=r.id returning * into r;
@@ -221,6 +272,12 @@ begin
   if r.mode='tic-tac-toe' and col between 0 and 8 and r.board[col+1]=0 then idx:=col+1;
   elsif r.mode='connect-four' and col between 0 and 6 then
    for row_no in reverse 5..0 loop if r.board[row_no*7+col+1]=0 then idx:=row_no*7+col+1;exit;end if;end loop;
+  elsif r.mode='ludo-four' and col between 0 and 3 then
+   idx:=(seat-1)*4+col+1;
+   if fanzeno_tactical_private.race_move(r.board,r.mode,seat,idx) is null then idx:=null; end if;
+  elsif r.mode='snakes-race' and col=0 then
+   idx:=seat;
+   if fanzeno_tactical_private.race_move(r.board,r.mode,seat,idx) is null then idx:=null; end if;
   end if;
   if idx is null then return jsonb_build_object('error','Choose a legal open target'); end if;
   -- A room never repeats a question after settlement. Reserve only verified, active,
@@ -249,17 +306,25 @@ begin
     and q.sport_id=r.sport_id and q.question_type='single_choice' and (q.answer_rule->'options') @> to_jsonb(r.choices) and to_jsonb(r.choices) @> (q.answer_rule->'options')
     and (q.valid_from is null or q.valid_from::date<=now_at::date) and (q.valid_to is null or q.valid_to::date>=now_at::date));
    insert into fanzeno_tactical_private.receipts(room_id,turn_no,reservation,actor,correct) values(r.id,r.turn_no,r.reservation,p_actor,correct);
-   if correct then r.board[r.target]:=seat; end if;
+   if correct then
+    if r.mode in ('ludo-four','snakes-race') then
+     race_board:=fanzeno_tactical_private.race_move(r.board,r.mode,seat,r.target);
+     if race_board is null then raise exception 'Invalid reserved race move'; end if;
+     r.board:=race_board;
+    else r.board[r.target]:=seat;
+    end if;
+   end if;
   else
    correct:=false;
    if r.reservation is not null then insert into fanzeno_tactical_private.receipts(room_id,turn_no,reservation,actor,correct) values(r.id,r.turn_no,r.reservation,p_actor,false); end if;
   end if;
-  won:=fanzeno_tactical_private.line_winner(r.board,r.mode);
+  won:=fanzeno_tactical_private.game_winner(r.board,r.mode);
+  full_board:=r.mode in ('connect-four','tic-tac-toe') and not (0=any(r.board));
   update fanzeno_tactical_private.rooms set board=r.board,active_seat=3-seat,revision=revision+1,turn_no=turn_no+1,deadline=now_at+interval '60 seconds',
-   status=case when won>0 or not (0=any(r.board)) or r.turn_no>=120 then 'finished' else 'active' end,
-   finished_at=case when won>0 or not (0=any(r.board)) or r.turn_no>=120 then now_at else null end,
-   winner=case when won>0 then won when not (0=any(r.board)) or r.turn_no>=120 then 0 else null end,
-   reason=case when won>0 then 'line' when not (0=any(r.board)) then 'board_full' when r.turn_no>=120 then 'turn_limit' else null end,
+   status=case when won>0 or full_board or r.turn_no>=120 then 'finished' else 'active' end,
+   finished_at=case when won>0 or full_board or r.turn_no>=120 then now_at else null end,
+   winner=case when won>0 then won when full_board or r.turn_no>=120 then 0 else null end,
+   reason=case when won>0 then case when r.mode in ('ludo-four','snakes-race') then 'race_finish' else 'line' end when full_board then 'board_full' when r.turn_no>=120 then 'turn_limit' else null end,
    reservation=null,question_id=null,target=null,prompt=null,choices=null,correct_choice=null where id=r.id returning * into r;
   return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor),'correct',correct,'duplicate',false);
  end if;
