@@ -1,3 +1,4 @@
+import {LocalTacticalArena} from "@/components/game/LocalTacticalArena";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -41,6 +42,7 @@ import { Chip, Label } from "@/components/game/ArcadeSetup";
 import { practiceSecondsRemaining, canPracticeAct, type PracticeClock } from "@/lib/practiceSession";
 
 export const Route = createFileRoute("/arcade_/connect-four")({
+  validateSearch:(raw:Record<string,unknown>):{session?:"local"}=>raw["session"]==="local"?{session:"local"}:{},
   head: () => ({
     meta: [
       { title: "Connect Four — Fanzeno Arcade" },
@@ -96,6 +98,11 @@ function findWinningCells(board: (Side | null)[], cols = COLS, rows = ROWS): num
 }
 
 function ConnectFourPage() {
+  const {session}=Route.useSearch();
+  return session==="local"?<LocalTacticalArena/>:<ConnectFourCpu/>;
+}
+
+function ConnectFourCpu() {
   const navigate = useNavigate();
   const [board, setBoard] = useState<(Side | null)[]>(() => Array(COLS * ROWS).fill(null));
   const [turn, setTurn] = useState<Side>("me");
@@ -324,6 +331,7 @@ function ConnectFourPage() {
         </div>
       </div>
 
+      {!started && <div className="mt-4 grid gap-2 sm:grid-cols-2"><Button asChild variant="outline"><Link to="/arcade/connect-four" search={{session:"local"}}>Play on the same device</Link></Button><Button asChild variant="outline"><Link to="/compete">Play in a private room</Link></Button></div>}
       {!started && <div className="panel mt-4 p-4"><p className="text-sm font-bold">Solo vs CPU · Practice match</p><p className="mt-1 text-xs text-muted-foreground">Choose timed or untimed practice. Match results do not change grid ratings; signed-in verified answers may contribute to arcade progression.</p><Label>CPU strength (separate from question difficulty)</Label><div role="group" aria-label="CPU strength" className="mt-2 flex flex-wrap gap-2">{CPU_LEVELS.map(level => <Chip key={level.key} on={cpuLevel===level.key} onClick={()=>setCpuLevel(level.key)}>{level.label}</Chip>)}</div><p role="status" className="mt-2 text-xs text-muted-foreground">{CPU_LEVELS.find(level=>level.key===cpuLevel)?.description}</p><div role="group" aria-label="Practice clock" className="mt-3 flex flex-wrap gap-2"><Chip on={clock==="timed"} onClick={()=>setClock("timed")}>30-second turns</Chip><Chip on={clock==="untimed"} onClick={()=>setClock("untimed")}>Untimed</Chip></div><Button className="mt-3 w-full min-h-11" disabled={!sportId || sportsLoading || sportsError} onClick={()=>{actionPending.current=false;setSeconds(TURN_SECONDS);setStarted(true);}}>Start practice match</Button></div>}
       {sportsError && (
         <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-100">
