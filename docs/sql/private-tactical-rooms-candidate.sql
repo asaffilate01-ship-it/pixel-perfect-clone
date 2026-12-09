@@ -86,7 +86,7 @@ begin
 end $$;
 
 create function fanzeno_tactical_private.snapshot(r fanzeno_tactical_private.rooms,actor uuid) returns jsonb
-language sql volatile security invoker set search_path=pg_catalog,pg_temp as $
+language sql volatile security invoker set search_path=pg_catalog,pg_temp as $$
  select jsonb_build_object('id',r.id,'mode',r.mode,'sportId',r.sport_id,'difficulty',r.difficulty,
   'status',r.status,'board',to_jsonb(r.board),'seat',case when r.host_id=actor then 1 else 2 end,
   'hasGuest',r.guest_id is not null,'activeSeat',r.active_seat,'revision',r.revision,'turn',r.turn_no,
