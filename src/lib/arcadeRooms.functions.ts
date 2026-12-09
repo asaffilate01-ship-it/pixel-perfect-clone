@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { arcadeAnswerCorrect, normaliseArcadeAnswer } from "@/lib/answerMatching";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { JUMPS, LUDO_HOME } from "@/lib/arcadeQuiz";
@@ -25,63 +26,6 @@ import {
  * Online arcade room actions (v0.11). Rooms, seats, questions and answers are all
  * controlled server-side; clients only ever see prompts and clues, never answer sets.
  */
-
-const normalise = (x: string) =>
-  x
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-
-const words = (value: string) =>
-  value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-
-function editDistance(a: string, b: string): number {
-  const row: number[] = Array.from({ length: b.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= a.length; i += 1) {
-    let diagonal = row[0] ?? 0;
-    row[0] = i;
-    for (let j = 1; j <= b.length; j += 1) {
-      const above = row[j] ?? 0;
-      const left = row[j - 1] ?? 0;
-      row[j] = Math.min(above + 1, left + 1, diagonal + (a[i - 1] === b[j - 1] ? 0 : 1));
-      diagonal = above;
-    }
-  }
-  return row[b.length] ?? 0;
-}
-
-/** Accept authoritative aliases and limited typos without exposing possible answers. */
-function answerMatches(input: string, accepted: string[]): boolean {
-  const candidate = normalise(input);
-  if (!candidate) return false;
-  return accepted.some((answer) => {
-    const canonical = normalise(answer);
-    if (candidate === canonical) return true;
-    const inputWords = words(input);
-    const answerWords = words(answer);
-    if (
-      inputWords.length > 1 &&
-      inputWords.length === answerWords.length &&
-      [...inputWords].sort().join("") === [...answerWords].sort().join("")
-    )
-      return true;
-    const longest = Math.max(candidate.length, canonical.length);
-    if (Math.min(candidate.length, canonical.length) < 5) return false;
-    const allowance = longest >= 12 ? 2 : 1;
-    return (
-      Math.abs(candidate.length - canonical.length) <= allowance &&
-      editDistance(candidate, canonical) <= allowance
-    );
-  });
-}
 
 const actionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -949,7 +893,7 @@ export const challengeArcadeAnswer = createServerFn({ method: "POST" })
       .maybeSingle();
     if (!recentAttempt) throw new Error("Only a recent rejected answer can be challenged");
 
-    const normalised = normalise(data.answer);
+    const normalised = normaliseArcadeAnswer(data.answer);
     const db = admin as unknown as {
       from: (table: "answer_challenges") => {
         upsert: (
@@ -997,10 +941,7 @@ export const submitArcadeAnswer = createServerFn({ method: "POST" })
 
       const rule = bank.answer_rule as { accepted?: string[]; options?: string[] } | null;
       const accepted = Array.isArray(rule?.accepted) ? rule.accepted : [];
-      const validChoice = bank.question_type !== "single_choice" ||
-        (Array.isArray(rule?.options) && rule.options.some((option) => option === data.answer));
-      const correct = !data.passed && data.answer.trim().length > 0 &&
-        validChoice && answerMatches(data.answer, accepted);
+      const correct = arcadeAnswerCorrect(data.answer, bank.question_type, {accepted,options:rule?.options}, data.passed);
 
       // RPC is executable by service_role only; the client never chooses the
       // scored participant ID or sends database credentials. The database
@@ -1036,6 +977,7 @@ export const submitArcadeAnswer = createServerFn({ method: "POST" })
       .select("answer_rule, answer_display_i18n, question_type")
       .eq("id", data.questionId)
       .eq("verification_status", "verified")
+      .eq("active", true)
       .maybeSingle();
     if (!q) throw new Error("Question unavailable");
 
@@ -1097,11 +1039,7 @@ export const submitArcadeAnswer = createServerFn({ method: "POST" })
 
     const rule = q.answer_rule as { accepted?: string[]; options?: string[] } | null;
     const accepted = Array.isArray(rule?.accepted) ? rule.accepted : [];
-    const isValidChoice = q.question_type !== "single_choice" ||
-      (Array.isArray(rule?.options) &&
-        rule.options.some((option) => option === data.answer));
-    const correct = !data.passed && data.answer.trim().length > 0 &&
-      isValidChoice && answerMatches(data.answer, accepted);
+    const correct = arcadeAnswerCorrect(data.answer, q.question_type, {accepted,options:rule?.options}, data.passed);
     // Response speed contributes to ranking. A browser can claim 0ms; measure
     // against the database-issued reservation timestamp on the server instead.
     const responseMs = authoritativeResponseMs(serverReservedAt, Date.now());
