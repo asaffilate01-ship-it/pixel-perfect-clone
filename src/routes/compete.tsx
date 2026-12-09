@@ -1,3 +1,4 @@
+import { PrivateTacticalArena } from "@/components/game/PrivateTacticalArena";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -126,13 +127,14 @@ function CompeteSession() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-10">
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-10">
       <p className="eyebrow">Arena</p>
       <h1 className="mt-3 text-5xl">Challenge a friend</h1>
       <p className="mt-3 max-w-lg text-sm text-muted-foreground">
         Meet in an arcade room for live turns, or challenge a friend to solve the same daily grid independently. Shared grids do not have live turns or a head-to-head scoreboard.
       </p>
 
+      <PrivateTacticalArena />
       <Link to="/arcade/rooms" className="play-lane mt-6">
         <Users />
         <span>
