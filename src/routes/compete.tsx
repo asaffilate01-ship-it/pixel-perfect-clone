@@ -140,6 +140,7 @@ function CompeteSession() {
           <small>Quiz Ludo, Snakes &amp; Ladders and Sports Mastermind</small>
         </span>
       </Link>
+      <Link to="/competitions" className="play-lane mt-3"><Swords aria-hidden /><span><strong>Monthly skill competitions</strong><small>View published divisions, rules and verified standings</small></span></Link>
       <a href="/practice/index.html" className="play-lane mt-3">
         <Swords />
         <span>
