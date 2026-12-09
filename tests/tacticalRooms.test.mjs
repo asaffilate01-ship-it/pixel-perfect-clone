@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {tacticalRoomsEnabled,tacticalActionSchema,tacticalRoomSchema,legalTacticalTarget,tacticalInviteFromHash,tacticalInviteLink,parseTacticalInvite,tacticalSecondsLeft,tacticalCanRematch} from "../src/lib/tacticalRooms.ts";
+import {tacticalRoomsEnabled,tacticalActionSchema,tacticalRoomSchema,legalTacticalTarget,tacticalInviteFromHash,tacticalInviteLink,parseTacticalInvite,tacticalSecondsLeft,tacticalCanRematch,tacticalHistorySchema,tacticalHistorySummary} from "../src/lib/tacticalRooms.ts";
 const id="00000000-0000-4000-8000-000000000001";
 const base={id,mode:"tic-tac-toe",sportId:id,difficulty:2,status:"active",board:Array(9).fill(0),seat:1,activeSeat:1,hasGuest:true,revision:1,turn:1,deadline:"2026-12-09T10:00:00+00:00",winner:null,reason:null,expiresAt:"2026-12-09T12:00:00+00:00",question:null,approvalCode:null,rematchId:null,rematchRequested:false,opponentRematchRequested:false,serverNow:"2026-12-09T09:59:30+00:00"};
 test("room rollout fails closed and rejects client-owned actor, board or correctness fields",()=>{
@@ -52,4 +52,15 @@ test("rematch state requires mutual consent and timer accounts for device clock 
  assert.equal(tacticalSecondsLeft(base.deadline,120000,t-120000),30);
  assert.equal(tacticalSecondsLeft(base.deadline,0,t+31000),0);
  assert.equal(tacticalSecondsLeft("bad",0,t),0);
+});
+
+test("history is actor-scoped by the server action and strips unnecessary fields",()=>{
+ const item={id,mode:"connect-four",sportId:id,difficulty:2,finishedAt:"2026-12-09T10:30:00+00:00",reason:"line",turns:7,outcome:"win"};
+ const parsed=tacticalHistorySchema.parse({...item,guest_id:"secret",question:"hidden",invite:"hidden"});
+ assert.deepEqual(parsed,item);
+ assert.equal(tacticalActionSchema.safeParse({action:"history",actor:id}).success,false);
+ assert.equal(tacticalActionSchema.safeParse({action:"history"}).success,true);
+ assert.equal(tacticalHistorySchema.safeParse({...item,reason:"cancelled"}).success,false);
+ assert.equal(tacticalHistorySchema.safeParse({...item,turns:121}).success,false);
+ assert.deepEqual(tacticalHistorySummary([parsed,{...parsed,outcome:"loss"},{...parsed,outcome:"draw"}]),{wins:1,losses:1,draws:1});
 });
