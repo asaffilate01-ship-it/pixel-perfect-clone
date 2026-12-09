@@ -45,6 +45,7 @@ export function QuestionCard({
   roomId,
   modeSlug,
   canAnswer = true,
+  humanPractice = false,
   bank,
   accentClass,
   onResolved,
@@ -57,12 +58,15 @@ export function QuestionCard({
   roomId?: string | null | undefined;
   modeSlug?: string | null | undefined;
   canAnswer?: boolean;
+  /** Shared-device practice must never submit another player's answers to this account. */
+  humanPractice?: boolean;
   bank: ClueBank | undefined;
   accentClass: string;
   onResolved: (o: QuestionOutcome) => void;
   rewardLabel?: (clue: boolean) => string;
 }) {
-  const { user } = useAuth();
+  const { user: account } = useAuth();
+  const user = humanPractice && !roomId ? null : account;
   const observing = Boolean(user && roomId && !canAnswer);
   const {
     data: observed,
@@ -115,6 +119,7 @@ export function QuestionCard({
   const loadKey = [
     turnKey,
     user?.id ?? "guest",
+    humanPractice && !roomId ? `human-practice:${sportId&&bank?.[sportId]?.length?"ready":"waiting"}` : "standard",
     sportId ?? "all-sports",
     categoryKey ?? "all-categories",
     difficulty,
@@ -218,11 +223,15 @@ export function QuestionCard({
         }
       }
       if (!isStale()) {
-        setFallback(pickPrompt(bank ?? {}, sportId));
+        if (humanPractice && !roomId && (!sportId || !bank?.[sportId]?.length)) {
+          setLoadError("No practice criteria for this sport. Retry when the catalogue is available or choose another sport.");
+        } else {
+          setFallback(pickPrompt(bank ?? {}, sportId));
+        }
         setLoading(false);
       }
     })();
-  }, [loadKey, bank, canAnswer, categoryKey, difficulty, modeSlug, roomId, sportId, user]);
+  }, [loadKey, bank, canAnswer, categoryKey, difficulty, modeSlug, roomId, sportId, user, humanPractice]);
 
   const requestClue = async () => {
     // Pass-and-play guests are human-adjudicated; no ranked claim is recorded.
@@ -526,7 +535,7 @@ export function QuestionCard({
             <AnswerComposer
               key={loadKey}
               retainOnSubmit
-              disabled={loading}
+              disabled={loading || (humanPractice && !fallback)}
               busy={busy || clueBusy || checkingSavedResult || incompleteReceipt}
               onSubmit={(a) => void resolveServer(a)}
               onPass={() => void resolveServer(null)}
@@ -559,25 +568,27 @@ export function QuestionCard({
                 : "This round is paused because no verified question matches the exact sport, category and difficulty. Retry or change the setup."
               : roomId
                 ? "Sign in to take a seat and see your room’s live questions."
-                : "Sign in for server-checked questions. In pass-and-play, type or say the answer and let the players confirm it."}
+                : humanPractice
+                  ? "Shared-device practice · players judge answers themselves. No account XP or ranked scores are recorded."
+                  : "Sign in for server-checked questions. In pass-and-play, type or say the answer and let the players confirm it."}
           </p>
           {!user && !roomId && (
             <div className="mt-4 flex flex-wrap gap-2">
               {!clue && (
-                <Button variant="outline" onClick={() => setClue(true)} disabled={loading}>
+                <Button variant="outline" onClick={() => setClue(true)} disabled={loading || (humanPractice && !fallback)}>
                   <Lightbulb className="size-4" /> Get clue
                 </Button>
               )}
               <Button
                 variant="destructive"
-                disabled={loading}
+                disabled={loading || (humanPractice && !fallback)}
                 onClick={() => onResolved({ correct: false, usedClue: clue, passed: false })}
               >
                 <X className="size-4" /> Wrong
               </Button>
               <Button
                 className="flex-1"
-                disabled={loading}
+                disabled={loading || (humanPractice && !fallback)}
                 onClick={() => onResolved({ correct: true, usedClue: clue, passed: false })}
               >
                 <Check className="size-4" /> Correct

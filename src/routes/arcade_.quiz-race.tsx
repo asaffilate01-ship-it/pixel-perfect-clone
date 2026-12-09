@@ -1,13 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { applyLocalLudoMove, localLudoChoices, snakesLanding, ludoTrackIndex, type RaceMove } from "@/lib/localRaceRules";
 import {
   ChevronLeft,
   Dices,
   Gem,
   Play,
   Radio,
-  TrendingDown,
   TrendingUp,
   Trophy,
 } from "lucide-react";
@@ -21,7 +21,6 @@ import {
   LADDERS,
   LUDO_HOME,
   LUDO_SAFE,
-  SEAT_COLORS,
   SEAT_TEXT,
   SNAKES,
 } from "@/lib/arcadeQuiz";
@@ -76,6 +75,7 @@ type Player = {
   tokenStyle: TokenStyle;
   tokenColor: string;
   userId?: string;
+  seat?: number;
 };
 
 type TokenStyle = "pawn" | "orb" | "gem" | "crown";
@@ -97,6 +97,12 @@ const TOKEN_COLORS = [
 ];
 
 function QuizRacePage() {
+  const { game, room } = Route.useSearch();
+  const {user, loading} = useAuth();
+  return <QuizRaceSession key={`${game}:${room??"local"}:${loading?"checking":user?.id??"guest"}`} />;
+}
+
+function QuizRaceSession() {
   const { game, room: roomId } = Route.useSearch();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -113,7 +119,7 @@ function QuizRacePage() {
     isError: roomError,
     refetch: retryRoom,
   } = useQuery({
-    queryKey: ["arcade-room", roomId],
+    queryKey: ["arcade-room", roomId, user?.id],
     queryFn: () => fetchRoom(roomId!),
     enabled: online && !!user,
     refetchInterval: online ? 8_000 : false,
@@ -124,7 +130,7 @@ function QuizRacePage() {
     isError: playersError,
     refetch: retryPlayers,
   } = useQuery({
-    queryKey: ["arcade-room-players", roomId],
+    queryKey: ["arcade-room-players", roomId, user?.id],
     queryFn: () => fetchRoomPlayers(roomId!),
     enabled: online && !!user,
     refetchInterval: online ? 8_000 : false,
@@ -135,8 +141,10 @@ function QuizRacePage() {
   const [difficulty, setDifficulty] = useState(2);
   const [turn, setTurn] = useState(0);
   const [turnKey, setTurnKey] = useState(0);
-  const [rolling, setRolling] = useState(false);
-  const [moving, setMoving] = useState(false);
+  const [pendingMove, setPendingMove] = useState<RaceMove | null>(null);
+  const [moveNotice, setMoveNotice] = useState("");
+  const resolvedTurn = useRef<number | null>(null);
+  const appliedTurn = useRef<number | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [recoveryGate] = useState(() => createTurnAdvanceGate());
@@ -202,20 +210,11 @@ function QuizRacePage() {
         tokenStyle: "pawn",
         tokenColor: TOKEN_COLORS[p.seat % TOKEN_COLORS.length]!,
         userId: p.user_id,
+        seat: p.seat,
       })),
     [roomPlayers],
   );
   const seatOrder = useMemo(() => (roomPlayers ?? []).map((p) => p.seat), [roomPlayers]);
-
-  useEffect(() => {
-    setRolling(true);
-    const t = setTimeout(() => setRolling(false), 600);
-    return () => clearTimeout(t);
-  }, [
-    online ? undefined : turnKey,
-    online ? room?.round_no : undefined,
-    online ? room?.active_seat : undefined,
-  ]);
 
   // A disconnected Quiz Race player must not leave the whole room stuck.
   // Every seated client may request recovery, but only the server may advance an
@@ -266,7 +265,7 @@ function QuizRacePage() {
   const onlineDifficulty = online ? (room?.difficulty ?? 2) : difficulty;
   const myTurn = online ? active?.userId === user?.id : true;
   const onlineTurnKey = online
-    ? `${room?.active_seat}-${room?.round_no}-${roomPlayers?.map((p) => p.position).join(",")}`
+    ? `${room?.active_seat}-${room?.round_no}-${room?.turn_started_at}`
     : turnKey;
 
   const title = game === "ludo" ? "Quiz Ludo" : "Quiz Snakes & Ladders";
@@ -302,62 +301,56 @@ function QuizRacePage() {
   const reset = () => {
     if (online) return void navigate({ to: "/arcade/rooms" });
     setSetup(true);
+    setPendingMove(null);
+    setMoveNotice("");
+    resolvedTurn.current = null;
+    appliedTurn.current = null;
     setPlayers((x) => x.map((p) => ({ ...p, position: 0, tokens: [0, 0, 0, 0] })));
   };
 
-  const resolveLocal = async ({ correct, usedClue }: QuestionOutcome) => {
-    const move = correct ? (usedClue ? 5 : 6) : 0;
-    if (move > 0) {
-      setMoving(true);
-      if (game !== "ludo") {
-        for (let step = 0; step < move; step += 1) {
-          setPlayers((current) =>
-            current.map((p, i) =>
-              i === turn ? { ...p, position: Math.min(100, p.position + 1) } : p,
-            ),
-          );
-          await new Promise((resolve) => setTimeout(resolve, 135));
-        }
-        setPlayers((current) =>
-          current.map((p, i) =>
-            i === turn ? { ...p, position: JUMPS[p.position] ?? p.position } : p,
-          ),
-        );
-      } else {
-        const mine = players[turn]!;
-        const tokenIndex =
-          move === 6 && mine.tokens.some((t) => t === 0)
-            ? mine.tokens.findIndex((t) => t === 0)
-            : mine.tokens.findIndex((t) => t > 0 && t < LUDO_HOME && t + move <= LUDO_HOME);
-        if (tokenIndex >= 0) {
-          for (let step = 0; step < move; step += 1) {
-            setPlayers((current) =>
-              current.map((p, i) => {
-                if (i !== turn) return p;
-                const tokens = [...p.tokens];
-                tokens[tokenIndex] =
-                  tokens[tokenIndex] === 0 ? 1 : Math.min(LUDO_HOME, tokens[tokenIndex]! + 1);
-                return { ...p, tokens, position: Math.max(...tokens) };
-              }),
-            );
-            await new Promise((resolve) => setTimeout(resolve, 135));
-          }
-          setPlayers((current) => {
-            const landed = current[turn]!.tokens[tokenIndex]!;
-            return current.map((p, i) => {
-              if (i === turn || LUDO_SAFE.has(landed) || landed === LUDO_HOME) return p;
-              const tokens = p.tokens.map((token) => (token === landed ? 0 : token));
-              return { ...p, tokens, position: Math.max(...tokens) };
-            });
-          });
-        }
-      }
-      setMoving(false);
-    }
-    // A clean first-time answer (6) earns another go, like rolling a six.
-    setTurn(move === 6 ? turn : (turn + 1) % count);
-    setTurnKey((k) => k + 1);
+  const finishLocalTurn = (again: boolean) => {
+    setPendingMove(null);
+    setTurn(again ? turn : (turn + 1) % count);
+    setTurnKey(k=>k+1);
   };
+  const resolveLocal = ({correct,usedClue}: QuestionOutcome) => {
+    if (online || setup || winner || resolvedTurn.current===turnKey) return;
+    resolvedTurn.current=turnKey;
+    if(!correct){
+      setMoveNotice(`${active?.name??"Player"}: no movement. Next player.`);
+      finishLocalTurn(false);
+      return;
+    }
+    const move: RaceMove = usedClue ? 5 : 6;
+    if(game==="ludo"){
+      if(!localLudoChoices(players[turn]!.tokens,move).length){
+        setMoveNotice(`${active?.name??"Player"} earned ${move}, but no token can move. Next player.`);
+        finishLocalTurn(false);return;
+      }
+      setPendingMove(move);
+      setMoveNotice(`${active?.name??"Player"} earned ${move}. Choose a legal token.`);
+      return;
+    }
+    const before=players[turn]!.position;
+    const landed=snakesLanding(before,move,JUMPS);
+    const raw=Math.min(100,before+move);
+    setPlayers(current=>current.map((p,i)=>i===turn?{...p,position:landed}:p));
+    setMoveNotice(`${active?.name??"Player"}: +${move}, square ${landed}${landed>raw?" · ladder!":landed<raw?" · snake!":""}.`);
+    finishLocalTurn(move===6 && landed<100);
+  };
+  const chooseLocalToken=(tokenIndex:number)=>{
+    if(online||pendingMove===null||appliedTurn.current===turnKey||winner)return;
+    const move=pendingMove;
+    const result=applyLocalLudoMove(players.slice(0,count),turn,tokenIndex,move,LUDO_SAFE);
+    if(!result)return;
+    appliedTurn.current=turnKey;
+    setPlayers(current=>[...result.players,...current.slice(count)]);
+    setMoveNotice(`${active?.name??"Player"} moved token ${tokenIndex+1}${result.captured?` · captured ${result.captured} rival token${result.captured===1?"":"s"}`:""}.`);
+    finishLocalTurn(move===6&&!result.players[turn]!.tokens.every(v=>v===LUDO_HOME));
+  };
+
+  if (!online && isPro && entLoading) return <Shell title={title} onBack={()=>void navigate({to:"/arcade"})}><p role="status" className="mt-8">Checking Pro access…</p></Shell>;
+  if (online && room && room.mode_slug !== (game === "ludo" ? "quiz-ludo" : "quiz-snakes-ladders")) return <Shell title={title} onBack={reset}><div role="alert" className="panel mt-6 p-4">This room is for a different game. <Link className="text-primary underline" to="/arcade/rooms">Return to rooms</Link></div></Shell>;
 
   if (!online && !entLoading && isPro && !pro) {
     return (
@@ -395,9 +388,10 @@ function QuizRacePage() {
       <Shell title={title} onBack={() => void navigate({ to: "/arcade" })}>
         <p className="mt-6 text-sm text-muted-foreground">
           {game === "ludo"
-            ? "Answer a clue first time to move 6 (and go again). Take a hint and a correct answer moves 5. Wrong answers don’t move. Land on a rival to send them home."
+            ? "A first-attempt correct answer earns 6 and another turn after a legal move; a correct answer with a hint earns 5. Choose any legal token. A 6 enters a token at its start cell. Reach home exactly and capture rivals only on unprotected shared-track cells."
             : "Correct answers move you 6 (or 5 after a hint). Ladders lift you up the board, snakes drag you down. First to 100 wins."}
         </p>
+        <p className="mt-3 text-sm text-muted-foreground">Shared-device practice uses sport-specific, human-checked criteria; category and difficulty are not independently calibrated in this mode. No account XP, rank points or competitive results are recorded. Online rooms use server-checked questions and the single-counter Ludo variant.</p>
         <Link
           to="/arcade/rooms"
           className="mt-4 flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/8 p-3 text-xs hover:border-primary"
@@ -582,12 +576,12 @@ function QuizRacePage() {
         </div>
       </div>
 
-      {online && (
+      {(
         <div
           className="mt-3 grid gap-2"
           style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
         >
-          {list.map((p, i) => (
+          {list.slice(0,n).map((p, i) => (
             <div
               key={i}
               className={`game-card p-2 text-center ${i === activeIdx ? "border-primary" : ""}`}
@@ -597,50 +591,49 @@ function QuizRacePage() {
               </div>
               <span className="min-w-0">
                 <span
-                  className={`block truncate text-[0.58rem] font-black uppercase tracking-[0.12em] ${SEAT_TEXT[i % 4]}`}
+                  className={`block truncate text-[0.58rem] font-black uppercase tracking-[0.12em] ${SEAT_TEXT[(p.seat??i) % 4]}`}
                 >
                   {p.name} {p.userId && <PresenceDot status={presence.byUser.get(p.userId)} />}
                 </span>
-                <span className="block text-xs text-muted-foreground">{p.position}</span>
+                <span className="block text-xs text-muted-foreground">{game === "ludo" && !online ? `${p.tokens.filter(t=>t===LUDO_HOME).length}/4 home` : p.position}</span>
               </span>
             </div>
           ))}
         </div>
       )}
 
-      <div className="game-panel mt-4 flex flex-col gap-4 p-3 sm:flex-row sm:items-start">
-        <div className="mx-auto w-full max-w-md sm:max-w-none sm:flex-1">
-          {game === "ludo" ? (
-            <LudoBoard players={list.slice(0, n)} online={online} />
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="game-panel min-w-0 p-3 sm:p-4">
+          <div className="mx-auto w-full max-w-xl">
+            {game === "ludo" ? <LudoBoard players={list.slice(0,n)} online={online} /> : <SnakesBoard cells={cells} players={list.slice(0,n)} />}
+          </div>
+          <div className="mt-4 rounded-xl border border-border bg-background/60 p-3 text-sm">
+            <p className="font-semibold">{game==="ludo"?(online?"Single-counter live race":"Four-token practice"):"Race to square 100"}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Answer-powered movement: correct first attempt +6 · correct with hint +5 · wrong or pass +0. No random dice rolls.</p>
+          </div>
+        </div>
+        <div className="min-w-0 space-y-3">
+          {!online && moveNotice && <p role="status" className="rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm">{moveNotice}</p>}
+          {!online && pendingMove!==null ? (
+            <section className="game-card p-4" aria-label="Choose a Ludo token">
+              <h2 className="text-2xl">Choose your token</h2>
+              <p className="mt-2 text-sm text-muted-foreground">{active.name} earned {pendingMove} spaces. Home requires an exact move.</p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {active.tokens.map((value,index)=>{
+                  const legal=localLudoChoices(active.tokens,pendingMove).includes(index);
+                  return <Button key={index} variant={legal?"default":"outline"} disabled={!legal} className="h-auto min-h-14 flex-col whitespace-normal py-3" onClick={()=>chooseLocalToken(index)}>
+                    Token {index+1}<span className="text-xs">{value===0?(legal?"Enter track":"In yard"):value===LUDO_HOME?"Home":`Position ${value}`}</span>
+                  </Button>;
+                })}
+              </div>
+            </section>
           ) : (
-            <SnakesBoard cells={cells} players={list.slice(0, n)} />
+            <QuestionCard key={onlineTurnKey} modeSlug={game === "ludo" ? "quiz-ludo" : "quiz-snakes-ladders"} turnKey={onlineTurnKey} sportId={active.sportId} categoryKey={active.categoryKey}
+              difficulty={onlineDifficulty} roomId={roomId ?? null} humanPractice={!online} canAnswer={myTurn && !turnExpired} bank={bank}
+              accentClass={SEAT_TEXT[(active.seat??activeIdx) % 4]!} onResolved={o=>{if(!online)resolveLocal(o);}} />
           )}
         </div>
-        <div className="flex shrink-0 flex-row items-center gap-3 sm:w-28 sm:flex-col sm:justify-center">
-          <Dice
-            value={active.tokens?.[0] ? ((active.tokens[0] - 1) % 6) + 1 : 6}
-            rolling={rolling}
-          />
-          <p className="text-center text-[0.6rem] font-black uppercase tracking-[0.14em] text-muted-foreground">
-            {myTurn || !online ? "Your roll" : "Waiting…"}
-          </p>
-        </div>
       </div>
-
-      <QuestionCard
-        modeSlug={game === "ludo" ? "quiz-ludo" : "quiz-snakes-ladders"}
-        turnKey={onlineTurnKey}
-        sportId={active.sportId}
-        categoryKey={active.categoryKey}
-        difficulty={onlineDifficulty}
-        roomId={roomId ?? null}
-        canAnswer={myTurn && !moving && !turnExpired}
-        bank={bank}
-        accentClass={SEAT_TEXT[activeIdx % 4]!}
-        onResolved={(o) => {
-          if (!online) void resolveLocal(o);
-        }}
-      />
     </Shell>
   );
 }
@@ -668,7 +661,7 @@ function TokenPicker({
             type="button"
             onClick={() => onStyle(token.id)}
             aria-pressed={style === token.id}
-            className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-[.58rem] font-bold uppercase ${style === token.id ? "border-primary bg-primary/10" : "border-border"}`}
+            className={`flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-2 text-[.58rem] font-bold uppercase ${style === token.id ? "border-primary bg-primary/10" : "border-border"}`}
           >
             <span
               className={`pawn-3d pawn-${token.id} relative block size-6`}
@@ -686,7 +679,7 @@ function TokenPicker({
             onClick={() => onColor(swatch)}
             aria-label={`Choose counter colour ${swatch}`}
             aria-pressed={color === swatch}
-            className={`size-7 rounded-full border-2 shadow-inner ${color === swatch ? "scale-110 border-primary ring-2 ring-primary/25" : "border-white/40"}`}
+            className={`size-11 rounded-full border-2 shadow-inner ${color === swatch ? "scale-110 border-primary ring-2 ring-primary/25" : "border-white/40"}`}
             style={{ background: swatch }}
           />
         ))}
@@ -827,8 +820,8 @@ function ludoTokenCell(seat: number, value: number, tokenIdx: number): [number, 
   }
   if (value >= LUDO_HOME) return LUDO_CENTER;
   if (value > 51) return LUDO_HOME_RUNS[seat % 4]![value - 52]!;
-  const idx = (LUDO_START_OFFSET[seat % 4]! + (value - 1)) % 52;
-  return LUDO_PATH[idx]!;
+  const idx = ludoTrackIndex(seat % 4,value);
+  return idx===null?null:LUDO_PATH[idx]!;
 }
 
 function LudoPawn({
@@ -849,7 +842,7 @@ function LudoPawn({
   const pct = ludoPct(cell);
   return (
     <span
-      className={`pawn-3d pawn-${style} absolute z-10 size-[6.4%] -translate-x-1/2 -translate-y-1/2 transition-all duration-500 ease-out`}
+      className={`pawn-3d pawn-${style} absolute z-10 size-[6.4%] -translate-x-1/2 -translate-y-1/2 motion-safe:transition-all motion-safe:duration-500 ease-out`}
       style={{ ...pct, "--pawn-color": color ?? LUDO_COLORS[seat % 4] } as React.CSSProperties}
       title={`Player ${seat + 1} token ${tokenIdx + 1}`}
     />
@@ -860,7 +853,7 @@ function LudoBoard({
   players,
   online,
 }: {
-  players: { tokens: number[]; position: number; tokenStyle: TokenStyle; tokenColor: string }[];
+  players: { tokens: number[]; position: number; tokenStyle: TokenStyle; tokenColor: string; seat?: number }[];
   online: boolean;
 }) {
   return (
@@ -958,18 +951,21 @@ function LudoBoard({
           </svg>
 
           {/* Tokens */}
-          {players.map((p, seat) =>
-            (online ? [p.position] : p.tokens).map((v, tokenIdx) => (
-              <LudoPawn
+          {players.map((p, index) => {
+            const seat=p.seat??index;
+            return (online ? [p.position] : p.tokens).flatMap((v, tokenIdx) => {
+              const cell=ludoTokenCell(seat,v,tokenIdx);
+              if(!cell)return [];
+              return [<LudoPawn
                 key={`${seat}-${tokenIdx}`}
                 seat={seat}
                 tokenIdx={tokenIdx}
-                cell={ludoTokenCell(seat, v, tokenIdx)!}
+                cell={cell}
                 style={p.tokenStyle}
                 color={p.tokenColor}
-              />
-            )),
-          )}
+              />];
+            });
+          })}
         </div>
       </div>
     </div>
@@ -1095,7 +1091,7 @@ function SnakesBoard({
             return (
               <span
                 key={seat}
-                className={`pawn-3d pawn-${p.tokenStyle} absolute z-10 size-[6%] -translate-x-1/2 -translate-y-1/2 transition-all duration-500 ease-out`}
+                className={`pawn-3d pawn-${p.tokenStyle} absolute z-10 size-[6%] -translate-x-1/2 -translate-y-1/2 motion-safe:transition-all motion-safe:duration-500 ease-out`}
                 style={
                   {
                     left: `${x + jitter}%`,
@@ -1112,55 +1108,6 @@ function SnakesBoard({
   );
 }
 
-/* ---------------- Dice ---------------- */
-const DICE_PIPS: Record<number, [number, number][]> = {
-  1: [[50, 50]],
-  2: [
-    [25, 25],
-    [75, 75],
-  ],
-  3: [
-    [25, 25],
-    [50, 50],
-    [75, 75],
-  ],
-  4: [
-    [25, 25],
-    [25, 75],
-    [75, 25],
-    [75, 75],
-  ],
-  5: [
-    [25, 25],
-    [25, 75],
-    [50, 50],
-    [75, 25],
-    [75, 75],
-  ],
-  6: [
-    [25, 25],
-    [25, 50],
-    [25, 75],
-    [75, 25],
-    [75, 50],
-    [75, 75],
-  ],
-};
-
-function Dice({ value, rolling }: { value: number; rolling: boolean }) {
-  return (
-    <div className={`dice-3d relative size-10 shrink-0 ${rolling ? "dice-rolling" : ""}`}>
-      {DICE_PIPS[value]?.map(([x, y], i) => (
-        <span
-          key={i}
-          className="absolute size-[16%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-current"
-          style={{ left: `${x}%`, top: `${y}%` }}
-        />
-      ))}
-    </div>
-  );
-}
-
 function Shell({
   title,
   onBack,
@@ -1172,7 +1119,7 @@ function Shell({
 }) {
   const Icon = title.includes("Ludo") ? Dices : TrendingUp;
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:py-8">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" aria-label="Back" onClick={onBack}>
           <ChevronLeft className="size-5" />

@@ -42,3 +42,14 @@ export function arcadeProgressSummary(row: ArcadeProgressRow) {
     lastCorrectDate: typeof row.last_correct_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.last_correct_date) ? row.last_correct_date : null,
   };
 }
+
+/** Display-only personal mission based on a recorded date. UTC display boundary;
+ * it grants no rewards and does not write to the database. */
+export function dailyAnswerMission(lastCorrectDate:string|null,correct:number,now:number):"complete"|"open"|"unknown"{
+  if(!Number.isFinite(now)||Math.abs(now)>8.64e15||!Number.isSafeInteger(correct)||correct<0)return "unknown";
+  if(lastCorrectDate===null)return correct===0?"open":"unknown";
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(lastCorrectDate)||!Number.isFinite(Date.parse(lastCorrectDate))||
+    new Date(lastCorrectDate).toISOString().slice(0,10)!==lastCorrectDate||correct===0)return "unknown";
+  const today=new Date(now).toISOString().slice(0,10);
+  return lastCorrectDate>today?"unknown":lastCorrectDate===today?"complete":"open";
+}

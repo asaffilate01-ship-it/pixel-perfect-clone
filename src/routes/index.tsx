@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { GridDisplay } from "@/components/game/GridDisplay";
 import { ResumePlay } from "@/components/game/ResumePlay";
+import { ArcadeProgress } from "@/components/game/ArcadeProgress";
+import { InstallFanzeno } from "@/components/site/InstallFanzeno";
 import { fetchSports } from "@/lib/fanzeno";
 import { SportCascadePicker } from "@/components/game/SportCascadePicker";
 import { scopeLabel, useQuizPrefs } from "@/lib/quizPrefs";
@@ -38,7 +40,7 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: "Fanzeno — Play the daily sports grid" },
       {
         property: "og:description",
-        content: "The global sports knowledge grid. Daily puzzles, ranked duels and private rooms.",
+        content: "The global sports knowledge grid. Daily puzzles, tactical practice and private rooms.",
       },
     ],
   }),
@@ -120,7 +122,7 @@ function Home() {
         <GridDisplay />
       </section>
 
-      {user && !authLoading && <ResumePlay key={user.id} userId={user.id} />}
+      {user && !authLoading && <><ResumePlay key={user.id} userId={user.id} /><ArcadeProgress key={"mission-"+user.id} userId={user.id} compact /></>}
 
       <nav aria-label="Choose how to play" className="play-lanes">
         <Link to="/arcade" search={{category:"saved"}} className="play-lane"><Heart aria-hidden /><span><strong>Saved games</strong><small>Return to your favourites</small></span><ArrowRight aria-hidden /></Link>
@@ -150,6 +152,7 @@ function Home() {
         </a>
       </nav>
 
+      <InstallFanzeno />
       <TopAdBanner placement="home" />
 
       <section className="mt-12">
