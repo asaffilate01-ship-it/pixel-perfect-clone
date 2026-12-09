@@ -1,6 +1,11 @@
 import {z} from "zod";
 const uuid=z.string().uuid();
-export const tacticalMode=z.enum(["connect-four","tic-tac-toe"]);
+export const tacticalMode=z.enum(["connect-four","tic-tac-toe","ludo-four","snakes-race"]);
+export type PrivateGameMode=z.infer<typeof tacticalMode>;
+export const PRIVATE_GAME_NAMES:Record<PrivateGameMode,string>={"connect-four":"Connect Four","tic-tac-toe":"Tic-Tac-Toe","ludo-four":"Four-token Quiz Ludo","snakes-race":"Quiz Snakes & Ladders"};
+export function isPrivateRace(mode:PrivateGameMode):boolean{return mode==="ludo-four"||mode==="snakes-race";}
+function boardSize(mode:PrivateGameMode):number{return mode==="connect-four"?42:mode==="tic-tac-toe"?9:mode==="ludo-four"?8:2;}
+function boardMax(mode:PrivateGameMode):number{return mode==="ludo-four"?57:mode==="snakes-race"?100:2;}
 const roomKey={roomId:uuid};
 const turnKey={...roomKey,revision:z.number().int().nonnegative()};
 export const tacticalActionSchema=z.discriminatedUnion("action",[
@@ -22,22 +27,22 @@ export const tacticalActionSchema=z.discriminatedUnion("action",[
 export type TacticalAction=z.infer<typeof tacticalActionSchema>;
 export const tacticalRoomSchema=z.object({
  id:uuid,mode:tacticalMode,sportId:uuid,difficulty:z.number().int().min(1).max(4),status:z.enum(["lobby","active","finished"]),
- board:z.array(z.union([z.literal(0),z.literal(1),z.literal(2)])).max(42),
+ board:z.array(z.number().int().min(0).max(100)).max(42),
  seat:z.union([z.literal(1),z.literal(2)]),hasGuest:z.boolean(),activeSeat:z.union([z.literal(1),z.literal(2)]),
  revision:z.number().int().nonnegative(),turn:z.number().int().positive(),deadline:z.string().datetime({offset:true}).nullable(),
- winner:z.union([z.literal(0),z.literal(1),z.literal(2)]).nullable(),reason:z.enum(["line","board_full","timeout","turn_limit","resigned","cancelled"]).nullable(),
+ winner:z.union([z.literal(0),z.literal(1),z.literal(2)]).nullable(),reason:z.enum(["line","board_full","race_finish","timeout","turn_limit","resigned","cancelled"]).nullable(),
  approvalCode:z.string().regex(/^[A-F0-9]{6}$/).nullable(),rematchId:uuid.nullable(),rematchRequested:z.boolean(),opponentRematchRequested:z.boolean(),
  serverNow:z.string().datetime({offset:true}),expiresAt:z.string().datetime({offset:true}),question:z.object({reservation:uuid,prompt:z.string().min(12).max(500),choices:z.array(z.string().min(1).max(90)).min(2).max(6),target:z.number().int().min(1).max(42)}).nullable().optional()
 }).superRefine((room,ctx)=>{
  if((room.status==="lobby"&&(room.hasGuest!==!!room.approvalCode))||(room.status!=="lobby"&&room.approvalCode!==null)||
-    (room.rematchId!==null&&(room.status!=="finished"||!room.hasGuest||!room.rematchRequested||!room.opponentRematchRequested))||room.board.length!==(room.mode==="connect-four"?42:9)||room.status==="active"&&(!room.hasGuest||!room.deadline)||room.question&&
-   (room.status!=="active"||room.seat!==room.activeSeat||room.question.target>room.board.length||room.board[room.question.target-1]!==0))
+    (room.rematchId!==null&&(room.status!=="finished"||!room.hasGuest||!room.rematchRequested||!room.opponentRematchRequested))||room.board.length!==boardSize(room.mode)||room.board.some(v=>v>boardMax(room.mode))||room.status==="active"&&(!room.hasGuest||!room.deadline)||room.question&&
+   (room.status!=="active"||room.seat!==room.activeSeat||room.question.target>room.board.length||!validReservedCell(room.mode,room.board,room.seat,room.question.target)))
   ctx.addIssue({code:z.ZodIssueCode.custom,message:"Invalid room state"});
 });
 export type TacticalRoom=z.infer<typeof tacticalRoomSchema>;
 export const tacticalHistorySchema=z.object({
  id:uuid,mode:tacticalMode,sportId:uuid,difficulty:z.number().int().min(1).max(4),
- finishedAt:z.string().datetime({offset:true}),reason:z.enum(["line","board_full","timeout","turn_limit","resigned"]),
+ finishedAt:z.string().datetime({offset:true}),reason:z.enum(["line","board_full","race_finish","timeout","turn_limit","resigned"]),
  turns:z.number().int().min(0).max(120),outcome:z.enum(["win","loss","draw"])
 });
 export type TacticalHistoryEntry=z.infer<typeof tacticalHistorySchema>;
@@ -48,8 +53,15 @@ export const tacticalResponseSchema=z.object({history:z.array(tacticalHistorySch
  invite:z.string().regex(/^[a-f0-9]{32}$/).optional(),correct:z.boolean().optional(),duplicate:z.boolean().optional(),left:z.boolean().optional(),error:z.string().max(200).optional()});
 export type TacticalResponse=z.infer<typeof tacticalResponseSchema>;
 export function tacticalRoomsEnabled(flag:string|undefined){return flag==="enabled";}
+function validReservedCell(mode:PrivateGameMode,board:readonly number[],seat:1|2,cell:number):boolean{
+ if(mode==="ludo-four")return cell>=(seat-1)*4+1&&cell<=seat*4&&board[cell-1]!==undefined&&board[cell-1]!<57;
+ if(mode==="snakes-race")return cell===seat&&board[cell-1]!==undefined&&board[cell-1]!<100;
+ return board[cell-1]===0;
+}
 export function legalTacticalTarget(room:TacticalRoom,target:number){
  if(!Number.isInteger(target)||target<0||room.status!=="active"||room.seat!==room.activeSeat||room.question)return false;
+ if(room.mode==="ludo-four")return target<4&&validReservedCell(room.mode,room.board,room.seat,(room.seat-1)*4+target+1);
+ if(room.mode==="snakes-race")return target===0&&validReservedCell(room.mode,room.board,room.seat,room.seat);
  return room.mode==="connect-four"?target<7&&room.board[target]===0:target<9&&room.board[target]===0;
 }
 
