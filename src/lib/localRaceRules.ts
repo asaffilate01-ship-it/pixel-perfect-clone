@@ -9,7 +9,7 @@ export function ludoTrackIndex(seat:number,position:number):number|null{
 }
 export function localLudoChoices(tokens:readonly number[],move:RaceMove):number[]{
   if(tokens.length!==4||tokens.some(v=>!Number.isInteger(v)||v<0||v>LOCAL_LUDO_HOME)||(move!==5&&move!==6))return [];
-  return tokens.flatMap((v,i)=>(v===0?move===6:v<LOCAL_LUDO_HOME&&v+move<=LOCAL_LUDO_HOME)?[i]:[]);
+  return tokens.flatMap((v,i)=>(v===0?move===6:v<LOCAL_LUDO_HOME)?[i]:[]);
 }
 export type LocalLudoPlayer={tokens:number[];position:number};
 export function applyLocalLudoMove<T extends LocalLudoPlayer>(players:readonly T[],seat:number,tokenIndex:number,move:RaceMove,safeTrack:ReadonlySet<number>):{players:T[];captured:number;landed:number}|null{
@@ -18,7 +18,9 @@ export function applyLocalLudoMove<T extends LocalLudoPlayer>(players:readonly T
   const player=players[seat]!;
   if(!localLudoChoices(player.tokens,move).includes(tokenIndex))return null;
   const before=player.tokens[tokenIndex]!;
-  const landed=before===0?1:before+move;
+  // Answer-powered movement is capped at home. Unused movement is discarded.
+  // Exact dice-style finishing with only 5/6 awards could strand a token forever.
+  const landed=before===0?1:Math.min(LOCAL_LUDO_HOME,before+move);
   const cell=ludoTrackIndex(seat,landed);
   let captured=0;
   const next=players.map((p,i)=>{
