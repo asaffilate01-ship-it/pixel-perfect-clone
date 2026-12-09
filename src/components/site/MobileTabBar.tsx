@@ -1,18 +1,19 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Gamepad2, Menu, Home, Radio, Trophy, LogOut, User, Bell } from "lucide-react";
+import { Gamepad2, Menu, Home, Swords, Trophy, LogOut, User, Bell } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { mobileSection } from "@/lib/playerJourney";
 
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 const tabs = [
-  { to: "/", label: "Home", icon: Home, section: "home" },
+  { to: "/", label: "Play", icon: Home, section: "home" },
   { to: "/arcade", label: "Arcade", icon: Gamepad2, section: "arcade" },
-  { to: "/arcade/rooms", label: "Rooms", icon: Radio, section: "rooms" },
+  { to: "/compete", label: "Compete", icon: Swords, section: "compete" },
   { to: "/leaderboard", label: "Ranks", icon: Trophy, section: "ranks" },
 ] as const;
 
 const moreLinks = [
+  { to: "/arcade/rooms", label: "Live rooms" },
   { to: "/compete", label: "Grid challenges" },
   { to: "/competitions", label: "Monthly competitions" },
   { to: "/arcade/rules", label: "Game rules" },
