@@ -17,7 +17,7 @@ create table fanzeno_tactical_private.rooms (
  board integer[] not null, active_seat int not null default 1 check(active_seat in (1,2)),
  revision int not null default 0, turn_no int not null default 1,
  deadline timestamptz, winner int check(winner in (0,1,2)), reason text,
- reservation uuid, question_id uuid, target int, prompt text, choices text[], correct_choice text,
+ reservation uuid, question_id uuid, target int, move_stride int check(move_stride in (5,6)), prompt text, choices text[], correct_choice text,
  unique(host_id,create_key), check(guest_id is null or guest_id<>host_id)
 );
 create table fanzeno_tactical_private.receipts (
@@ -89,16 +89,16 @@ end $$;
 
 -- Race variants are distinct from the existing single-counter arcade rooms.
 -- The private room stores positions rather than client-owned movement claims.
-create function fanzeno_tactical_private.race_move(b int[],p_mode text,p_seat int,p_target int) returns int[]
+create function fanzeno_tactical_private.race_move(b int[],p_mode text,p_seat int,p_target int,p_stride int) returns int[]
 language plpgsql immutable security invoker set search_path=pg_catalog,pg_temp as $$
 declare next_board int[]:=b; pos int; physical int; rival int; i int; first_token int; last_token int;
 begin
- if p_seat is null or p_seat not in (1,2) or p_target is null or array_lower(b,1) is distinct from 1 then return null; end if;
+ if p_seat is null or p_seat not in (1,2) or p_target is null or p_stride is null or p_stride not in (5,6) or array_lower(b,1) is distinct from 1 then return null; end if;
  if p_mode='ludo-four' then
   if cardinality(b)<>8 or exists(select 1 from unnest(b) x where x is null or x<0 or x>57) then return null; end if;
   first_token:=(p_seat-1)*4+1; last_token:=first_token+3;
-  if p_target not between first_token and last_token or b[p_target]=57 then return null; end if;
-  pos:=case when b[p_target]=0 then 1 else least(57,b[p_target]+6) end;
+  if p_target not between first_token and last_token or b[p_target]=57 or (b[p_target]=0 and p_stride<>6) then return null; end if;
+  pos:=case when b[p_target]=0 then 1 else least(57,b[p_target]+p_stride) end;
   next_board[p_target]:=pos;
   if pos between 1 and 51 then
    physical:=mod((p_seat-1)*13+pos-1,52)+1;
@@ -112,7 +112,7 @@ begin
   return next_board;
  elsif p_mode='snakes-race' then
   if cardinality(b)<>2 or exists(select 1 from unnest(b) x where x is null or x<0 or x>100) or p_target<>p_seat or b[p_seat]>=100 then return null; end if;
-  pos:=least(100,b[p_seat]+6);
+  pos:=least(100,b[p_seat]+p_stride);
   next_board[p_seat]:=case pos when 4 then 14 when 14 then 28 when 40 then 59 when 51 then 71 when 63 then 84
     when 17 then 7 when 32 then 12 when 48 then 26 when 69 then 49 when 88 then 68 when 96 then 76 else pos end;
   return next_board;
@@ -147,7 +147,7 @@ language sql volatile security invoker set search_path=pg_catalog,pg_temp as $$
   'deadline',r.deadline,'winner',r.winner,'reason',r.reason,'expiresAt',r.expires_at,
   'question',case when r.status='active' and r.reservation is not null and
    ((r.active_seat=1 and r.host_id=actor) or (r.active_seat=2 and r.guest_id=actor))
-   then jsonb_build_object('reservation',r.reservation,'prompt',r.prompt,'choices',to_jsonb(r.choices),'target',r.target)
+   then jsonb_build_object('reservation',r.reservation,'prompt',r.prompt,'choices',to_jsonb(r.choices),'target',r.target,'stride',r.move_stride)
    else null end)
 $$;
 
@@ -158,7 +158,7 @@ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
 declare r fanzeno_tactical_private.rooms%rowtype;
  now_at timestamptz; token text; seat int; n int; idx int; row_no int; col int; key text;
  qid uuid; qprompt text; qoptions text[]; receipt fanzeno_tactical_private.receipts%rowtype;
- correct boolean; won int; full_board boolean; race_board int[]; mode_name text; sport uuid; level int; create_key_value uuid; child_id uuid;
+ correct boolean; won int; full_board boolean; race_board int[]; stride int; mode_name text; sport uuid; level int; create_key_value uuid; child_id uuid;
 begin
  if p_actor is null then return jsonb_build_object('error','Sign in required'); end if;
  now_at:=clock_timestamp();
@@ -217,7 +217,7 @@ begin
  seat:=case when r.host_id=p_actor then 1 else 2 end;
  if r.status='active' and r.deadline<=now_at then
   update fanzeno_tactical_private.rooms set status='finished',finished_at=now_at,winner=3-active_seat,reason='timeout',revision=revision+1,
-   reservation=null,question_id=null,target=null,prompt=null,choices=null,correct_choice=null where id=r.id returning * into r;
+   reservation=null,question_id=null,target=null,move_stride=null,prompt=null,choices=null,correct_choice=null where id=r.id returning * into r;
  end if;
  if p_action='read' then return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor)); end if;
  if p_action in ('approve','decline','withdraw') then
@@ -259,7 +259,7 @@ begin
  if p_action='leave' and r.status in ('active','lobby') then
   if r.status='lobby' and seat=2 then return jsonb_build_object('error','Withdraw the pending join request instead'); end if;
   update fanzeno_tactical_private.rooms set status='finished',finished_at=now_at,winner=case when status='lobby' then 0 else 3-seat end,reason=case when status='lobby' then 'cancelled' else 'resigned' end,invite_hash=null,approval_code=null,
-   reservation=null,question_id=null,target=null,prompt=null,choices=null,correct_choice=null,revision=revision+1 where id=r.id returning * into r;
+   reservation=null,question_id=null,target=null,move_stride=null,prompt=null,choices=null,correct_choice=null,revision=revision+1 where id=r.id returning * into r;
   return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor));
  end if;
  if r.status<>'active' or seat<>r.active_seat then return jsonb_build_object('error','Not your active turn'); end if;
@@ -269,15 +269,17 @@ begin
  if (p_args->>'revision')::int is distinct from r.revision then return jsonb_build_object('error','Match changed. Refresh the board.'); end if;
  if p_action='reserve' then
   col:=(p_args->>'target')::int; idx:=null;
+  stride:=case when r.mode in ('ludo-four','snakes-race') then coalesce((p_args->>'stride')::int,6) else null end;
+  if (stride is not null and stride not in (5,6)) or (stride is null and p_args?'stride') then return jsonb_build_object('error','Invalid movement choice'); end if;
   if r.mode='tic-tac-toe' and col between 0 and 8 and r.board[col+1]=0 then idx:=col+1;
   elsif r.mode='connect-four' and col between 0 and 6 then
    for row_no in reverse 5..0 loop if r.board[row_no*7+col+1]=0 then idx:=row_no*7+col+1;exit;end if;end loop;
   elsif r.mode='ludo-four' and col between 0 and 3 then
    idx:=(seat-1)*4+col+1;
-   if fanzeno_tactical_private.race_move(r.board,r.mode,seat,idx) is null then idx:=null; end if;
+   if fanzeno_tactical_private.race_move(r.board,r.mode,seat,idx,stride) is null then idx:=null; end if;
   elsif r.mode='snakes-race' and col=0 then
    idx:=seat;
-   if fanzeno_tactical_private.race_move(r.board,r.mode,seat,idx) is null then idx:=null; end if;
+   if fanzeno_tactical_private.race_move(r.board,r.mode,seat,idx,stride) is null then idx:=null; end if;
   end if;
   if idx is null then return jsonb_build_object('error','Choose a legal open target'); end if;
   -- A room never repeats a question after settlement. Reserve only verified, active,
@@ -294,7 +296,7 @@ begin
     order by random() limit 1;
   if not found then return jsonb_build_object('error','No unused verified choice question in this sport and level. You can pass.'); end if;
   insert into fanzeno_tactical_private.room_questions(room_id,question_id) values(r.id,qid);
-  update fanzeno_tactical_private.rooms set reservation=gen_random_uuid(),question_id=qid,target=idx,prompt=qprompt,choices=qoptions,correct_choice=key,revision=revision+1
+  update fanzeno_tactical_private.rooms set reservation=gen_random_uuid(),question_id=qid,target=idx,move_stride=stride,prompt=qprompt,choices=qoptions,correct_choice=key,revision=revision+1
    where id=r.id returning * into r;
   return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor));
  elsif p_action in ('answer','pass') then
@@ -308,7 +310,7 @@ begin
    insert into fanzeno_tactical_private.receipts(room_id,turn_no,reservation,actor,correct) values(r.id,r.turn_no,r.reservation,p_actor,correct);
    if correct then
     if r.mode in ('ludo-four','snakes-race') then
-     race_board:=fanzeno_tactical_private.race_move(r.board,r.mode,seat,r.target);
+     race_board:=fanzeno_tactical_private.race_move(r.board,r.mode,seat,r.target,r.move_stride);
      if race_board is null then raise exception 'Invalid reserved race move'; end if;
      r.board:=race_board;
     else r.board[r.target]:=seat;
@@ -325,7 +327,7 @@ begin
    finished_at=case when won>0 or full_board or r.turn_no>=120 then now_at else null end,
    winner=case when won>0 then won when full_board or r.turn_no>=120 then 0 else null end,
    reason=case when won>0 then case when r.mode in ('ludo-four','snakes-race') then 'race_finish' else 'line' end when full_board then 'board_full' when r.turn_no>=120 then 'turn_limit' else null end,
-   reservation=null,question_id=null,target=null,prompt=null,choices=null,correct_choice=null where id=r.id returning * into r;
+   reservation=null,question_id=null,target=null,move_stride=null,prompt=null,choices=null,correct_choice=null where id=r.id returning * into r;
   return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor),'correct',correct,'duplicate',false);
  end if;
  return jsonb_build_object('error','Unsupported room action');
