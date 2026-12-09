@@ -31,7 +31,7 @@ function TacticalSession(){
  const [error,setError]=useState("");
  const [now,setNow]=useState(0);
  const [leaving,setLeaving]=useState(false);
- const gate=useRef(false), alive=useRef(false);
+ const gate=useRef(false), polling=useRef(false), alive=useRef(false);
  const request=useRef<{key:string;id:string}|null>(null);
  const selectedSport=sports.find(s=>s.enabled&&s.id===sport)?.id??sports.find(s=>s.enabled)?.id??"";
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
@@ -55,10 +55,10 @@ function TacticalSession(){
    if(!roomId||status==="finished")return;
    let stopped=false;
    const poll=async()=>{
-     if(gate.current)return;gate.current=true;
-     try{const result=await privateTacticalAction({data:{action:"read",roomId}});if(!stopped&&alive.current){if(result.room){setRoom(current=>current?.id===roomId&&current.revision<=result.room!.revision?result.room!:current);if(result.room.status!=="lobby")setInvite("");}else if(result.error)setError(result.error);}}
-     catch{if(!stopped&&alive.current)setError("Room connection interrupted. The server clock continues; retry when connected.");}
-     finally{gate.current=false;}
+     if(gate.current||polling.current)return;polling.current=true;
+     try{const result=await privateTacticalAction({data:{action:"read",roomId}});if(!stopped&&alive.current&&!gate.current){if(result.room){setRoom(current=>current?.id===roomId&&current.revision<=result.room!.revision?result.room!:current);if(result.room.status!=="lobby")setInvite("");}else if(result.error)setError(result.error);}}
+     catch{if(!stopped&&alive.current&&!gate.current)setError("Room connection interrupted. The server clock continues; retry when connected.");}
+     finally{polling.current=false;}
    };
    const timer=window.setInterval(()=>void poll(),3000);return()=>{stopped=true;clearInterval(timer);};
  },[roomId,status]);
