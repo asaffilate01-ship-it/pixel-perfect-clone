@@ -125,5 +125,11 @@ async def audit_practice_reliability() -> CheckResult:
     return await run_check("--experimental-strip-types", "--test", "tests/gridBattleRetry.test.mjs", "tests/practiceSession.test.mjs")
 
 
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def audit_duel_and_answer_integrity() -> CheckResult:
+    """Run deterministic answer matching, candidate tactical duel, local race and share privacy regressions; never write live scores."""
+    return await run_check("--experimental-strip-types", "--test", "tests/answerMatching.test.mjs", "tests/tacticalDuel.test.mjs", "tests/localRaceRules.test.mjs", "tests/dailyGridShare.test.mjs")
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")
