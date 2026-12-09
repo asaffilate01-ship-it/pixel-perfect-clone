@@ -7,6 +7,8 @@ grant usage on schema fanzeno_tactical_private to service_role;
 create table fanzeno_tactical_private.rooms (
  id uuid primary key default gen_random_uuid(),
  host_id uuid not null, guest_id uuid, create_key uuid not null,
+ approval_code text, host_rematch boolean not null default false, guest_rematch boolean not null default false,
+ rematch_id uuid references fanzeno_tactical_private.rooms(id) on delete set null, starting_seat int not null default 1 check(starting_seat in (1,2)),
  mode text not null check(mode in ('connect-four','tic-tac-toe')),
  sport_id uuid not null, difficulty integer not null check(difficulty between 1 and 4),
  invite_hash bytea unique, invite_expires timestamptz not null,
@@ -84,10 +86,14 @@ begin
 end $$;
 
 create function fanzeno_tactical_private.snapshot(r fanzeno_tactical_private.rooms,actor uuid) returns jsonb
-language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
+language sql volatile security invoker set search_path=pg_catalog,pg_temp as $
  select jsonb_build_object('id',r.id,'mode',r.mode,'sportId',r.sport_id,'difficulty',r.difficulty,
   'status',r.status,'board',to_jsonb(r.board),'seat',case when r.host_id=actor then 1 else 2 end,
   'hasGuest',r.guest_id is not null,'activeSeat',r.active_seat,'revision',r.revision,'turn',r.turn_no,
+  'approvalCode',case when r.status='lobby' then r.approval_code else null end,
+  'rematchId',r.rematch_id,'rematchRequested',case when r.host_id=actor then r.host_rematch else r.guest_rematch end,
+  'opponentRematchRequested',case when r.host_id=actor then r.guest_rematch else r.host_rematch end,
+  'serverNow',clock_timestamp(),
   'deadline',r.deadline,'winner',r.winner,'reason',r.reason,'expiresAt',r.expires_at,
   'question',case when r.status='active' and r.reservation is not null and
    ((r.active_seat=1 and r.host_id=actor) or (r.active_seat=2 and r.guest_id=actor))
@@ -102,7 +108,7 @@ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
 declare r fanzeno_tactical_private.rooms%rowtype;
  now_at timestamptz; token text; seat int; n int; idx int; row_no int; col int; key text;
  qid uuid; qprompt text; qoptions text[]; receipt fanzeno_tactical_private.receipts%rowtype;
- correct boolean; won int; mode_name text; sport uuid; level int; create_key_value uuid;
+ correct boolean; won int; mode_name text; sport uuid; level int; create_key_value uuid; child_id uuid;
 begin
  if p_actor is null then return jsonb_build_object('error','Sign in required'); end if;
  now_at:=clock_timestamp();
@@ -134,7 +140,8 @@ begin
   select * into r from fanzeno_tactical_private.rooms where invite_hash=sha256(convert_to(token,'UTF8')) for update;
   now_at:=clock_timestamp();
   if not found or r.status<>'lobby' or r.invite_expires<=now_at or r.expires_at<=now_at or r.guest_id is not null or r.host_id=p_actor then return jsonb_build_object('error','Invitation unavailable'); end if;
-  update fanzeno_tactical_private.rooms set guest_id=p_actor,invite_hash=null,status='active',deadline=now_at+interval '60 seconds',expires_at=now_at+interval '2 hours',revision=revision+1 where id=r.id returning * into r;
+  -- Consume the secret, but do not admit the guest to gameplay until the host approves.
+  update fanzeno_tactical_private.rooms set guest_id=p_actor,invite_hash=null,approval_code=upper(substr(replace(gen_random_uuid()::text,'-',''),1,6)),revision=revision+1 where id=r.id returning * into r;
   return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor));
  end if;
  select * into r from fanzeno_tactical_private.rooms where id=(p_args->>'roomId')::uuid and (host_id=p_actor or guest_id=p_actor) for update;
@@ -146,17 +153,43 @@ begin
    reservation=null,question_id=null,target=null,prompt=null,choices=null,correct_choice=null where id=r.id returning * into r;
  end if;
  if p_action='read' then return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor)); end if;
+ if p_action in ('approve','decline','withdraw') then
+  if r.status<>'lobby' or r.guest_id is null or (p_args->>'revision')::int is distinct from r.revision then return jsonb_build_object('error','Join request changed. Refresh the room.'); end if;
+  if (p_action in ('approve','decline') and seat<>1) or (p_action='withdraw' and seat<>2) then return jsonb_build_object('error','Not permitted'); end if;
+  if p_action='approve' then
+   update fanzeno_tactical_private.rooms set status='active',approval_code=null,deadline=now_at+interval '60 seconds',expires_at=now_at+interval '2 hours',revision=revision+1 where id=r.id returning * into r;
+  else
+   update fanzeno_tactical_private.rooms set guest_id=null,approval_code=null,invite_hash=null,revision=revision+1 where id=r.id returning * into r;
+   if p_action='withdraw' then return jsonb_build_object('left',true); end if;
+  end if;
+  return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor));
+ end if;
+ if p_action='rematch' then
+  -- Consent is recorded against the finished room. Never reset its board or receipts.
+  if r.status<>'finished' or r.guest_id is null or r.reason is null or r.reason='cancelled' then return jsonb_build_object('error','Rematch unavailable'); end if;
+  if r.rematch_id is not null then return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor)); end if;
+  if (p_args->>'revision')::int is distinct from r.revision or jsonb_typeof(p_args->'ready') is distinct from 'boolean' then return jsonb_build_object('error','Match changed. Refresh before choosing.'); end if;
+  update fanzeno_tactical_private.rooms set host_rematch=case when seat=1 then (p_args->>'ready')::boolean else host_rematch end,
+   guest_rematch=case when seat=2 then (p_args->>'ready')::boolean else guest_rematch end,revision=revision+1 where id=r.id returning * into r;
+  if r.host_rematch and r.guest_rematch then
+   insert into fanzeno_tactical_private.rooms(host_id,guest_id,create_key,mode,sport_id,difficulty,invite_expires,expires_at,status,board,active_seat,starting_seat,deadline)
+   values(r.host_id,r.guest_id,gen_random_uuid(),r.mode,r.sport_id,r.difficulty,now_at,now_at+interval '2 hours','active',array_fill(0,array[cardinality(r.board)]),3-r.starting_seat,3-r.starting_seat,now_at+interval '60 seconds') returning id into child_id;
+   update fanzeno_tactical_private.rooms set rematch_id=child_id where id=r.id returning * into r;
+  end if;
+  return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor));
+ end if;
  if p_action='answer' then
   select * into receipt from fanzeno_tactical_private.receipts where room_id=r.id and reservation=(p_args->>'reservation')::uuid and actor=p_actor;
   if found then return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor),'correct',receipt.correct,'duplicate',true); end if;
  end if;
- if p_action='rotate' and r.status='lobby' and seat=1 then
+ if p_action='rotate' and r.status='lobby' and seat=1 and r.guest_id is null then
   token:=replace(gen_random_uuid()::text,'-','');
   update fanzeno_tactical_private.rooms set invite_hash=sha256(convert_to(token,'UTF8')),invite_expires=least(expires_at,now_at+interval '30 minutes'),revision=revision+1 where id=r.id returning * into r;
   return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor),'invite',token);
  end if;
  if p_action='leave' and r.status in ('active','lobby') then
-  update fanzeno_tactical_private.rooms set status='finished',winner=case when status='lobby' then 0 else 3-seat end,reason=case when status='lobby' then 'cancelled' else 'resigned' end,invite_hash=null,
+  if r.status='lobby' and seat=2 then return jsonb_build_object('error','Withdraw the pending join request instead'); end if;
+  update fanzeno_tactical_private.rooms set status='finished',winner=case when status='lobby' then 0 else 3-seat end,reason=case when status='lobby' then 'cancelled' else 'resigned' end,invite_hash=null,approval_code=null,
    reservation=null,question_id=null,target=null,prompt=null,choices=null,correct_choice=null,revision=revision+1 where id=r.id returning * into r;
   return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor));
  end if;
@@ -195,6 +228,7 @@ begin
    -- Retired or edited keys cannot score; consume the turn with no placement.
    correct:=p_args->>'choice'=r.correct_choice and exists(select 1 from public.question_bank q where q.id=r.question_id and q.active and q.verification_status='verified'
     and fanzeno_tactical_private.choice_key(q.answer_rule)=r.correct_choice and q.prompt_i18n->>'en'=r.prompt
+    and q.sport_id=r.sport_id and q.question_type='single_choice' and (q.answer_rule->'options') @> to_jsonb(r.choices) and to_jsonb(r.choices) @> (q.answer_rule->'options')
     and (q.valid_from is null or q.valid_from::date<=now_at::date) and (q.valid_to is null or q.valid_to::date>=now_at::date));
    insert into fanzeno_tactical_private.receipts(room_id,turn_no,reservation,actor,correct) values(r.id,r.turn_no,r.reservation,p_actor,correct);
    if correct then r.board[r.target]:=seat; end if;
