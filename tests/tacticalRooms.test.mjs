@@ -64,3 +64,28 @@ test("history is actor-scoped by the server action and strips unnecessary fields
  assert.equal(tacticalHistorySchema.safeParse({...item,turns:121}).success,false);
  assert.deepEqual(tacticalHistorySummary([parsed,{...parsed,outcome:"loss"},{...parsed,outcome:"draw"}]),{wins:1,losses:1,draws:1});
 });
+
+test("race room boards and reserved strides enforce ownership and legal positions",()=>{
+ const ludo={...base,mode:"ludo-four",board:[0,7,57,0,1,0,0,0]};
+ const room=tacticalRoomSchema.parse(ludo);
+ assert.equal(legalTacticalTarget(room,0,5),false);
+ assert.equal(legalTacticalTarget(room,0,6),true);
+ assert.equal(legalTacticalTarget(room,1,5),true);
+ assert.equal(legalTacticalTarget(room,2,6),false);
+ assert.equal(legalTacticalTarget(room,4,6),false);
+ assert.equal(tacticalRoomSchema.safeParse({...ludo,board:[58,0,0,0,0,0,0,0]}).success,false);
+ const question={reservation:id,prompt:"Which synthetic answer?",choices:["Alpha","Bravo"],target:2,stride:5};
+ assert.equal(tacticalRoomSchema.safeParse({...ludo,question}).success,true);
+ assert.equal(tacticalRoomSchema.safeParse({...ludo,question:{...question,target:5}}).success,false);
+ assert.equal(tacticalRoomSchema.safeParse({...ludo,question:{...question,target:1}}).success,false);
+ assert.equal(tacticalRoomSchema.safeParse({...ludo,question:{...question,stride:null}}).success,false);
+ const snakes=tacticalRoomSchema.parse({...base,mode:"snakes-race",board:[99,42]});
+ assert.equal(legalTacticalTarget(snakes,0,5),true);
+ assert.equal(legalTacticalTarget(snakes,1,5),false);
+ assert.equal(tacticalRoomSchema.safeParse({...snakes,board:[101,42]}).success,false);
+ assert.equal(tacticalRoomSchema.safeParse({...base,board:[3,...base.board.slice(1)]}).success,false);
+ const reserve={action:"reserve",roomId:id,revision:1,target:0,stride:5};
+ assert.equal(tacticalActionSchema.safeParse(reserve).success,true);
+ assert.equal(tacticalActionSchema.safeParse({...reserve,stride:7}).success,false);
+ assert.equal(tacticalActionSchema.safeParse({action:"answer",roomId:id,revision:1,reservation:id,choice:"Alpha",stride:6}).success,false);
+});
