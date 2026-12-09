@@ -1,0 +1,17 @@
+# Fanzeno arena release — 9 December 2026
+
+Baseline: main 240aff4b2e77beda22c97a99bbe21d4a5f903009 (PR #84 merged); both push workflows succeeded. No initial open PRs. The prior probe found the site reachable but serving an older release.
+
+## Changes
+- P1: Rookie/Club/Expert CPU strategy for Connect Four, separate from trivia difficulty. Expert uses legal moves, immediate tactics, opponent replies and a centre tie-break. Practice only; no ranked ratings or server score contract changed. Responsive desktop split board/question layout, clearer accessible cells, reduced-motion classes.
+- P2/P4/P5: device-local, account/guest-scoped favourite games and direct home entry; distinct save controls (no nested link); Compete tab and arena access to monthly competitions and live rooms. No fabricated friend relationships, achievements, ranks or leaderboard scores.
+- P3/P8: existing staff/editorial draft preflight accepts up to 20 items within 24,000 characters; catches repeated prompts/conflicting answer keys, time-sensitive records without an evidence date, literal private URLs and nonstandard ports. New read-only MCP batch preflight. Structural validation only, no model/provider calls or live facts published.
+- P6: web manifest, original scalable/maskable icons, standalone display, network-first navigation fallback with no private pages/API/answers cached. Existing narrower practice worker remains separate. CI verifies shipped files and public probe checks byte equality/MIME. Actual install/Apple/Android and physical-device tests remain necessary.
+- P7: disable unconfigured ad slots and fictional impressions/clicks; retain existing membership checks and disabled checkout. No charges.
+- P0: release marker, expanded live smoke probe and explicit strict publication gate. No production database writes.
+
+## Backend access and release prerequisites
+Lovable project recorded in README: https://lovable.dev/projects/4e35e2ad-84ba-420e-a0d7-2ccf45c7afbd. The connected account returns project_not_found for both get_project and get_database_status; the accessible workspace listings do not show Fanzeno. This does NOT imply the Lovable-hosted backend is absent. Do not create a replacement or use DISHBEE. Owner must restore access to the existing project. No agent messages or Lovable build credits used.
+After restoring access: verify project identity, migration history, RLS and private-answer isolation; measure real question counts and reviewed source dates; test authenticated two-device room play, reconnect and idempotent scoring. Sync main and explicitly publish the existing live address. Use ENFORCE_LIVE=true npm run smoke:live against production; verify all route markers and practice/PWA bytes. An observational workflow success does not mean the release is visible.
+Physical testing: install on Android Chrome and iOS Safari, offline reconnect and update, tablet/desktop split board, favourite account change and blocked storage, every CPU level and keyboard navigation; actual microphone, multiplayer and account flows.
+Remaining scope: server-authoritative ranked Connect Four/Tic-Tac-Toe/live grid duels; durable friend/league relationships and tournaments; real daily missions and streaks; native binaries/store review and push; licensed data/API keys and independent factual review; checkout/webhooks/store billing and actual ad provider; model integrations and cost controls. No claim that all P0–P8 items are done.
