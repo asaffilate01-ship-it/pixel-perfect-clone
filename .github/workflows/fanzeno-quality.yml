@@ -88,3 +88,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -f tests/sql/private_profiles_ratings.sql
+      - name: Verify candidate private tactical rooms and secure scoring
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/private_tactical_rooms.sql
