@@ -389,7 +389,7 @@ function QuizRaceSession() {
             ? "A first-attempt correct answer earns 6 and another turn after a legal move; a correct answer with a hint earns 5. Choose any legal token. A 6 enters a token at its start cell. Reach home when earned movement covers the remaining spaces; unused spaces are discarded. Capture rivals only on unprotected shared-track cells."
             : "Correct answers move you 6 (or 5 after a hint). Ladders lift you up the board, snakes drag you down. First to 100 wins."}
         </p>
-        <p className="mt-3 text-sm text-muted-foreground">Shared-device practice uses sport-specific, human-checked criteria; category and difficulty are not independently calibrated in this mode. No account XP, rank points or competitive results are recorded. Online rooms use server-checked questions and the single-counter Ludo variant.</p>
+        <Link to="/compete" className="mt-3 block min-h-11 rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm font-semibold text-primary">Explore secure two-player private arena</Link><p className="mt-3 text-sm text-muted-foreground">Shared-device practice uses sport-specific, human-checked criteria; category and difficulty are not independently calibrated in this mode. No account XP, rank points or competitive results are recorded. Existing online arcade rooms use server-checked questions and the single-counter Ludo variant. For the two-player four-token variant, check Private Arena availability.</p>
         <Link
           to="/arcade/rooms"
           className="mt-4 flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/8 p-3 text-xs hover:border-primary"
