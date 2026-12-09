@@ -176,6 +176,8 @@ begin
  x:=public.fz_private_tactical_action(a,'approve',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int));state:=x->'room';
  assert state->>'status'='active';
  assert public.fz_private_tactical_action(c,'read',jsonb_build_object('roomId',rid))?'error';
+ x:=public.fz_private_tactical_action(a,'rivalry',jsonb_build_object('roomId',rid));assert (x->'rivalry'->>'matches')::int=1 and (x->'rivalry'->>'wins')::int=1;
+ assert public.fz_private_tactical_action(c,'rivalry',jsonb_build_object('roomId',rid))?'error';
  rev:=(state->>'revision')::int;
  assert public.fz_private_tactical_action(a,'reserve',jsonb_build_object('roomId',rid,'revision',rev,'target',4,'stride',6))?'error';
  assert public.fz_private_tactical_action(a,'reserve',jsonb_build_object('roomId',rid,'revision',rev,'target',0,'stride',5))?'error';
@@ -196,6 +198,9 @@ begin
  x:=public.fz_private_tactical_action(a,'answer',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'reservation',state->'question'->>'reservation','choice','Alpha'));state:=x->'room';
  assert state->>'status'='finished' and state->>'winner'='1' and state->>'reason'='race_finish';
  assert state->'board'='[57,57,57,57,1,7,0,0]'::jsonb;
+ x:=public.fz_private_tactical_action(b,'rivalry',jsonb_build_object('roomId',rid));
+ assert (x->'rivalry'->>'matches')::int=2 and (x->'rivalry'->>'losses')::int=2;
+ assert not ((x->'rivalry')?'opponentId');
  assert exists(select 1 from jsonb_array_elements(public.fz_private_tactical_action(a,'history','{}')->'history') e where e->>'id'=rid::text and e->>'outcome'='win');
  x:=public.fz_private_tactical_action(a,'rematch',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'ready',true));state:=x->'room';
  x:=public.fz_private_tactical_action(b,'rematch',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'ready',true));state:=x->'room';
