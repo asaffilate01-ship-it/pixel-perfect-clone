@@ -79,10 +79,20 @@ class DraftInput(BaseModel):
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 async def preflight_question_draft(draft: DraftInput) -> DraftPreflight:
-    """Check the structure of an LLM/editor draft before human review. No sources are fetched and nothing is published."""
+    """Check one LLM/editor draft before human review; no sources are fetched."""
+    return await _preflight(draft, False)
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def preflight_question_batch(draft: DraftInput) -> DraftPreflight:
+    """Check up to 20 drafts for duplicates and conflicting answer keys before human review; no publication."""
+    return await _preflight(draft, True)
+
+
+async def _preflight(draft: DraftInput, batch: bool) -> DraftPreflight:
     process = await asyncio.create_subprocess_exec(
         "node", "--experimental-strip-types", "scripts/preflight-question-draft.mjs",
-        cwd=ROOT, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        *(["--batch"] if batch else []), cwd=ROOT, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
     try:

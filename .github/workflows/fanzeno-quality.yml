@@ -27,6 +27,11 @@ jobs:
         run: bun run build
       - name: Verify both offline games are packaged intact
         run: diff -r public/practice .output/public/practice
+      - name: Verify PWA assets are packaged intact
+        run: |
+          for f in manifest.webmanifest fanzeno-icon.svg fanzeno-maskable.svg fanzeno-offline.html fanzeno-sw.js; do
+            cmp "public/$f" ".output/public/$f" || exit 1
+          done
 
   saved-grid-scoring:
     runs-on: ubuntu-latest

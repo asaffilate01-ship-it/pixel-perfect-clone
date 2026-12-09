@@ -8,6 +8,7 @@ import {
   WifiOff,
   Gem,
   Grid3x3,
+  Heart,
   Infinity as InfinityIcon,
   SlidersHorizontal,
   Sparkles,
@@ -122,6 +123,7 @@ function Home() {
       {user && !authLoading && <ResumePlay key={user.id} userId={user.id} />}
 
       <nav aria-label="Choose how to play" className="play-lanes">
+        <Link to="/arcade" search={{category:"saved"}} className="play-lane"><Heart aria-hidden /><span><strong>Saved games</strong><small>Return to your favourites</small></span><ArrowRight aria-hidden /></Link>
         <Link to="/clue/$sport" params={{ sport }} className="play-lane">
           <Thermometer />
           <span>

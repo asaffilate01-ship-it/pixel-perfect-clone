@@ -6,6 +6,7 @@ export const QUESTION_DRAFT_TEMPLATE = JSON.stringify({
   canonicalAnswer: "",
   aliases: [],
   explanation: "",
+  asOfDate: "",
   sources: [{ url: "", title: "", evidence: "" }],
 }, null, 2);
 
@@ -22,12 +23,21 @@ export function preflightQuestionDraft(raw: string): DraftReport {
   let draft: unknown;
   try { draft = JSON.parse(raw); } catch { issues.push("Paste one valid JSON object."); return result(); }
   if (!object(draft)) { issues.push("A single draft object is required."); return result(); }
-  const allowed = new Set(["sport", "prompt", "canonicalAnswer", "aliases", "explanation", "sources"]);
+  const allowed = new Set(["sport", "prompt", "canonicalAnswer", "aliases", "explanation", "sources", "asOfDate"]);
   if (Object.keys(draft).some(key => !allowed.has(key))) issues.push("Unexpected fields: use the draft-only template, not publication or scoring fields.");
   if (!text(draft["sport"], 1, 48) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(draft["sport"])) issues.push("Use a valid lowercase sport slug.");
   if (!text(draft["prompt"], 12, 500)) issues.push("Question prompt must contain 12–500 characters.");
   if (!text(draft["canonicalAnswer"], 1, 120) || !normalise(draft["canonicalAnswer"])) issues.push("Canonical answer must contain a meaningful name or value (1–120 characters).");
   if (!text(draft["explanation"], 12, 1000)) issues.push("Explain why the answer is correct (12–1,000 characters).");
+  const date = draft["asOfDate"];
+  if (date !== undefined && date !== "") {
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date) issues.push("Use a real YYYY-MM-DD evidence date.");
+  }
+  if (typeof draft["prompt"] === "string" && /\b(current(?:ly)?|latest|today|right now|reigning|all[- ]time|record holder|most goals|highest scorer)\b/i.test(draft["prompt"])) {
+    if (!date) issues.push("Time-sensitive records require an explicit asOfDate.");
+    warnings.push("Time-sensitive claim: include the date/season and competition scope in the question itself; independently verify the record before publishing.");
+  }
   const seen = new Set<string>();
   if (typeof draft["canonicalAnswer"] === "string") seen.add(normalise(draft["canonicalAnswer"]));
   if (!Array.isArray(draft["aliases"]) || draft["aliases"].length > 12) issues.push("Provide an aliases array with at most 12 entries; use [] when none are needed.");
@@ -46,7 +56,7 @@ export function preflightQuestionDraft(raw: string): DraftReport {
       try {
         if (!text(source["url"], 9, 2000)) throw Error();
         const url = new URL(source["url"]);
-        if (url.protocol !== "https:" || url.username || url.password || !url.hostname.includes(".") || url.hostname.endsWith(".localhost")) throw Error();
+        if (url.protocol !== "https:" || url.username || url.password || !url.hostname.includes(".") || url.hostname.endsWith(".localhost") || url.hostname.endsWith(".local") || /^\d+(?:\.\d+){3}$/.test(url.hostname) || url.hostname.startsWith("[") || url.port !== "") throw Error();
         url.hash = "";
         if (links.has(url.href)) issues.push("Duplicate source link; include distinct supporting sources.");
         links.add(url.href);
@@ -56,7 +66,34 @@ export function preflightQuestionDraft(raw: string): DraftReport {
   if (text(draft["prompt"], 12, 500) && text(draft["canonicalAnswer"], 1, 120)) {
     const answer = normalise(draft["canonicalAnswer"]);
     if (answer.length >= 4 && normalise(draft["prompt"]).includes(answer)) warnings.push("The prompt may reveal the answer. Check the question wording.");
+    if (/\bwhich of (?:the )?following\b/i.test(draft["prompt"])) warnings.push("This is a typed-answer draft. Check whether the question needs explicit choices instead.");
   }
   if (issues.length === 0) warnings.push("Human review is required: open each source, verify the sporting fact and aliases, check rights and ambiguity, and use the existing editorial approval process. URLs and evidence have not been fetched or verified.");
   return result();
+}
+
+/** Bounded preflight of a draft or a batch; no model calls, source fetching or publication. */
+export function preflightQuestionBatch(raw: string): DraftReport {
+  if (raw.length > DRAFT_MAX_CHARS) return preflightQuestionDraft(raw);
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return preflightQuestionDraft(raw); }
+  if (!Array.isArray(parsed)) return preflightQuestionDraft(raw);
+  if (!parsed.length || parsed.length > 20) return { readyForHumanReview: false, issues: ["Provide 1–20 question drafts within the character limit."], warnings: [] };
+  const issues: string[] = [];
+  const warnings: string[] = [];
+  const seen = new Map<string, { answer: string; row: number }>();
+  for (const [index, draft] of parsed.entries()) {
+    const report = preflightQuestionDraft(JSON.stringify(draft));
+    const row = index + 1;
+    issues.push(...report.issues.map(issue => "Draft " + row + ": " + issue));
+    warnings.push(...report.warnings.filter(w => !w.startsWith("Human review is required")).map(warning => "Draft " + row + ": " + warning));
+    if (!object(draft) || !text(draft["sport"],1,48) || !text(draft["prompt"],12,500) || !text(draft["canonicalAnswer"],1,120)) continue;
+    const key = draft["sport"] + "/" + normalise(draft["prompt"]);
+    const answer = normalise(draft["canonicalAnswer"]);
+    const previous = seen.get(key);
+    if (previous) issues.push("Draft " + row + " duplicates draft " + previous.row + (previous.answer === answer ? ": repeated prompt." : ": conflicting answer keys."));
+    else seen.set(key,{answer,row});
+  }
+  warnings.push("Batch checks only compare the submitted drafts. Human review is required: compare against the existing bank, open sources and verify facts, rights and aliases. Nothing has been published.");
+  return {readyForHumanReview: issues.length === 0,issues,warnings};
 }

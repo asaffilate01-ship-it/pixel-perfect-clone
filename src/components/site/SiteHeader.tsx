@@ -7,12 +7,12 @@ import { useQuizPrefs } from "@/lib/quizPrefs";
 import wordmark from "@/assets/fanzeno-wordmark.png";
 
 const nav = [
-  { to: "/", label: "Home" },
-  { to: "/clue/$sport", label: "Clue" },
-  { to: "/compete", label: "Arena" },
+  { to: "/", label: "Play" },
   { to: "/arcade", label: "Arcade" },
+  { to: "/compete", label: "Compete" },
+  { to: "/clue/$sport", label: "Clue" },
   { to: "/arcade/rooms", label: "Rooms" },
-  { to: "/competitions", label: "Monthly" },
+  { to: "/competitions", label: "Events" },
   { to: "/leaderboard", label: "Ranks" },
   { to: "/upgrade", label: "Pro" },
 ] as const;

@@ -51,11 +51,11 @@ export function roomReturnPath(sport: unknown, difficulty: unknown, code?: strin
   return "/arcade/rooms" + (query.size ? "?" + query.toString() : "");
 }
 
-export type MobileSection = "home" | "arcade" | "rooms" | "ranks" | "more";
+export type MobileSection = "home" | "arcade" | "compete" | "ranks" | "more";
 export function mobileSection(pathname: string): MobileSection {
   const path = pathname.replace(/\/+$/, "") || "/";
   const under = (prefix: string) => path === prefix || path.startsWith(prefix + "/");
-  if (under("/arcade/rooms")) return "rooms";
+  if (under("/arcade/rooms") || under("/compete") || under("/competitions")) return "compete";
   if (under("/arcade") || under("/practice")) return "arcade";
   if (under("/leaderboard")) return "ranks";
   if (path === "/" || under("/play") || under("/clue") || under("/endless") || under("/modes")) return "home";
