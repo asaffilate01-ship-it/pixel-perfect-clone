@@ -14,6 +14,7 @@ export const tacticalActionSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("create"),mode:tacticalMode,sportId:uuid,difficulty:z.number().int().min(1).max(4),requestId:uuid}).strict(),
  z.object({action:z.literal("join"),invite:z.string().trim().toLowerCase().regex(/^[a-f0-9]{32}$/)}).strict(),
  z.object({action:z.literal("read"),...roomKey}).strict(),
+ z.object({action:z.literal("rivalry"),...roomKey}).strict(),
  z.object({action:z.literal("rotate"),...roomKey}).strict(),
  z.object({action:z.literal("leave"),...roomKey}).strict(),
  z.object({action:z.literal("approve"),...turnKey}).strict(),
@@ -49,7 +50,12 @@ export type TacticalHistoryEntry=z.infer<typeof tacticalHistorySchema>;
 export function tacticalHistorySummary(entries:readonly TacticalHistoryEntry[]){
  return {wins:entries.filter(e=>e.outcome==="win").length,losses:entries.filter(e=>e.outcome==="loss").length,draws:entries.filter(e=>e.outcome==="draw").length};
 }
-export const tacticalResponseSchema=z.object({history:z.array(tacticalHistorySchema).max(50).optional(),room:tacticalRoomSchema.optional(),rooms:z.array(tacticalRoomSchema).max(10).optional(),
+export const rivalrySchema=z.object({
+ matches:z.number().int().min(0).max(50),wins:z.number().int().min(0).max(50),
+ losses:z.number().int().min(0).max(50),draws:z.number().int().min(0).max(50)
+}).refine(s=>s.matches===s.wins+s.losses+s.draws,"Inconsistent rivalry totals");
+export type RivalrySummary=z.infer<typeof rivalrySchema>;
+export const tacticalResponseSchema=z.object({rivalry:rivalrySchema.optional(),history:z.array(tacticalHistorySchema).max(50).optional(),room:tacticalRoomSchema.optional(),rooms:z.array(tacticalRoomSchema).max(10).optional(),
  invite:z.string().regex(/^[a-f0-9]{32}$/).optional(),correct:z.boolean().optional(),duplicate:z.boolean().optional(),left:z.boolean().optional(),error:z.string().max(200).optional()});
 export type TacticalResponse=z.infer<typeof tacticalResponseSchema>;
 export function tacticalRoomsEnabled(flag:string|undefined){return flag==="enabled";}
