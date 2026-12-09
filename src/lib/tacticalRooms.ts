@@ -5,6 +5,7 @@ const roomKey={roomId:uuid};
 const turnKey={...roomKey,revision:z.number().int().nonnegative()};
 export const tacticalActionSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("list")}).strict(),
+ z.object({action:z.literal("history")}).strict(),
  z.object({action:z.literal("create"),mode:tacticalMode,sportId:uuid,difficulty:z.number().int().min(1).max(4),requestId:uuid}).strict(),
  z.object({action:z.literal("join"),invite:z.string().trim().toLowerCase().regex(/^[a-f0-9]{32}$/)}).strict(),
  z.object({action:z.literal("read"),...roomKey}).strict(),
@@ -34,7 +35,16 @@ export const tacticalRoomSchema=z.object({
   ctx.addIssue({code:z.ZodIssueCode.custom,message:"Invalid room state"});
 });
 export type TacticalRoom=z.infer<typeof tacticalRoomSchema>;
-export const tacticalResponseSchema=z.object({room:tacticalRoomSchema.optional(),rooms:z.array(tacticalRoomSchema).max(10).optional(),
+export const tacticalHistorySchema=z.object({
+ id:uuid,mode:tacticalMode,sportId:uuid,difficulty:z.number().int().min(1).max(4),
+ finishedAt:z.string().datetime({offset:true}),reason:z.enum(["line","board_full","timeout","turn_limit","resigned"]),
+ turns:z.number().int().min(1).max(121),outcome:z.enum(["win","loss","draw"])
+});
+export type TacticalHistoryEntry=z.infer<typeof tacticalHistorySchema>;
+export function tacticalHistorySummary(entries:readonly TacticalHistoryEntry[]){
+ return {wins:entries.filter(e=>e.outcome==="win").length,losses:entries.filter(e=>e.outcome==="loss").length,draws:entries.filter(e=>e.outcome==="draw").length};
+}
+export const tacticalResponseSchema=z.object({history:z.array(tacticalHistorySchema).max(50).optional(),room:tacticalRoomSchema.optional(),rooms:z.array(tacticalRoomSchema).max(10).optional(),
  invite:z.string().regex(/^[a-f0-9]{32}$/).optional(),correct:z.boolean().optional(),duplicate:z.boolean().optional(),left:z.boolean().optional(),error:z.string().max(200).optional()});
 export type TacticalResponse=z.infer<typeof tacticalResponseSchema>;
 export function tacticalRoomsEnabled(flag:string|undefined){return flag==="enabled";}
