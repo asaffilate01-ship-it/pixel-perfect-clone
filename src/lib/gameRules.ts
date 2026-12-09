@@ -9,7 +9,7 @@ export type GameRule = {
 export const GAME_RULES: Record<string, GameRule> = {
   "tic-tac-toe": {
     name: "Tic-Tac-Toe",
-    players: "Solo, same-device 2 player, chosen friend or random rival",
+    players: "Solo vs CPU or same-device two-player practice",
     goal: "Claim three squares in a row.",
     steps: [
       "Choose a square.",
@@ -35,14 +35,15 @@ export const GAME_RULES: Record<string, GameRule> = {
   "quiz-ludo": {
     name: "Quiz Ludo",
     players: "2–4 local or online players",
-    goal: "Race your token home before everyone else.",
+    goal: "Race four tokens home in local practice, or one counter home in the existing live room variant.",
     steps: [
       "Choose a sport, category and difficulty.",
-      "Answer without a clue to move six.",
+      "Answer without a clue to earn six (not a random dice roll). In local practice a six may enter a token at its starting square.",
       "Use the clue and answer correctly to move five.",
+      "In four-token local practice, choose a legal token, reach home exactly and capture on unprotected shared-track squares only.",
       "A wrong answer or pass scores zero movement.",
     ],
-    scoring: "First home wins. Correct answers and difficulty also contribute to ranking points.",
+    scoring: "First home wins. Shared-device practice is human-checked and grants no account XP; supported online verified answers may contribute to progression.",
   },
   "quiz-snakes-ladders": {
     name: "Quiz Snakes & Ladders",
@@ -54,7 +55,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "Ladders take you up and snakes bring you down.",
       "Turns rotate automatically.",
     ],
-    scoring: "First to 100 wins; difficulty and correct-answer streaks add ranking points.",
+    scoring: "First to 100 wins. Shared-device practice is human-checked and grants no account XP; online verified answers may contribute to progression.",
   },
   "sports-mastermind": {
     name: "Sports Mastermind",
