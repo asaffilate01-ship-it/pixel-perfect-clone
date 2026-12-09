@@ -81,7 +81,7 @@ begin
  x:=public.fz_private_tactical_action(a,'answer',jsonb_build_object('roomId',rid,'revision',rev,'reservation',res,'choice','Bravo'));
  assert x->>'correct'='false' and x->'room'->'board'->>0='0';state:=x->'room';
  x:=public.fz_private_tactical_action(a,'answer',jsonb_build_object('roomId',rid,'revision',rev,'reservation',res,'choice','Alpha'));
- assert x->>'duplicate'='true' and x->>'correct'='false' and (x->'room'-'serverNow')=(state-'serverNow');
+ assert x->>'duplicate'='true' and x->>'correct'='false' and ((x->'room')-'serverNow'::text)=(state-'serverNow'::text);
  -- B passes, A claims 0, B passes, A claims 1, B passes, A claims 2 and wins.
  for i in 0..2 loop
   x:=public.fz_private_tactical_action(b,'pass',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int));state:=x->'room';
