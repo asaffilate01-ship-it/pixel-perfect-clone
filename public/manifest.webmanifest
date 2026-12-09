@@ -1,0 +1,39 @@
+{
+  "id": "/",
+  "name": "Fanzeno Sports Arena",
+  "short_name": "Fanzeno",
+  "description": "Multi-sport trivia, tactical games and verified online play.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101a18",
+  "theme_color": "#101a18",
+  "icons": [
+    {
+      "src": "/fanzeno-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/fanzeno-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Arcade",
+      "url": "/arcade"
+    },
+    {
+      "name": "Live rooms",
+      "url": "/arcade/rooms"
+    },
+    {
+      "name": "Offline practice",
+      "url": "/practice/index.html"
+    }
+  ]
+}
