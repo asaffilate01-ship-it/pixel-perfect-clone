@@ -220,6 +220,19 @@ begin
    reservation=null,question_id=null,target=null,move_stride=null,prompt=null,choices=null,correct_choice=null where id=r.id returning * into r;
  end if;
  if p_action='read' then return jsonb_build_object('room',fanzeno_tactical_private.snapshot(r,p_actor)); end if;
+ if p_action='rivalry' then
+  if r.guest_id is null or r.status='lobby' or r.reason='cancelled' then return jsonb_build_object('error','Rivalry available after host approval'); end if;
+  return jsonb_build_object('rivalry',(select jsonb_build_object(
+    'matches',count(*),'wins',count(*) filter(where winner_id=p_actor),
+    'losses',count(*) filter(where winner_id is not null and winner_id<>p_actor),
+    'draws',count(*) filter(where winner_id is null))
+   from (select case t.winner when 1 then t.host_id when 2 then t.guest_id else null end winner_id
+    from fanzeno_tactical_private.rooms t
+    where ((t.host_id=r.host_id and t.guest_id=r.guest_id) or (t.host_id=r.guest_id and t.guest_id=r.host_id))
+      and t.status='finished' and t.winner is not null and t.reason in ('line','board_full','race_finish','timeout','turn_limit','resigned')
+      and t.finished_at>=now_at-interval '30 days' and t.finished_at<=now_at
+    order by t.finished_at desc,t.id desc limit 50) recent));
+ end if;
  if p_action in ('approve','decline','withdraw') then
   if r.status<>'lobby' or r.guest_id is null or (p_args->>'revision')::int is distinct from r.revision then return jsonb_build_object('error','Join request changed. Refresh the room.'); end if;
   if (p_action in ('approve','decline') and seat<>1) or (p_action='withdraw' and seat<>2) then return jsonb_build_object('error','Not permitted'); end if;
