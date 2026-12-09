@@ -1,0 +1,10 @@
+# Fanzeno private play: QR, history and match polish
+
+## Implemented
+- Private invitation QR is generated entirely in the browser with a fixed QR Model 2 version 6-L byte-mode encoder and four-module quiet zone. Reference-matrix tests independently generated with Python qrcode. No third-party requests; too-long links fall back to the existing share/copy flow. Existing fragment invitations, revocation, expiry, authentication and host approval remain required.
+- Actor-scoped recent private tactical history: up to 50 settled results within 30 days, independently of gameplay expiry. Result summaries include mode, sport, difficulty, completed turns, outcome, finish reason and timestamp. No invitation, opponent identifier, answer or board payload is returned. History is unranked and never awards account points.
+- Optional board sound and haptics on supported browsers, off by default, only for a single confirmed new placement. Latest-move indicator and short arrival animation respect reduced-motion preferences. Controls and match-session boundaries prevent replay effects.
+- Local four-token Quiz Ludo: correct-answer movement is capped at home instead of demanding an exact five/six-space award. This prevents a token from becoming permanently stranded with one to four spaces remaining. Entry, captures, safe squares and first-attempt extra-turn rules are unchanged. Online single-counter race behavior is unchanged.
+
+## Release gates and limitations
+The private tactical SQL remains a deployment candidate; do not apply it without confirming the correct FANZENO Lovable Supabase project and completing security and two-account integration testing. History's 30-day query window is not a data-deletion policy; retention/cleanup still requires an approved database lifecycle. QR matrix tests do not substitute for camera scanning on physical iOS/Android devices. Browser haptics and audio support vary. Persistent social graphs, ranked leagues, four-token online Ludo, simultaneous Daily 9, native binaries, licensed question feeds and commercial integrations remain separate work. No paid Lovable actions or production database writes in this batch.
