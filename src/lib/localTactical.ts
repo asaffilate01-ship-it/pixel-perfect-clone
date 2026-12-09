@@ -1,4 +1,4 @@
-import { connectWinner, dropToken, ticWinner, type Side } from "./matchEngine";
+import { connectWinner, dropToken, ticWinner, type Side } from "./matchEngine.ts";
 export type LocalTacticalMode="connect-four"|"tic-tac-toe";
 export type LocalTacticalState={mode:LocalTacticalMode;board:(Side|null)[];seat:Side;turn:number;target:number|null;finished:boolean;winner:Side|null};
 export function newLocalTactical(mode:LocalTacticalMode):LocalTacticalState{return {mode,board:Array(mode==="connect-four"?42:9).fill(null),seat:"me",turn:1,target:null,finished:false,winner:null};}
