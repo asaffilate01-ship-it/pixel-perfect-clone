@@ -25,3 +25,15 @@ export function tacticalWinningCells(board:readonly TacticalToken[],mode:Tactica
  }
  return [...wins].sort((a,b)=>a-b);
 }
+
+/** A single confirmed token placement, not a reset, replay, capture or optimistic guess. */
+export function newTacticalPlacement(before:readonly TacticalToken[],after:readonly TacticalToken[]):number|null {
+ if(before.length!==after.length||![9,42].includes(after.length))return null;
+ let found:number|null=null;
+ for(let i=0;i<after.length;i++){
+  if(before[i]===after[i])continue;
+  if(found!==null||before[i]!==0||(after[i]!==1&&after[i]!==2))return null;
+  found=i;
+ }
+ return found;
+}
