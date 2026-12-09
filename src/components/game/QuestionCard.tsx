@@ -119,7 +119,7 @@ export function QuestionCard({
   const loadKey = [
     turnKey,
     user?.id ?? "guest",
-    humanPractice && !roomId ? "human-practice" : "standard",
+    humanPractice && !roomId ? `human-practice:${sportId&&bank?.[sportId]?.length?"ready":"waiting"}` : "standard",
     sportId ?? "all-sports",
     categoryKey ?? "all-categories",
     difficulty,
