@@ -36,7 +36,7 @@ const actionSchema = z.discriminatedUnion("action", [
     sportId: z.string().uuid().nullable().optional(),
     categoryKey: z.string().nullable().optional(),
   }),
-  z.object({ action: z.literal("join"), code: z.string().min(4) }),
+  z.object({ action: z.literal("join"), code: z.string().trim().toUpperCase().regex(/^FZ-[A-Z0-9]{4}$/) }),
   z.object({
     action: z.literal("matchmake"),
     mode: z.enum(["quiz-ludo", "quiz-snakes-ladders", "sports-mastermind"]),
