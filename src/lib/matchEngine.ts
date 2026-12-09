@@ -137,3 +137,69 @@ export function chooseConnectFourMove(board: (Side | null)[], level: CpuLevel, r
   const best = Math.max(...scored.map(entry => entry.score));
   return pick(scored.filter(entry => entry.score === best).map(entry => entry.move));
 }
+
+/**
+ * Candidate ranked tactical duel transition engine. Seat "me"/"them" is stable
+ * server seat 0/1, NOT the requesting viewer's perspective.
+ * Not connected to public endpoints: the future persistence adapter must lock
+ * the match, validate the authenticated actor, reserve a private verified
+ * question and commit state + unique receipt + scoring atomically.
+ */
+export type DuelMode = "tic-tac-toe" | "connect-four";
+export type DuelState = {
+  id: string; mode: DuelMode; players: readonly [string,string];
+  board: (Side|null)[]; activeSeat: 0|1; revision: number; turn: number;
+  deadline: number; turnMs: number; result: {winner:0|1|null;reason:"line"|"board_full"|"timeout"|"turn_limit"}|null;
+  pending: {reservationId:string;questionId:string;target:number;actorId:string}|null;
+  receipt: {reservationId:string;questionId:string;actorId:string;correct:boolean}|null;
+};
+const duelId=(v:string)=>typeof v==="string"&&v.length>0&&v.length<=128;
+const validTime=(v:number)=>Number.isSafeInteger(v)&&v>=0;
+const seatSide=(seat:0|1):Side=>seat===0?"me":"them";
+const otherSeat=(seat:0|1):0|1=>seat===0?1:0;
+
+export function newTacticalDuel(id:string,mode:DuelMode,players:readonly [string,string],now:number,turnMs=30000):DuelState{
+  if(!duelId(id)||!duelId(players[0])||!duelId(players[1])||players[0]===players[1]||
+      (mode!=="tic-tac-toe"&&mode!=="connect-four")||!validTime(now)||!Number.isSafeInteger(turnMs)||turnMs<10000||turnMs>120000||!validTime(now+turnMs))throw Error("Invalid duel setup");
+  return {id,mode,players:[players[0],players[1]],board:Array(mode==="tic-tac-toe"?9:COLS*ROWS).fill(null),activeSeat:0,revision:0,turn:1,deadline:now+turnMs,turnMs,result:null,pending:null,receipt:null};
+}
+function ensureDuelTurn(state:DuelState,actorId:string,revision:number,now:number){
+  if(state.result||state.revision!==revision)throw Error("Duel revision changed");
+  if(actorId!==state.players[state.activeSeat])throw Error("Not the active seat");
+  if(!validTime(now)||now>=state.deadline)throw Error("Turn expired");
+}
+function duelPlacement(state:DuelState,target:number){
+  if(!Number.isInteger(target))return null;
+  const side=seatSide(state.activeSeat);
+  if(state.mode==="connect-four")return dropToken(state.board,target,side)?.board??null;
+  if(target<0||target>=9||state.board[target]!==null)return null;
+  const board=[...state.board];board[target]=side;return board;
+}
+export function reserveDuelQuestion(state:DuelState,actorId:string,revision:number,now:number,target:number,reservationId:string,questionId:string):DuelState{
+  ensureDuelTurn(state,actorId,revision,now);
+  if(state.pending)throw Error("Question already reserved");
+  if(!duelId(reservationId)||!duelId(questionId)||state.receipt?.reservationId===reservationId||!duelPlacement(state,target))throw Error("Invalid duel reservation");
+  return {...state,revision:state.revision+1,pending:{reservationId,questionId,target,actorId}};
+}
+/** Only an authoritative verified-question settlement may provide correct here.
+ * Never expose this function as a client-callable RPC accepting a correctness flag. */
+export function settleDuelQuestion(state:DuelState,actorId:string,revision:number,now:number,proof:{reservationId:string;questionId:string;correct:boolean}):DuelState{
+  if(state.receipt?.reservationId===proof.reservationId&&state.receipt.actorId===actorId&&state.receipt.questionId===proof.questionId&&state.receipt.correct===proof.correct)return state;
+  ensureDuelTurn(state,actorId,revision,now);
+  const pending=state.pending;
+  if(!pending||pending.actorId!==actorId||pending.reservationId!==proof.reservationId||pending.questionId!==proof.questionId||typeof proof.correct!=="boolean")throw Error("Settlement does not match reservation");
+  const placement=duelPlacement(state,pending.target);
+  if(!placement)throw Error("Illegal reserved target");
+  const board=proof.correct?placement:[...state.board];
+  const winner=state.mode==="connect-four"?connectWinner(board):ticWinner(board);
+  const result:DuelState["result"]=winner?{winner:winner==="me"?0:1,reason:"line"}:board.every(Boolean)?{winner:null,reason:"board_full"}:state.turn>=120?{winner:null,reason:"turn_limit"}:null;
+  return {...state,board,result,revision:state.revision+1,turn:state.turn+1,activeSeat:otherSeat(state.activeSeat),deadline:now+state.turnMs,pending:null,receipt:{reservationId:proof.reservationId,questionId:proof.questionId,actorId,correct:proof.correct}};
+}
+export function expireDuelTurn(state:DuelState,revision:number,now:number):DuelState{
+  if(state.result||state.revision!==revision||!validTime(now)||now<state.deadline)throw Error("No expired active turn");
+  return {...state,revision:state.revision+1,result:{winner:otherSeat(state.activeSeat),reason:"timeout"},pending:null};
+}
+/** Public projection intentionally excludes reserved question identity and receipt. */
+export function publicDuelState(state:DuelState){
+  return {id:state.id,mode:state.mode,board:[...state.board],activeSeat:state.activeSeat,revision:state.revision,turn:state.turn,deadline:state.deadline,result:state.result?{...state.result}:null,awaitingAnswer:state.pending!==null};
+}
