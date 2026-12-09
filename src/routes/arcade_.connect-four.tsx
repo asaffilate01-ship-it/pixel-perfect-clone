@@ -28,6 +28,9 @@ import {
   ROWS,
   connectWinner,
   dropToken,
+  chooseConnectFourMove,
+  CPU_LEVELS,
+  type CpuLevel,
   type MatchResult,
   type Side,
 } from "@/lib/matchEngine";
@@ -109,6 +112,7 @@ function ConnectFourPage() {
   const [hoveredCol, setHoveredCol] = useState<number | null>(null);
   const [sportId, setSportId] = useState<string | null>(null);
   const [difficulty, setDifficulty] = useState(2);
+  const [cpuLevel, setCpuLevel] = useState<CpuLevel>("club");
   const botTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const {
     data: sports,
@@ -182,19 +186,11 @@ function ConnectFourPage() {
     botTimer.current = setTimeout(() => {
       botTimer.current = null;
       actionPending.current = false;
-      const options = Array.from({ length: COLS }, (_, c) => c).filter((c) =>
-        dropToken(from, c, "them"),
-      );
-      if (!options.length) {
+      const col = chooseConnectFourMove(from, cpuLevel);
+      if (col === null) {
         setResult({ outcome: "draw", reason: "board_full" });
         return;
       }
-      // Greedy bot: win if possible, block if needed, else random.
-      const winning = options.find(
-        (c) => connectWinner(dropToken(from, c, "them")!.board) === "them",
-      );
-      const blocking = options.find((c) => connectWinner(dropToken(from, c, "me")!.board) === "me");
-      const col = winning ?? blocking ?? options[Math.floor(Math.random() * options.length)]!;
       const reply = dropToken(from, col, "them")!;
       setBoard(reply.board);
       setLastIndex(reply.index);
@@ -269,7 +265,7 @@ function ConnectFourPage() {
   const winningCells = findWinningCells(board);
 
   return (
-    <div className="connect-four-arena mx-auto min-h-screen w-full max-w-3xl px-3 py-5 sm:px-4 sm:py-8">
+    <div className="connect-four-arena mx-auto min-h-screen w-full max-w-5xl px-3 py-5 sm:px-4 sm:py-8">
       <div className="game-card relative flex items-center justify-between gap-2 overflow-hidden p-3 sm:p-4">
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-primary/10 via-surface to-gold/10 opacity-50" />
         <Button asChild variant="ghost" size="sm" className="relative z-10">
@@ -311,7 +307,7 @@ function ConnectFourPage() {
       </div>
 
       <div className="game-card mt-4 p-3 sm:p-4">
-        <Label>Question setup</Label>
+        <Label>Question difficulty and sport</Label>
         <div className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none]">
           {(sports ?? []).filter(sport => sport.enabled).map((sport) => (
             <Chip key={sport.id} on={sportId === sport.id} disabled={started} onClick={() => setSportId(sport.id)}>
@@ -328,7 +324,7 @@ function ConnectFourPage() {
         </div>
       </div>
 
-      {!started && <div className="panel mt-4 p-4"><p className="text-sm font-bold">Solo vs CPU · Practice match</p><p className="mt-1 text-xs text-muted-foreground">Choose timed or untimed practice. Match results do not change grid ratings; signed-in verified answers may contribute to arcade progression.</p><div role="group" aria-label="Practice clock" className="mt-3 flex flex-wrap gap-2"><Chip on={clock==="timed"} onClick={()=>setClock("timed")}>30-second turns</Chip><Chip on={clock==="untimed"} onClick={()=>setClock("untimed")}>Untimed</Chip></div><Button className="mt-3 w-full min-h-11" disabled={!sportId || sportsLoading || sportsError} onClick={()=>{actionPending.current=false;setSeconds(TURN_SECONDS);setStarted(true);}}>Start practice match</Button></div>}
+      {!started && <div className="panel mt-4 p-4"><p className="text-sm font-bold">Solo vs CPU · Practice match</p><p className="mt-1 text-xs text-muted-foreground">Choose timed or untimed practice. Match results do not change grid ratings; signed-in verified answers may contribute to arcade progression.</p><Label>CPU strength (separate from question difficulty)</Label><div role="group" aria-label="CPU strength" className="mt-2 flex flex-wrap gap-2">{CPU_LEVELS.map(level => <Chip key={level.key} on={cpuLevel===level.key} onClick={()=>setCpuLevel(level.key)}>{level.label}</Chip>)}</div><p role="status" className="mt-2 text-xs text-muted-foreground">{CPU_LEVELS.find(level=>level.key===cpuLevel)?.description}</p><div role="group" aria-label="Practice clock" className="mt-3 flex flex-wrap gap-2"><Chip on={clock==="timed"} onClick={()=>setClock("timed")}>30-second turns</Chip><Chip on={clock==="untimed"} onClick={()=>setClock("untimed")}>Untimed</Chip></div><Button className="mt-3 w-full min-h-11" disabled={!sportId || sportsLoading || sportsError} onClick={()=>{actionPending.current=false;setSeconds(TURN_SECONDS);setStarted(true);}}>Start practice match</Button></div>}
       {sportsError && (
         <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-100">
           <span>Sports could not load. Check your connection and try again.</span>
@@ -338,7 +334,7 @@ function ConnectFourPage() {
         </div>
       )}
 
-      <p className="game-feedback game-feedback-info mt-4 w-full justify-center">
+      <p role="status" className="game-feedback game-feedback-info mt-4 w-full justify-center">
         <Sparkles className="size-4 text-gold" />
         <span>
           {!started ? "Choose your setup and start when ready." : result
@@ -351,6 +347,8 @@ function ConnectFourPage() {
         </span>
       </p>
 
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <div className="min-w-0">
       <div className="game-panel game-panel-accent-primary mt-4 p-3 sm:p-4">
         <div
           className="grid grid-cols-7 gap-1.5"
@@ -408,6 +406,7 @@ function ConnectFourPage() {
         />
       )}
 
+      </div>
       <div className="board-stage mt-5 px-2 pb-8 sm:px-4">
         <div className="relative mx-auto max-w-xl">
           {/* Ghost preview disc floating above the hovered / selected column */}
@@ -422,7 +421,7 @@ function ConnectFourPage() {
                 <div key={c} className="grid place-items-center">
                   {show && (
                     <div
-                      className={`disc-3d ${turn === "me" ? "disc-red" : "disc-yellow"} aspect-square w-[70%] animate-bounce opacity-60`}
+                      className={`disc-3d ${turn === "me" ? "disc-red" : "disc-yellow"} aspect-square w-[70%] motion-safe:animate-bounce opacity-60`}
                     />
                   )}
                 </div>
@@ -432,7 +431,7 @@ function ConnectFourPage() {
 
           <div
             className="board-tilt board-rim board-plastic-blue relative aspect-[7/6] p-[2.5%] sm:p-[3%]"
-            role="grid"
+            role="group"
             aria-label="Connect Four board"
           >
             <div className="grid h-full w-full grid-cols-7 gap-[1.4%]">
@@ -445,8 +444,8 @@ function ConnectFourPage() {
                 return (
                   <div
                     key={i}
-                    role="gridcell"
-                    aria-label={v === "me" ? "Your token" : v === "them" ? "CPU token" : "Empty"}
+                    role="img"
+                    aria-label={`Row ${row + 1}, column ${col + 1}: ${v === "me" ? "Your token" : v === "them" ? "CPU token" : "Empty"}${isWinning ? ", winning token" : ""}`}
                     className={`board-hole relative aspect-square overflow-hidden transition-colors duration-200 ${
                       isHoveredCol && !v
                         ? "outline outline-2 outline-offset-1 outline-primary/40"
@@ -457,7 +456,7 @@ function ConnectFourPage() {
                       <div
                         className={`disc-3d absolute inset-[4%] ${v === "me" ? "disc-red" : "disc-yellow"} ${
                           isLast ? "disc-dropping" : ""
-                        } ${isWinning ? "ring-4 ring-[var(--color-gold)] animate-pulse" : ""}`}
+                        } ${isWinning ? "ring-4 ring-[var(--color-gold)] motion-safe:animate-pulse" : ""}`}
                         style={
                           isLast
                             ? ({ "--drop-distance": `${(row + 1) * 52}px` } as React.CSSProperties)
@@ -484,6 +483,7 @@ function ConnectFourPage() {
         </div>
       </div>
 
+      </div>
       <div className="game-panel mt-5 flex flex-wrap items-center justify-center gap-2 p-3">
         <Button
           variant="outline"
@@ -556,7 +556,7 @@ function PlayerChip({ label, me, active }: { label: string; me?: boolean; active
       {label}
       {active && (
         <span
-          className={`size-1.5 animate-pulse rounded-full ${me ? "bg-gold" : "bg-destructive"}`}
+          className={`size-1.5 motion-safe:animate-pulse rounded-full ${me ? "bg-gold" : "bg-destructive"}`}
           aria-hidden
         />
       )}
