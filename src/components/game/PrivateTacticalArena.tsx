@@ -104,7 +104,7 @@ function TacticalSession({initialInvite,onInviteConsumed}:{initialInvite:string;
  const roomAction=(action:"read"|"rotate"|"leave")=>{if(room)void run({action,roomId:room.id});};
  const reviewJoin=(action:"approve"|"decline"|"withdraw")=>{if(room)void run({action,roomId:room.id,revision:room.revision});};
  const rematch=(ready:boolean)=>{if(room)void run({action:"rematch",roomId:room.id,revision:room.revision,ready});};
- const reserve=(target:number)=>{if(room&&canMove&&legalTacticalTarget(room,target)){setNotice("");void run({action:"reserve",roomId:room.id,revision:room.revision,target});}};
+ const reserve=(target:number,stride?:5|6)=>{if(room&&canMove&&legalTacticalTarget(room,target,stride)){setNotice("");void run({action:"reserve",roomId:room.id,revision:room.revision,target,...(stride?{stride}:{})});}};
  const answer=(choice:string)=>{if(room?.question&&canMove){setNotice("");void run({action:"answer",roomId:room.id,revision:room.revision,reservation:room.question.reservation,choice});}};
  const pass=()=>{if(room&&canMove){setNotice("");void run({action:"pass",roomId:room.id,revision:room.revision});}};
  return <div className="mt-5 space-y-4">
