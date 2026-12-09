@@ -26,6 +26,14 @@ create table fanzeno_tactical_private.receipts (
 create table fanzeno_tactical_private.requests (
  actor uuid primary key, window_at timestamptz not null, attempts int not null
 );
+create table fanzeno_tactical_private.room_questions(
+ room_id uuid not null references fanzeno_tactical_private.rooms(id) on delete cascade,
+ question_id uuid not null, primary key(room_id,question_id)
+);
+alter table fanzeno_tactical_private.room_questions enable row level security;
+revoke all on fanzeno_tactical_private.room_questions from public,anon,authenticated;
+grant select,insert,delete on fanzeno_tactical_private.room_questions to service_role;
+
 create index tactical_host_rooms on fanzeno_tactical_private.rooms(host_id,expires_at);
 create index tactical_guest_rooms on fanzeno_tactical_private.rooms(guest_id,expires_at);
 alter table fanzeno_tactical_private.rooms enable row level security;
@@ -94,7 +102,7 @@ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
 declare r fanzeno_tactical_private.rooms%rowtype;
  now_at timestamptz; token text; seat int; n int; idx int; row_no int; col int; key text;
  qid uuid; qprompt text; qoptions text[]; receipt fanzeno_tactical_private.receipts%rowtype;
- correct boolean; won int; out jsonb; mode_name text; sport uuid; level int; create_key_value uuid;
+ correct boolean; won int; mode_name text; sport uuid; level int; create_key_value uuid;
 begin
  if p_actor is null then return jsonb_build_object('error','Sign in required'); end if;
  now_at:=clock_timestamp();
@@ -205,13 +213,6 @@ begin
  return jsonb_build_object('error','Unsupported room action');
 end $$;
 
-create table fanzeno_tactical_private.room_questions(
- room_id uuid not null references fanzeno_tactical_private.rooms(id) on delete cascade,
- question_id uuid not null, primary key(room_id,question_id)
-);
-alter table fanzeno_tactical_private.room_questions enable row level security;
-revoke all on fanzeno_tactical_private.room_questions from public,anon,authenticated;
-grant select,insert,delete on fanzeno_tactical_private.room_questions to service_role;
 revoke execute on all functions in schema fanzeno_tactical_private from public,anon,authenticated;
 grant execute on all functions in schema fanzeno_tactical_private to service_role;
 revoke execute on function public.fz_private_tactical_action(uuid,text,jsonb) from public,anon,authenticated;
