@@ -96,3 +96,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -f tests/sql/private_group_race.sql
+      - name: Verify simultaneous Daily 9 and private group history
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/private_group_daily_grid.sql

@@ -107,6 +107,12 @@ begin
  x:=public.fz_private_group_action(a,'reserve',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'target',0,'stride',5));state:=x->'room';
  x:=public.fz_private_group_action(a,'answer',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'reservation',state->'question'->>'reservation','choice','Alpha'));state:=x->'room';
  assert state->>'status'='finished' and state->>'winner'='1' and state->>'reason'='race_finish';
+ x:=public.fz_private_group_action(a,'history','{}');
+ assert jsonb_array_length(x->'history')=1 and x->'history'->0->>'outcome'='win' and x->'history'->0->'score'='null'::jsonb;
+ x:=public.fz_private_group_action(d,'history','{}');
+ assert jsonb_array_length(x->'history')=1 and x->'history'->0->>'outcome'='loss';
+ assert not ((x->'history'->0)?'roster');
+
  assert jsonb_array_length(public.fz_private_group_action(e,'list','{}')->'rooms')=0;
  assert jsonb_array_length(public.fz_private_group_action(d,'list','{}')->'rooms')=1;
  -- Free three-seat Snakes group. A decline invalidates the applicant and rotates the code.
