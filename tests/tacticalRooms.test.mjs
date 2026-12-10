@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {tacticalRoomsEnabled,tacticalActionSchema,tacticalRoomSchema,legalTacticalTarget,tacticalInviteFromHash,tacticalInviteLink,parseTacticalInvite,tacticalSecondsLeft,tacticalCanRematch,tacticalHistorySchema,tacticalHistorySummary} from "../src/lib/tacticalRooms.ts";
+import {tacticalRoomsEnabled,tacticalActionSchema,tacticalRoomSchema,legalTacticalTarget,tacticalInviteFromHash,tacticalInviteLink,parseTacticalInvite,tacticalSecondsLeft,tacticalCanRematch,tacticalHistorySchema,tacticalHistorySummary,rivalrySchema} from "../src/lib/tacticalRooms.ts";
 const id="00000000-0000-4000-8000-000000000001";
 const base={id,mode:"tic-tac-toe",sportId:id,difficulty:2,status:"active",board:Array(9).fill(0),seat:1,activeSeat:1,hasGuest:true,revision:1,turn:1,deadline:"2026-12-09T10:00:00+00:00",winner:null,reason:null,expiresAt:"2026-12-09T12:00:00+00:00",question:null,approvalCode:null,rematchId:null,rematchRequested:false,opponentRematchRequested:false,serverNow:"2026-12-09T09:59:30+00:00"};
 test("room rollout fails closed and rejects client-owned actor, board or correctness fields",()=>{
@@ -63,4 +63,36 @@ test("history is actor-scoped by the server action and strips unnecessary fields
  assert.equal(tacticalHistorySchema.safeParse({...item,reason:"cancelled"}).success,false);
  assert.equal(tacticalHistorySchema.safeParse({...item,turns:121}).success,false);
  assert.deepEqual(tacticalHistorySummary([parsed,{...parsed,outcome:"loss"},{...parsed,outcome:"draw"}]),{wins:1,losses:1,draws:1});
+});
+
+test("race room boards and reserved strides enforce ownership and legal positions",()=>{
+ const ludo={...base,mode:"ludo-four",board:[0,7,57,0,1,0,0,0]};
+ const room=tacticalRoomSchema.parse(ludo);
+ assert.equal(legalTacticalTarget(room,0,5),false);
+ assert.equal(legalTacticalTarget(room,0,6),true);
+ assert.equal(legalTacticalTarget(room,1,5),true);
+ assert.equal(legalTacticalTarget(room,2,6),false);
+ assert.equal(legalTacticalTarget(room,4,6),false);
+ assert.equal(tacticalRoomSchema.safeParse({...ludo,board:[58,0,0,0,0,0,0,0]}).success,false);
+ const question={reservation:id,prompt:"Which synthetic answer?",choices:["Alpha","Bravo"],target:2,stride:5};
+ assert.equal(tacticalRoomSchema.safeParse({...ludo,question}).success,true);
+ assert.equal(tacticalRoomSchema.safeParse({...ludo,question:{...question,target:5}}).success,false);
+ assert.equal(tacticalRoomSchema.safeParse({...ludo,question:{...question,target:1}}).success,false);
+ assert.equal(tacticalRoomSchema.safeParse({...ludo,question:{...question,stride:null}}).success,false);
+ const snakes=tacticalRoomSchema.parse({...base,mode:"snakes-race",board:[99,42]});
+ assert.equal(legalTacticalTarget(snakes,0,5),true);
+ assert.equal(legalTacticalTarget(snakes,1,5),false);
+ assert.equal(tacticalRoomSchema.safeParse({...snakes,board:[101,42]}).success,false);
+ assert.equal(tacticalRoomSchema.safeParse({...base,board:[3,...base.board.slice(1)]}).success,false);
+ const reserve={action:"reserve",roomId:id,revision:1,target:0,stride:5};
+ assert.equal(tacticalActionSchema.safeParse(reserve).success,true);
+ assert.equal(tacticalActionSchema.safeParse({...reserve,stride:7}).success,false);
+ assert.equal(tacticalActionSchema.safeParse({action:"answer",roomId:id,revision:1,reservation:id,choice:"Alpha",stride:6}).success,false);
+});
+
+test("rivalry lookup requires a room, not a user-controlled opponent identity",()=>{
+ assert.equal(tacticalActionSchema.safeParse({action:"rivalry",roomId:id}).success,true);
+ assert.equal(tacticalActionSchema.safeParse({action:"rivalry",roomId:id,opponentId:id}).success,false);
+ assert.equal(rivalrySchema.safeParse({matches:3,wins:1,losses:1,draws:1}).success,true);
+ assert.equal(rivalrySchema.safeParse({matches:3,wins:2,losses:2,draws:1}).success,false);
 });

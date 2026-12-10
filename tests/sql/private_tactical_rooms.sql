@@ -9,6 +9,11 @@ create table public.question_bank(id uuid primary key,sport_id uuid not null,act
  verification_status text not null,question_type text not null,difficulty_percentile numeric not null,
  valid_from date,valid_to date,prompt_i18n jsonb not null,answer_rule jsonb not null);
 grant select on public.sports,public.question_bank to service_role;
+-- Production uses the existing entitlement RPC. This fixture grants only player A.
+create function public.can_host_game(p_user_id uuid,p_mode_slug text) returns boolean
+language sql stable security invoker as $ent$ select p_user_id='00000000-0000-4000-8000-000000000001'::uuid and p_mode_slug='quiz-ludo' $ent$;
+revoke execute on function public.can_host_game(uuid,text) from public,anon,authenticated;
+grant execute on function public.can_host_game(uuid,text) to service_role;
 insert into public.sports values('00000000-0000-4000-8000-000000000010',true);
 insert into public.question_bank
 select gen_random_uuid(),'00000000-0000-4000-8000-000000000010',true,'verified','single_choice',0.30,null,null,
@@ -140,4 +145,76 @@ begin
  update fanzeno_tactical_private.requests set attempts=90,window_at=clock_timestamp() where actor=c;
  assert public.fz_private_tactical_action(c,'list','{}')?'error';
 end $$;
+-- Race fixtures exercise the same authenticated, locked room action, using
+-- synthetic questions and a fixture entitlement. Never run against production.
+delete from fanzeno_tactical_private.requests;
+do $race$
+declare a uuid:='00000000-0000-4000-8000-000000000001';b uuid:='00000000-0000-4000-8000-000000000002';
+ c uuid:='00000000-0000-4000-8000-000000000003';sport uuid:='00000000-0000-4000-8000-000000000010';
+ x jsonb; state jsonb; rid uuid; child uuid; token text; res uuid; rev int;
+begin
+ -- Five-space and six-space awards must preserve exact capture and safe-square semantics.
+ assert fanzeno_tactical_private.race_move(array[14,0,0,0,7,20,0,0],'ludo-four',1,1,6)=array[20,0,0,0,0,20,0,0];
+ assert fanzeno_tactical_private.race_move(array[14,0,0,0,6,0,0,0],'ludo-four',1,1,5)=array[19,0,0,0,0,0,0,0];
+ assert fanzeno_tactical_private.race_move(array[22,0,0,0,14,0,0,0],'ludo-four',1,1,5)=array[27,0,0,0,14,0,0,0];
+ assert fanzeno_tactical_private.race_move(array[0,0,0,0,0,0,0,0],'ludo-four',1,1,5) is null;
+ assert fanzeno_tactical_private.race_move(array[0,0,0,0,0,0,0,0],'ludo-four',1,5,6) is null;
+ assert fanzeno_tactical_private.race_move(array[57,0,0,0,0,0,0,0],'ludo-four',1,1,6) is null;
+ assert fanzeno_tactical_private.race_move(array[55,57,57,57,0,0,0,0],'ludo-four',1,1,5)=array[57,57,57,57,0,0,0,0];
+ assert fanzeno_tactical_private.game_winner(array[57,57,57,57,0,0,0,0],'ludo-four')=1;
+ assert fanzeno_tactical_private.race_move(array[8,0],'snakes-race',1,1,6)=array[28,0];
+ assert fanzeno_tactical_private.race_move(array[11,0],'snakes-race',1,1,6)=array[7,0];
+ assert fanzeno_tactical_private.race_move(array[99,0],'snakes-race',1,1,5)=array[100,0];
+ assert fanzeno_tactical_private.race_move(array[0,0],'snakes-race',1,2,6) is null;
+ -- Guest may play free but cannot create a Pro-only race.
+ assert public.fz_private_tactical_action(b,'create',jsonb_build_object('mode','ludo-four','sportId',sport,'difficulty',2,'requestId',gen_random_uuid()))?'error';
+ x:=public.fz_private_tactical_action(a,'create',jsonb_build_object('mode','ludo-four','sportId',sport,'difficulty',2,'requestId',gen_random_uuid()));
+ rid:=(x->'room'->>'id')::uuid;token:=x->>'invite';
+ assert rid is not null and x->'room'->'board'='[0,0,0,0,0,0,0,0]'::jsonb;
+ x:=public.fz_private_tactical_action(b,'join',jsonb_build_object('invite',token));state:=x->'room';
+ assert state->>'status'='lobby';
+ x:=public.fz_private_tactical_action(a,'approve',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int));state:=x->'room';
+ assert state->>'status'='active';
+ assert public.fz_private_tactical_action(c,'read',jsonb_build_object('roomId',rid))?'error';
+ x:=public.fz_private_tactical_action(a,'rivalry',jsonb_build_object('roomId',rid));assert (x->'rivalry'->>'matches')::int=1 and (x->'rivalry'->>'wins')::int=1;
+ assert public.fz_private_tactical_action(c,'rivalry',jsonb_build_object('roomId',rid))?'error';
+ rev:=(state->>'revision')::int;
+ assert public.fz_private_tactical_action(a,'reserve',jsonb_build_object('roomId',rid,'revision',rev,'target',4,'stride',6))?'error';
+ assert public.fz_private_tactical_action(a,'reserve',jsonb_build_object('roomId',rid,'revision',rev,'target',0,'stride',5))?'error';
+ x:=public.fz_private_tactical_action(a,'reserve',jsonb_build_object('roomId',rid,'revision',rev,'target',0,'stride',6));state:=x->'room';
+ assert state->'question'->>'stride'='6';
+ assert not ((state->'question')?'correct_choice');
+ res:=(state->'question'->>'reservation')::uuid;rev:=(state->>'revision')::int;
+ x:=public.fz_private_tactical_action(b,'read',jsonb_build_object('roomId',rid));assert x->'room'->'question'='null'::jsonb;
+ x:=public.fz_private_tactical_action(a,'answer',jsonb_build_object('roomId',rid,'revision',rev,'reservation',res,'choice','Alpha'));state:=x->'room';
+ assert state->'board'='[1,0,0,0,0,0,0,0]'::jsonb and state->>'activeSeat'='2';
+ x:=public.fz_private_tactical_action(a,'answer',jsonb_build_object('roomId',rid,'revision',rev,'reservation',res,'choice','Alpha'));assert x->>'duplicate'='true' and x->'room'->'board'=state->'board';
+ x:=public.fz_private_tactical_action(b,'reserve',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'target',0,'stride',6));state:=x->'room';
+ x:=public.fz_private_tactical_action(b,'answer',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'reservation',state->'question'->>'reservation','choice','Bravo'));state:=x->'room';
+ assert state->'board'='[1,0,0,0,0,0,0,0]'::jsonb and state->>'activeSeat'='1';
+ -- Stage a late-game fixture; settlement, not the browser, determines the winner.
+ update fanzeno_tactical_private.rooms set board=array[55,57,57,57,1,7,0,0] where id=rid;
+ x:=public.fz_private_tactical_action(a,'reserve',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'target',0,'stride',5));state:=x->'room';
+ x:=public.fz_private_tactical_action(a,'answer',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'reservation',state->'question'->>'reservation','choice','Alpha'));state:=x->'room';
+ assert state->>'status'='finished' and state->>'winner'='1' and state->>'reason'='race_finish';
+ assert state->'board'='[57,57,57,57,1,7,0,0]'::jsonb;
+ x:=public.fz_private_tactical_action(b,'rivalry',jsonb_build_object('roomId',rid));
+ assert (x->'rivalry'->>'matches')::int=2 and (x->'rivalry'->>'losses')::int=2;
+ assert not ((x->'rivalry')?'opponentId');
+ assert exists(select 1 from jsonb_array_elements(public.fz_private_tactical_action(a,'history','{}')->'history') e where e->>'id'=rid::text and e->>'outcome'='win');
+ x:=public.fz_private_tactical_action(a,'rematch',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'ready',true));state:=x->'room';
+ x:=public.fz_private_tactical_action(b,'rematch',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'ready',true));state:=x->'room';
+ child:=(state->>'rematchId')::uuid;assert child is not null;
+ x:=public.fz_private_tactical_action(b,'read',jsonb_build_object('roomId',child));
+ assert x->'room'->'board'='[0,0,0,0,0,0,0,0]'::jsonb and x->'room'->>'activeSeat'='2';
+ -- Snakes: free host, one jump per answer, finish is server-owned.
+ x:=public.fz_private_tactical_action(b,'create',jsonb_build_object('mode','snakes-race','sportId',sport,'difficulty',2,'requestId',gen_random_uuid()));
+ rid:=(x->'room'->>'id')::uuid;token:=x->>'invite';
+ x:=public.fz_private_tactical_action(a,'join',jsonb_build_object('invite',token));state:=x->'room';
+ x:=public.fz_private_tactical_action(b,'approve',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int));state:=x->'room';
+ update fanzeno_tactical_private.rooms set board=array[99,50] where id=rid;
+ x:=public.fz_private_tactical_action(b,'reserve',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'target',0,'stride',5));state:=x->'room';
+ x:=public.fz_private_tactical_action(b,'answer',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'reservation',state->'question'->>'reservation','choice','Alpha'));state:=x->'room';
+ assert state->>'reason'='race_finish' and state->>'winner'='1' and state->'board'='[100,50]'::jsonb;
+end $race$;
 rollback;
