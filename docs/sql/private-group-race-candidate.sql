@@ -37,6 +37,12 @@ create table fanzeno_group_private.grid_receipts(
  correct boolean not null, primary key(room_id,actor,cell), unique(room_id,actor,request_id)
 );
 alter table fanzeno_group_private.grid_receipts enable row level security;
+-- Freeze the reviewed answer set once at match start so edits cannot give different seats different rules.
+create table fanzeno_group_private.grid_keys(
+ room_id uuid not null references fanzeno_group_private.rooms(id) on delete cascade,
+ cell int not null check(cell between 0 and 8), athlete_id uuid not null, primary key(room_id,cell,athlete_id)
+);
+alter table fanzeno_group_private.grid_keys enable row level security;
 create index group_history_finished on fanzeno_group_private.rooms(finished_at desc) where status='finished';
 create index group_rooms_host on fanzeno_group_private.rooms(host_id,expires_at);
 create index group_rooms_roster on fanzeno_group_private.rooms using gin(roster);
@@ -249,7 +255,7 @@ begin
   cell_idx:=(seat-1)*9+cell_no+1;
   if r.board[cell_idx]<>0 then return jsonb_build_object('error','This square already has a saved answer');end if;
   if not exists(select 1 from public.athletes a where a.id=athlete and a.active and a.verification_status='verified' and a.sport_id=r.sport_id) then return jsonb_build_object('error','Choose a verified athlete from this sport');end if;
-  correct:=exists(select 1 from public.grid_answers ga where ga.grid_id=r.grid_id and ga.cell_index=cell_no and ga.athlete_id=athlete and ga.verification_status='verified');
+  correct:=exists(select 1 from fanzeno_group_private.grid_keys k where k.room_id=r.id and k.cell=cell_no and k.athlete_id=athlete);
   insert into fanzeno_group_private.grid_receipts values(r.id,p_actor,cell_no,move_id,correct);
   r.board[cell_idx]:=case when correct then 2 else 1 end;
   update fanzeno_group_private.rooms set board=r.board,revision=revision+1 where id=r.id returning * into r;
@@ -296,6 +302,13 @@ begin
     select array_agg(c.label order by u.ord) into row_labels from unnest(puzzle.row_criteria) with ordinality u(id,ord) join public.criteria c on c.id=u.id and c.enabled and c.sport_id=r.sport_id;
     select array_agg(c.label order by u.ord) into col_labels from unnest(puzzle.column_criteria) with ordinality u(id,ord) join public.criteria c on c.id=u.id and c.enabled and c.sport_id=r.sport_id;
     if coalesce(cardinality(row_labels),0)<>3 or coalesce(cardinality(col_labels),0)<>3 or exists(select 1 from unnest(row_labels||col_labels) l where l is null or length(trim(l)) not between 1 and 300) then return jsonb_build_object('error','Daily grid criteria unavailable');end if;
+    insert into fanzeno_group_private.grid_keys(room_id,cell,athlete_id)
+     select distinct r.id,ga.cell_index,ga.athlete_id from public.grid_answers ga join public.athletes a on a.id=ga.athlete_id
+      where ga.grid_id=puzzle.id and ga.cell_index between 0 and 8 and ga.verification_status='verified' and a.active and a.verification_status='verified' and a.sport_id=r.sport_id;
+    if (select count(distinct k.cell) from fanzeno_group_private.grid_keys k where k.room_id=r.id)<>9 then
+     delete from fanzeno_group_private.grid_keys k where k.room_id=r.id;
+     return jsonb_build_object('error','The verified grid changed. Refresh before starting.');
+    end if;
     update fanzeno_group_private.rooms set status='active',grid_id=puzzle.id,grid_date=puzzle.scheduled_for,grid_rows=row_labels,grid_cols=col_labels,difficulty=puzzle.difficulty,
      invite_hash=null,invite_expires=null,deadline=now_at+interval '180 seconds',expires_at=now_at+interval '6 hours',revision=revision+1 where id=r.id returning * into r;
    else
