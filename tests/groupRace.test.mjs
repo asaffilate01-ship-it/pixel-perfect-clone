@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {groupActionSchema,groupRoomSchema,groupResponseSchema,canGroupStart,canGroupReserve,groupEnabled,groupInviteFromHash,groupInviteLink,parseGroupInvite} from "../src/lib/groupRace.ts";
+import {groupActionSchema,groupRoomSchema,groupResponseSchema,canGroupStart,canGroupReserve,groupEnabled,groupInviteFromHash,groupInviteLink,parseGroupInvite,canSubmitGridCell,groupSecondsLeft,groupHistorySchema,groupHistorySummary} from "../src/lib/groupRace.ts";
 const id="00000000-0000-4000-8000-000000000001";
 const base={id,mode:"ludo-four",sportId:id,difficulty:2,capacity:4,status:"active",board:Array(16).fill(0),seat:1,activeSeat:1,revision:4,turn:1,deadline:"2026-12-10T10:00:00+00:00",serverNow:"2026-12-10T09:59:30+00:00",expiresAt:"2026-12-10T15:00:00+00:00",winner:null,reason:null,seats:["ready","ready","ready","ready"],hasPending:false,hasInvite:false,inviteExpires:null,approvalCode:null,question:null};
 test("group protocol rejects client-owned identity, position and correctness",()=>{
@@ -53,4 +53,36 @@ test("group invitation fragments remain separate from two-player tactical invite
  assert.equal(parseGroupInvite(origin+"/compete#fz-invite="+token,origin),null);
  assert.equal(parseGroupInvite(origin+"/compete?token="+token,origin),null);
  assert.equal(parseGroupInvite("https://other.example/compete#fz-group="+token,origin),null);
+});
+
+test("Daily 9 presents only own nine cells and aggregate seat scores",()=>{
+ const grid={id,date:"2026-12-10",rows:["Row A","Row B","Row C"],cols:["Column A","Column B","Column C"]};
+ const daily={...base,mode:"daily-grid",capacity:3,seat:2,board:[2,1,0,0,0,0,0,0,0],seats:["ready","ready","ready"],grid,scores:[{correct:3,attempted:4},{correct:1,attempted:2},{correct:0,attempted:0}]};
+ const parsed=groupRoomSchema.parse({...daily,grid_keys:[id],roster:[id]});
+ assert.equal("grid_keys" in parsed,false);
+ assert.equal("roster" in parsed,false);
+ assert.equal(canSubmitGridCell(parsed,0),false);
+ assert.equal(canSubmitGridCell(parsed,1),false);
+ assert.equal(canSubmitGridCell(parsed,2),true);
+ assert.equal(canGroupReserve(parsed,0,6),false);
+ assert.equal(groupRoomSchema.safeParse({...daily,board:Array(27).fill(0)}).success,false);
+ assert.equal(groupRoomSchema.safeParse({...daily,scores:[{correct:3,attempted:4},{correct:2,attempted:2},{correct:0,attempted:0}]}).success,false);
+ assert.equal(groupRoomSchema.safeParse({...daily,grid:null}).success,false);
+ assert.equal(groupRoomSchema.safeParse({...daily,grid:{...grid,rows:["Only one"]}}).success,false);
+ const action={action:"grid_answer",roomId:id,cell:3,athleteId:id,requestId:id};
+ assert.equal(groupActionSchema.safeParse(action).success,true);
+ for(const injected of [{correct:true},{score:9},{board:[2]},{seat:1},{actor:id},{revision:4}])assert.equal(groupActionSchema.safeParse({...action,...injected}).success,false);
+ assert.equal(groupActionSchema.safeParse({...action,cell:9}).success,false);
+});
+test("shared countdown and private history are bounded and exclude non-grid scores",()=>{
+ const now=Date.parse("2026-12-10T09:57:00Z");
+ assert.equal(groupSecondsLeft(base.deadline,0,now,"daily-grid"),180);
+ assert.equal(groupSecondsLeft(base.deadline,0,now,"ludo-four"),60);
+ assert.equal(groupSecondsLeft(base.deadline,0,now+181000,"daily-grid"),0);
+ const entry={id,mode:"daily-grid",sportId:id,difficulty:2,capacity:3,finishedAt:"2026-12-10T10:00:00Z",reason:"grid_deadline",outcome:"draw",score:3};
+ assert.deepEqual(groupHistorySchema.parse({...entry,roster:[id],invite_hash:"secret"}),entry);
+ assert.equal(groupHistorySchema.safeParse({...entry,score:null}).success,false);
+ assert.equal(groupHistorySchema.safeParse({...entry,mode:"ludo-four"}).success,false);
+ assert.equal(groupHistorySchema.safeParse({...entry,reason:"cancelled"}).success,false);
+ assert.deepEqual(groupHistorySummary([entry,{...entry,outcome:"win"},{...entry,outcome:"loss"}]),{wins:1,losses:1,draws:1});
 });
