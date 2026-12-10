@@ -92,6 +92,8 @@ language sql volatile security invoker set search_path=pg_catalog,pg_temp as $$
  'serverNow',clock_timestamp(),'expiresAt',r.expires_at,'winner',r.winner,'reason',r.reason,
  'seats',(select jsonb_agg(case when r.roster[i] is null then 'open' when r.forfeited[i] then 'forfeited' when r.ready[i] then 'ready' else 'seated' end order by i) from generate_series(1,r.capacity) i),
  'hasPending',r.pending_actor is not null,
+ 'hasInvite',r.host_id=actor and r.status='lobby' and r.invite_hash is not null and r.invite_expires>clock_timestamp(),
+ 'inviteExpires',case when r.host_id=actor and r.status='lobby' and r.invite_hash is not null then r.invite_expires else null end,
  'approvalCode',case when r.status='lobby' and (r.host_id=actor or r.pending_actor=actor) then r.pending_code else null end,
  'question',case when r.status='active' and r.reservation is not null and r.roster[r.active_seat]=actor and not r.forfeited[r.active_seat]
  then jsonb_build_object('reservation',r.reservation,'target',r.target,'stride',r.stride,'prompt',r.prompt,'choices',to_jsonb(r.options)) else null end)
@@ -158,7 +160,7 @@ begin
   if token is null or token !~ '^[a-f0-9]{32}$' then return jsonb_build_object('error','Invitation unavailable');end if;
   select * into r from fanzeno_group_private.rooms where invite_hash=sha256(convert_to(token,'UTF8')) for update;
   now_at:=clock_timestamp();
-  if not found or r.status<>'lobby' or r.expires_at<=now_at or r.invite_expires<=now_at or r.pending_actor is not null or array_position(r.roster,null::uuid) is null or p_actor=any(r.roster) then return jsonb_build_object('error','Invitation unavailable');end if;
+  if not found or r.status<>'lobby' or r.expires_at<=now_at or r.invite_expires<=now_at or r.pending_actor is not null or array_position(r.roster,null::uuid) is null or array_position(r.roster,p_actor) is not null then return jsonb_build_object('error','Invitation unavailable');end if;
   update fanzeno_group_private.rooms set pending_actor=p_actor,pending_code=upper(substr(replace(gen_random_uuid()::text,'-',''),1,6)),invite_hash=null,invite_expires=null,revision=revision+1 where id=r.id returning * into r;
   return jsonb_build_object('room',fanzeno_group_private.snapshot(r,p_actor));
  end if;
