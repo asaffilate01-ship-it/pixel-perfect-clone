@@ -1,0 +1,56 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {groupActionSchema,groupRoomSchema,groupResponseSchema,canGroupStart,canGroupReserve,groupEnabled,groupInviteFromHash,groupInviteLink,parseGroupInvite} from "../src/lib/groupRace.ts";
+const id="00000000-0000-4000-8000-000000000001";
+const base={id,mode:"ludo-four",sportId:id,difficulty:2,capacity:4,status:"active",board:Array(16).fill(0),seat:1,activeSeat:1,revision:4,turn:1,deadline:"2026-12-10T10:00:00+00:00",serverNow:"2026-12-10T09:59:30+00:00",expiresAt:"2026-12-10T15:00:00+00:00",winner:null,reason:null,seats:["ready","ready","ready","ready"],hasPending:false,hasInvite:false,inviteExpires:null,approvalCode:null,question:null};
+test("group protocol rejects client-owned identity, position and correctness",()=>{
+ for(const flag of [undefined,"true","ENABLED","disabled"])assert.equal(groupEnabled(flag),false);
+ assert.equal(groupEnabled("enabled"),true);
+ const action={action:"reserve",roomId:id,revision:4,target:0,stride:6};
+ assert.equal(groupActionSchema.safeParse(action).success,true);
+ for(const extra of [{actor:id},{board:[1]},{correct:true},{seat:4},{score:100}])assert.equal(groupActionSchema.safeParse({...action,...extra}).success,false);
+ assert.equal(groupActionSchema.safeParse({...action,stride:7}).success,false);
+ assert.equal(groupActionSchema.safeParse({action:"create",capacity:5,mode:"ludo-four",sportId:id,difficulty:2,requestId:id}).success,false);
+});
+test("all seats must be ready; only the host may start",()=>{
+ const lobby={...base,status:"lobby",deadline:null};
+ assert.equal(canGroupStart(groupRoomSchema.parse(lobby)),true);
+ assert.equal(canGroupStart(groupRoomSchema.parse({...lobby,seats:["ready","ready","open","ready"]})),false);
+ assert.equal(canGroupStart(groupRoomSchema.parse({...lobby,seat:2})),false);
+ const pending={...lobby,seat:0,seats:["ready","ready","open","ready"],hasPending:true,approvalCode:"A1B2C3"};
+ assert.equal(groupRoomSchema.safeParse(pending).success,true);
+ assert.equal(groupRoomSchema.safeParse({...pending,approvalCode:null}).success,false);
+ assert.equal(groupRoomSchema.safeParse({...lobby,seat:2,hasPending:true,approvalCode:"A1B2C3"}).success,false);
+});
+test("four-seat race state and reserved question must belong to the active seat",()=>{
+ const room=groupRoomSchema.parse({...base,board:[0,7,57,0,...Array(12).fill(0)]});
+ assert.equal(canGroupReserve(room,0,5),false);
+ assert.equal(canGroupReserve(room,0,6),true);
+ assert.equal(canGroupReserve(room,1,5),true);
+ assert.equal(canGroupReserve(room,2,6),false);
+ assert.equal(canGroupReserve(room,4,6),false);
+ assert.equal(groupRoomSchema.safeParse({...base,board:Array(8).fill(0)}).success,false);
+ assert.equal(groupRoomSchema.safeParse({...base,board:[58,...Array(15).fill(0)]}).success,false);
+ const question={reservation:id,target:1,stride:5,prompt:"Which synthetic answer?",choices:["Alpha","Bravo"]};
+ const parsed=groupRoomSchema.parse({...room,question:{...question,answer_key:"Alpha"},roster:[id]});
+ assert.equal("roster" in parsed,false);
+ assert.equal("answer_key" in parsed.question,false);
+ assert.equal(groupRoomSchema.safeParse({...parsed,seat:2}).success,false);
+ assert.equal(groupRoomSchema.safeParse({...base,seats:["forfeited","ready","ready","ready"]}).success,false);
+ assert.equal(groupRoomSchema.safeParse({...base,seats:["ready","forfeited","forfeited","forfeited"]}).success,false);
+ const snakes=groupRoomSchema.parse({...base,mode:"snakes-race",capacity:3,board:[95,34,0],seats:["ready","ready","ready"]});
+ assert.equal(canGroupReserve(snakes,0,5),true);
+ assert.equal(canGroupReserve(snakes,1,5),false);
+ assert.equal(groupResponseSchema.safeParse({rooms:[snakes],invite:"bad"}).success,false);
+});
+test("group invitation fragments remain separate from two-player tactical invites",()=>{
+ const origin="https://fanzeno.example",token="a".repeat(32);
+ const link=groupInviteLink(origin,token);
+ assert.equal(link,origin+"/compete#fz-group="+token);
+ assert.equal(groupInviteFromHash("#fz-group="+token),token);
+ assert.equal(parseGroupInvite(link,origin),token);
+ assert.equal(parseGroupInvite(token.toUpperCase(),origin),token);
+ assert.equal(parseGroupInvite(origin+"/compete#fz-invite="+token,origin),null);
+ assert.equal(parseGroupInvite(origin+"/compete?token="+token,origin),null);
+ assert.equal(parseGroupInvite("https://other.example/compete#fz-group="+token,origin),null);
+});
