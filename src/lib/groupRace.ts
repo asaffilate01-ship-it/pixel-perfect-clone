@@ -29,13 +29,14 @@ export const groupRoomSchema=z.object({
  seat,activeSeat:seat,revision:z.number().int().nonnegative(),turn:z.number().int().min(1).max(401),
  deadline:z.string().datetime({offset:true}).nullable(),serverNow:z.string().datetime({offset:true}),expiresAt:z.string().datetime({offset:true}),
  winner:seat.nullable(),reason:z.enum(["race_finish","last_player","turn_limit","cancelled"]).nullable(),
- seats:z.array(seatState).min(2).max(4),hasPending:z.boolean(),approvalCode:z.string().regex(/^[A-F0-9]{6}$/).nullable(),
+ seats:z.array(seatState).min(2).max(4),hasPending:z.boolean(),hasInvite:z.boolean(),inviteExpires:z.string().datetime({offset:true}).nullable(),approvalCode:z.string().regex(/^[A-F0-9]{6}$/).nullable(),
  question:z.object({reservation:uuid,target:z.number().int().min(0).max(3),stride:z.union([z.literal(5),z.literal(6)]),prompt:z.string().min(12).max(500),choices:z.array(z.string().min(1).max(90)).min(2).max(6)}).nullable().optional()
 }).superRefine((r,ctx)=>{
  const issue=()=>ctx.addIssue({code:z.ZodIssueCode.custom,message:"Invalid private group state"});
  if(r.seats.length!==r.capacity||r.seat>r.capacity||r.activeSeat<1||r.activeSeat>r.capacity||
    (r.winner!==null&&r.winner>r.capacity)||r.board.length!==(r.mode==="ludo-four"?r.capacity*4:r.capacity)||
    r.board.some(v=>v>(r.mode==="ludo-four"?57:100)))issue();
+ if(r.hasInvite&&(r.seat!==1||r.status!=="lobby"||r.hasPending||!r.inviteExpires))issue();
  if(r.seat===0&&(r.status!=="lobby"||!r.hasPending||!r.approvalCode))issue();
  if(r.seat>0&&r.seats[r.seat-1]==="open")issue();
  if(r.approvalCode!==null&&(!r.hasPending||r.status!=="lobby"||r.seat>1))issue();
