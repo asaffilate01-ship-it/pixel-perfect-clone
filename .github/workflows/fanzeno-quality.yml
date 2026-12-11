@@ -104,3 +104,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -f tests/sql/private_social_connections.sql
+      - name: Verify account-bound friend invitations and locked-lobby admission
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/private_friend_challenges.sql
