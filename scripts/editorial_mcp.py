@@ -134,7 +134,7 @@ async def audit_duel_and_answer_integrity() -> CheckResult:
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 async def audit_private_tactical_arena() -> CheckResult:
     """Check local boards, private invitations, group race, simultaneous grid, unanimous rematch and rivalry response contracts and editorial preflight without live writes."""
-    return await run_check("--experimental-strip-types", "--test", "tests/tacticalRooms.test.mjs", "tests/localTactical.test.mjs", "tests/tacticalBoard.test.mjs", "tests/editorialDraft.test.mjs", "tests/inviteQr.test.mjs", "tests/localRaceRules.test.mjs", "tests/groupRace.test.mjs", "tests/privateSocial.test.mjs")
+    return await run_check("--experimental-strip-types", "--test", "tests/tacticalRooms.test.mjs", "tests/localTactical.test.mjs", "tests/tacticalBoard.test.mjs", "tests/editorialDraft.test.mjs", "tests/inviteQr.test.mjs", "tests/localRaceRules.test.mjs", "tests/groupRace.test.mjs", "tests/privateSocial.test.mjs", "tests/friendChallenges.test.mjs", "tests/friendChallengePolicy.test.mjs")
 
 
 if __name__ == "__main__":
