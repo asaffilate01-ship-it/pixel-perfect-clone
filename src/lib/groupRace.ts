@@ -13,6 +13,9 @@ export const groupActionSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("create"),capacity,mode:groupMode,sportId:uuid,difficulty:z.number().int().min(1).max(4),requestId:uuid}).strict(),
  z.object({action:z.literal("join"),invite:z.string().trim().toLowerCase().regex(/^[a-f0-9]{32}$/)}).strict(),
  z.object({action:z.literal("read"),roomId:uuid}).strict(),
+ z.object({action:z.literal("rivalry"),roomId:uuid}).strict(),
+ z.object({action:z.literal("rematch_vote"),...roomKey,ready:z.boolean()}).strict(),
+ z.object({action:z.literal("open_rematch"),...roomKey}).strict(),
  z.object({action:z.literal("invite"),...roomKey}).strict(),
  z.object({action:z.literal("approve"),...roomKey}).strict(),
  z.object({action:z.literal("decline"),...roomKey}).strict(),
@@ -32,6 +35,7 @@ export const groupRoomSchema=z.object({
  status:z.enum(["lobby","active","finished"]),board:z.array(z.number().int().min(0).max(100)).max(16),
  seat,activeSeat:seat,revision:z.number().int().nonnegative(),turn:z.number().int().min(1).max(401),
  deadline:z.string().datetime({offset:true}).nullable(),serverNow:z.string().datetime({offset:true}),expiresAt:z.string().datetime({offset:true}),
+ startingSeat:z.number().int().min(1).max(4).optional(),lockedRoster:z.boolean().optional(),rematchId:uuid.nullable().optional(),rematchVotes:z.array(z.boolean()).min(2).max(4).optional(),
  winner:seat.nullable(),reason:z.enum(["race_finish","last_player","turn_limit","cancelled","grid_complete","grid_deadline"]).nullable(),
  grid:gridSchema.nullable().optional(),scores:z.array(scoreSchema).min(2).max(4).nullable().optional(),
  seats:z.array(seatState).min(2).max(4),hasPending:z.boolean(),hasInvite:z.boolean(),inviteExpires:z.string().datetime({offset:true}).nullable(),approvalCode:z.string().regex(/^[A-F0-9]{6}$/).nullable(),
@@ -41,6 +45,10 @@ export const groupRoomSchema=z.object({
  if(r.seats.length!==r.capacity||r.seat>r.capacity||r.activeSeat<1||r.activeSeat>r.capacity||
    (r.winner!==null&&r.winner>r.capacity)||r.board.length!==(r.mode==="daily-grid"?9:r.mode==="ludo-four"?r.capacity*4:r.capacity)||
    r.board.some(v=>v>(r.mode==="daily-grid"?2:r.mode==="ludo-four"?57:100)))issue();
+ if(r.startingSeat!==undefined&&r.startingSeat>r.capacity)issue();
+ if(r.lockedRoster&&r.seats.includes("open"))issue();
+ if(r.rematchVotes&&(r.rematchVotes.length!==r.capacity||(r.status!=="finished"||r.reason==="cancelled")&&r.rematchVotes.some(Boolean)))issue();
+ if(r.rematchId&&(r.status!=="finished"||r.reason==="cancelled"||r.seat===0||!r.rematchVotes?.every(Boolean)))issue();
  if(r.hasInvite&&(r.seat!==1||r.status!=="lobby"||r.hasPending||!r.inviteExpires))issue();
  if(r.seat===0&&(r.status!=="lobby"||!r.hasPending||!r.approvalCode))issue();
  if(r.seat>0&&r.seats[r.seat-1]==="open")issue();
@@ -59,7 +67,15 @@ export const groupHistorySchema=z.object({id:uuid,mode:groupMode,sportId:uuid,di
  finishedAt:z.string().datetime({offset:true}),reason:z.enum(["race_finish","last_player","turn_limit","grid_complete","grid_deadline"]),
  outcome:z.enum(["win","loss","draw"]),score:z.number().int().min(0).max(9).nullable()}).refine(r=>(r.mode==="daily-grid")===(r.score!==null),"Invalid history score");
 export type GroupHistoryEntry=z.infer<typeof groupHistorySchema>;
-export const groupResponseSchema=z.object({history:z.array(groupHistorySchema).max(50).optional(),
+export const groupRivalrySchema=z.object({
+ matches:z.number().int().min(0).max(50),draws:z.number().int().min(0).max(50),
+ seats:z.array(z.object({seat:z.number().int().min(1).max(4),wins:z.number().int().min(0).max(50),forfeits:z.number().int().min(0).max(50)})).min(2).max(4)
+}).superRefine((r,ctx)=>{
+ if(r.seats.some((s,i)=>s.seat!==i+1||s.wins+s.forfeits>r.matches)||r.draws+r.seats.reduce((sum,s)=>sum+s.wins,0)!==r.matches)
+  ctx.addIssue({code:z.ZodIssueCode.custom,message:"Inconsistent group rivalry"});
+});
+export type GroupRivalry=z.infer<typeof groupRivalrySchema>;
+export const groupResponseSchema=z.object({rivalry:groupRivalrySchema.optional(),history:z.array(groupHistorySchema).max(50).optional(),
  room:groupRoomSchema.optional(),rooms:z.array(groupRoomSchema).max(10).optional(),invite:z.string().regex(/^[a-f0-9]{32}$/).optional(),
  correct:z.boolean().optional(),duplicate:z.boolean().optional(),left:z.boolean().optional(),error:z.string().max(200).optional()
 });
@@ -95,4 +111,14 @@ export function canSubmitGridCell(room:GroupRoom,cell:number):boolean{
 }
 export function groupHistorySummary(entries:readonly GroupHistoryEntry[]){
  return {wins:entries.filter(e=>e.outcome==="win").length,losses:entries.filter(e=>e.outcome==="loss").length,draws:entries.filter(e=>e.outcome==="draw").length};
+}
+
+export function canGroupRematch(r:GroupRoom):boolean{
+ return r.status==="finished"&&r.seat>0&&r.reason!==null&&r.reason!=="cancelled"&&!r.seats.includes("open")&&r.rematchVotes?.length===r.capacity;
+}
+export function canOpenGroupRematch(r:GroupRoom):boolean{
+ return canGroupRematch(r)&&r.seat===1&&!r.rematchId&&r.rematchVotes?.every(Boolean)===true;
+}
+export function groupRematchCount(r:GroupRoom):number{
+ return r.rematchVotes?.filter(Boolean).length??0;
 }
