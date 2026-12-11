@@ -239,7 +239,8 @@ begin
  end if;
  select * into r from fanzeno_group_private.rooms where id=(p_args->>'roomId')::uuid and (roster @> array[p_actor] or pending_actor=p_actor) for update;
  now_at:=clock_timestamp();
- if not found or r.expires_at<=now_at then return jsonb_build_object('error','Group room unavailable');end if;
+ if not found then return jsonb_build_object('error','Group room unavailable');end if;
+ if r.expires_at<=now_at and not (p_action='rivalry' and r.status='finished' and r.finished_at>=now_at-interval '30 days') then return jsonb_build_object('error','Group room unavailable');end if;
  seat:=coalesce(array_position(r.roster,p_actor),0);
  if r.status='active' and r.deadline<=now_at then
   if r.mode='daily-grid' then r:=fanzeno_group_private.finish_grid(r,now_at);
@@ -257,7 +258,7 @@ begin
      and t.finished_at>=now_at-interval '30 days' and t.finished_at<=now_at
     order by t.finished_at desc,t.id desc limit 50
    )
-   select jsonb_build_object('matches',(select count(*) from recent),
+   select jsonb_build_object('yourSeat',seat,'matches',(select count(*) from recent),
     'draws',(select count(*) from recent where winner=0),
     'seats',(select jsonb_agg(jsonb_build_object('seat',i,
       'wins',(select count(*) from recent h where h.winner>0 and h.roster[h.winner]=r.roster[i]),
