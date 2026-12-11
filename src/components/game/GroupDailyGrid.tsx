@@ -30,6 +30,7 @@ export function GroupDailyGrid({room,seconds,disabled,submit}:{room:GroupRoom;se
    request.current=null;setCell(null);setChosen(null);setQuery("");
   }}finally{gate.current=false;}
  };
+ if(room.status==="finished"&&room.reason==="cancelled")return <div className="game-card mt-4 p-4"><h4 className="text-xl font-semibold">Lobby cancelled</h4><p className="mt-2 text-sm text-muted-foreground">No completed match or score was recorded.</p></div>;
  if(!room.grid)return <div role="status" className="game-card mt-4 p-4 text-sm">No published board was started for this room.</div>;
  const grid=room.grid,score=room.board.filter(v=>v===2).length,attempted=room.board.filter(v=>v!==0).length;
  return <section className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" aria-label="Simultaneous Daily 9 battle">
