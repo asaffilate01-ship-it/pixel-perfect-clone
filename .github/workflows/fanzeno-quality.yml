@@ -100,3 +100,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -f tests/sql/private_group_daily_grid.sql
+      - name: Verify private social consent and blocking
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/private_social_connections.sql
