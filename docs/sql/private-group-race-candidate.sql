@@ -14,12 +14,18 @@ create table fanzeno_group_private.rooms(
  revision int not null default 0, active_seat int not null default 1, turn_no int not null default 1,
  deadline timestamptz, expires_at timestamptz not null, created_at timestamptz not null default clock_timestamp(),
  winner int, reason text, finished_at timestamptz,
+ starting_seat int not null default 1, rematch_votes boolean[] not null default array[false,false,false,false],
+ rematch_id uuid references fanzeno_group_private.rooms(id) on delete set null,
+ rematch_of uuid unique references fanzeno_group_private.rooms(id) on delete set null,
+ locked_roster boolean not null default false,
  reservation uuid, question_id uuid, target int, stride int, prompt text, options text[], answer_key text,
  unique(host_id,request_id),
  check(cardinality(roster)=capacity and cardinality(ready)=capacity and cardinality(forfeited)=capacity),
  check(cardinality(board)=case mode when 'ludo-four' then capacity*4 when 'daily-grid' then capacity*9 else capacity end),
  check(roster[1] is not distinct from host_id), check(active_seat between 1 and capacity),
- check(winner is null or winner between 0 and capacity)
+ check(winner is null or winner between 0 and capacity),
+ check(starting_seat between 1 and capacity),check(cardinality(rematch_votes)=4),
+ check(not locked_roster or array_position(roster,null::uuid) is null)
 );
 create table fanzeno_group_private.receipts(
  room_id uuid not null references fanzeno_group_private.rooms(id) on delete cascade,
@@ -107,6 +113,9 @@ language sql volatile security invoker set search_path=pg_catalog,pg_temp as $$
  'scores',case when r.mode='daily-grid' then (select jsonb_agg(jsonb_build_object('correct',(select count(*) from unnest(r.board[(i-1)*9+1:i*9]) v where v=2),'attempted',(select count(*) from unnest(r.board[(i-1)*9+1:i*9]) v where v<>0)) order by i) from generate_series(1,r.capacity) i) else null end,
  'activeSeat',r.active_seat,'revision',r.revision,'turn',r.turn_no,'deadline',r.deadline,
  'serverNow',clock_timestamp(),'expiresAt',r.expires_at,'winner',r.winner,'reason',r.reason,
+ 'startingSeat',r.starting_seat,'lockedRoster',r.locked_roster,
+ 'rematchId',case when array_position(r.roster,actor) is not null then r.rematch_id else null end,
+ 'rematchVotes',case when r.status='finished' and r.reason<>'cancelled' and array_position(r.roster,actor) is not null then to_jsonb(r.rematch_votes[1:r.capacity]) else to_jsonb(array_fill(false,array[r.capacity])) end,
  'seats',(select jsonb_agg(case when r.roster[i] is null then 'open' when r.forfeited[i] then 'forfeited' when r.ready[i] then 'ready' else 'seated' end order by i) from generate_series(1,r.capacity) i),
  'hasPending',r.pending_actor is not null,
  'hasInvite',r.host_id=actor and r.status='lobby' and r.invite_hash is not null and r.invite_expires>clock_timestamp(),
@@ -171,7 +180,7 @@ language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
 declare r fanzeno_group_private.rooms%rowtype; rec fanzeno_group_private.receipts%rowtype; gr fanzeno_group_private.grid_receipts%rowtype;
  puzzle record; row_labels text[]; col_labels text[]; athlete uuid; move_id uuid; cell_no int; cell_idx int;
  now_at timestamptz; token text; seat int; n int; cap int; mode_name text; sport uuid; level int; req uuid;
- pos int; steps int; preview int[]; qid uuid; qprompt text; qopts text[]; qkey text; correct boolean; remaining int;
+ pos int; steps int; preview int[]; qid uuid; qprompt text; qopts text[]; qkey text; correct boolean; remaining int; child uuid; next_start int;
 begin
  if p_actor is null then return jsonb_build_object('error','Sign in required'); end if;
  now_at:=clock_timestamp();
@@ -237,6 +246,49 @@ begin
   else r.forfeited[r.active_seat]:=true;r:=fanzeno_group_private.advance(r,now_at,'timeout');end if;
  end if;
  if p_action='read' then return jsonb_build_object('room',fanzeno_group_private.snapshot(r,p_actor));end if;
+ -- The caller must belong to the completed room. No arbitrary opponent lookup.
+ if p_action='rivalry' then
+  if seat=0 or r.status<>'finished' or r.reason='cancelled' or array_position(r.roster,null::uuid) is not null then return jsonb_build_object('error','Group results available after a completed match');end if;
+  return jsonb_build_object('rivalry',(
+   with recent as materialized (
+    select t.roster,t.winner,t.forfeited from fanzeno_group_private.rooms t
+    where t.roster @> r.roster and r.roster @> t.roster and t.capacity=r.capacity
+     and t.status='finished' and t.reason in ('race_finish','last_player','turn_limit','grid_complete','grid_deadline')
+     and t.finished_at>=now_at-interval '30 days' and t.finished_at<=now_at
+    order by t.finished_at desc,t.id desc limit 50
+   )
+   select jsonb_build_object('matches',(select count(*) from recent),
+    'draws',(select count(*) from recent where winner=0),
+    'seats',(select jsonb_agg(jsonb_build_object('seat',i,
+      'wins',(select count(*) from recent h where h.winner>0 and h.roster[h.winner]=r.roster[i]),
+      'forfeits',(select count(*) from recent h where h.forfeited[array_position(h.roster,r.roster[i])])) order by i)
+     from generate_series(1,r.capacity) i))
+  ));
+ end if;
+ -- Votes are per-seat and independent; the host opens a fresh lobby only after
+ -- unanimous consent. Host action is serialized by the existing per-actor lock
+ -- and the room row lock, so repeated requests cannot create another child.
+ if p_action in ('rematch_vote','open_rematch') then
+  if seat=0 or r.status<>'finished' or r.reason is null or r.reason='cancelled' or array_position(r.roster,null::uuid) is not null then return jsonb_build_object('error','Rematch unavailable');end if;
+  if r.rematch_id is not null then return jsonb_build_object('room',fanzeno_group_private.snapshot(r,p_actor));end if;
+  if (p_args->>'revision')::int is distinct from r.revision then return jsonb_build_object('error','Room changed. Refresh before retrying.');end if;
+  if p_action='rematch_vote' then
+   if jsonb_typeof(p_args->'ready') is distinct from 'boolean' then return jsonb_build_object('error','Invalid rematch consent');end if;
+   r.rematch_votes[seat]:=(p_args->>'ready')::boolean;
+   update fanzeno_group_private.rooms set rematch_votes=r.rematch_votes,revision=revision+1 where id=r.id returning * into r;
+  else
+   if seat<>1 or false=any(r.rematch_votes[1:r.capacity]) then return jsonb_build_object('error','Host and all players must accept a rematch');end if;
+   if r.mode='ludo-four' and not coalesce(public.can_host_game(p_user_id=>p_actor,p_mode_slug=>'quiz-ludo'),false) then return jsonb_build_object('error','Host requires Fanzeno Pro');end if;
+   if not exists(select 1 from public.sports s where s.id=r.sport_id and s.enabled) then return jsonb_build_object('error','This sport is unavailable');end if;
+   if (select count(*) from fanzeno_group_private.rooms where host_id=p_actor and expires_at>now_at and status<>'finished')>=3 then return jsonb_build_object('error','Finish an existing group first');end if;
+   next_start:=mod(r.starting_seat,r.capacity)+1;
+   insert into fanzeno_group_private.rooms(host_id,request_id,mode,sport_id,difficulty,capacity,roster,ready,forfeited,board,expires_at,starting_seat,active_seat,rematch_of,locked_roster)
+    values(r.host_id,gen_random_uuid(),r.mode,r.sport_id,r.difficulty,r.capacity,r.roster,array_fill(false,array[r.capacity]),array_fill(false,array[r.capacity]),
+     array_fill(0,array[cardinality(r.board)]),now_at+interval '30 minutes',next_start,next_start,r.id,true) returning id into child;
+   update fanzeno_group_private.rooms set rematch_id=child,revision=revision+1 where id=r.id returning * into r;
+  end if;
+  return jsonb_build_object('room',fanzeno_group_private.snapshot(r,p_actor));
+ end if;
  -- Retry of a completed reservation returns the immutable receipt, not another move.
  if p_action='answer' and seat>0 then
   select * into rec from fanzeno_group_private.receipts where room_id=r.id and actor=p_actor and reservation=(p_args->>'reservation')::uuid;
@@ -264,7 +316,7 @@ begin
  end if;
  if (p_args->>'revision')::int is distinct from r.revision then return jsonb_build_object('error','Room changed. Refresh before retrying.');end if;
  if r.status='lobby' then
-  if p_action='invite' and seat=1 and r.pending_actor is null and array_position(r.roster,null::uuid) is not null then
+  if p_action='invite' and seat=1 and not r.locked_roster and r.pending_actor is null and array_position(r.roster,null::uuid) is not null then
    token:=replace(gen_random_uuid()::text,'-','');
    update fanzeno_group_private.rooms set invite_hash=sha256(convert_to(token,'UTF8')),invite_expires=least(expires_at,now_at+interval '10 minutes'),revision=revision+1 where id=r.id returning * into r;
    return jsonb_build_object('room',fanzeno_group_private.snapshot(r,p_actor),'invite',token);
@@ -281,6 +333,9 @@ begin
   elsif p_action='leave' and seat=0 and r.pending_actor=p_actor then
    update fanzeno_group_private.rooms set pending_actor=null,pending_code=null,revision=revision+1 where id=r.id;
    return jsonb_build_object('left',true);
+  elsif p_action='leave' and r.locked_roster and seat>0 then
+   -- A rematch is a consented roster, never silently substitute a different guest.
+   update fanzeno_group_private.rooms set status='finished',reason='cancelled',winner=0,finished_at=now_at,pending_actor=null,pending_code=null,invite_hash=null,invite_expires=null,revision=revision+1 where id=r.id returning * into r;
   elsif p_action='leave' and seat>1 then
    r.roster[seat]:=null;r.ready[seat]:=false;
    update fanzeno_group_private.rooms set roster=r.roster,ready=r.ready,revision=revision+1 where id=r.id;
