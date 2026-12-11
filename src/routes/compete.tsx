@@ -1,5 +1,6 @@
 import { PrivateTacticalArena } from "@/components/game/PrivateTacticalArena";
 import { GroupRaceArena } from "@/components/game/GroupRaceArena";
+import { PrivateConnections } from "@/components/game/PrivateConnections";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -142,8 +143,10 @@ function CompeteSession() {
        <a href="#private-tactical" className="game-card p-4 sm:p-5"><Swords className="mb-3 size-6 text-gold" aria-hidden/><p className="eyebrow">Head-to-head</p><h2 className="mt-1 text-xl">Two devices</h2><p className="mt-2 text-sm text-muted-foreground">Private invitations, verified questions, tactical boards and mutual rematches when enabled.</p><span className="mt-4 inline-flex min-h-11 items-center font-semibold text-primary">Explore private duels</span></a>
        <a href="#group-race" className="game-card p-4 sm:p-5"><Users className="mb-3 size-6 text-gold" aria-hidden/><p className="eyebrow">Two to four seats</p><h2 className="mt-1 text-xl">Group arena</h2><p className="mt-2 text-sm text-muted-foreground">Daily 9 battles, full-token races, group history and consented rematches when enabled.</p><span className="mt-4 inline-flex min-h-11 items-center font-semibold text-primary">Explore group games</span></a>
       </div>
+      <div className="mt-3 flex flex-wrap gap-2"><a href="#group-race" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Group games</a><a href="#private-tactical" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Head-to-head</a><a href="#private-connections" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Friends &amp; rivals</a></div>
       <GroupRaceArena />
       <PrivateTacticalArena />
+      <PrivateConnections />
       <Link to="/arcade/rooms" className="play-lane mt-6">
         <Users />
         <span>
