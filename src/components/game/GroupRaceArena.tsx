@@ -7,10 +7,12 @@ import {LudoBoard,SnakesBoard} from "@/components/game/RaceBoards";
 import {PrivateInviteQr} from "@/components/game/PrivateInviteQr";
 import {GroupDailyGrid} from "@/components/game/GroupDailyGrid";
 import {GroupMatchHistory} from "@/components/game/GroupMatchHistory";
+import {GroupRematchPanel} from "@/components/game/GroupRematchPanel";
+import {GroupRivalryPanel} from "@/components/game/GroupRivalryPanel";
 import {useAuth} from "@/hooks/useAuth";
 import {useEntitlements} from "@/lib/entitlements";
 import {fetchSports,DIFFICULTIES} from "@/lib/fanzeno";
-import {groupInviteFromHash,groupInviteLink,parseGroupInvite,canGroupReserve,canGroupStart,groupMode,groupSecondsLeft,GROUP_NAMES,type GroupAction,type GroupMode,type GroupRoom,type GroupResponse} from "@/lib/groupRace";
+import {groupInviteFromHash,groupInviteLink,parseGroupInvite,canGroupReserve,canGroupStart,canGroupRematch,groupMode,groupSecondsLeft,GROUP_NAMES,type GroupAction,type GroupMode,type GroupRoom,type GroupResponse} from "@/lib/groupRace";
 import {privateGroupAction,privateGroupAvailability} from "@/lib/groupRace.functions";
 const COLORS=["#e45353","#36a36c","#d6a51d","#4290dc"] as const;
 const LABELS=["Red","Green","Gold","Blue"] as const;
@@ -48,6 +50,7 @@ function GroupSession({incoming,clearIncoming}:{incoming:string;clearIncoming:()
  const [offset,setOffset]=useState(0);
  const [stride,setStride]=useState<5|6>(6);
  const [leaving,setLeaving]=useState(false);
+ const [rematchOpen,setRematchOpen]=useState(false);
  const gate=useRef(false),polling=useRef(false),alive=useRef(false),epoch=useRef(0);
  const request=useRef<{key:string;id:string}|null>(null);
  const selectedSport=sports.find(s=>s.enabled&&s.id===sport)?.id??sports.find(s=>s.enabled)?.id??"";
@@ -77,8 +80,10 @@ function GroupSession({incoming,clearIncoming}:{incoming:string;clearIncoming:()
   finally{gate.current=false;if(alive.current)setBusy(false);}
  };
  const roomId=room?.id,status=room?.status;
+ useEffect(()=>{setRematchOpen(false);setLeaving(false);},[roomId]);
+ const watchResult=!!room&&canGroupRematch(room)&&!room.rematchId&&(rematchOpen||room.rematchVotes[room.seat-1]===true);
  useEffect(()=>{
-  if(!roomId||status==="finished")return;
+  if(!roomId||(status==="finished"&&!watchResult))return;
   let stopped=false;
   const poll=async()=>{
    if(gate.current||polling.current||document.visibilityState==="hidden")return;
@@ -92,9 +97,9 @@ function GroupSession({incoming,clearIncoming}:{incoming:string;clearIncoming:()
    }catch{if(valid()){setConnectionLost(true);setError("Room connection interrupted. The server turn timer continues.");}}
    finally{polling.current=false;}
   };
-  const timer=window.setInterval(()=>void poll(),3000);
+  const timer=window.setInterval(()=>void poll(),status==="finished"?5000:3000);
   return()=>{stopped=true;clearInterval(timer);};
- },[roomId,status]);
+ },[roomId,status,watchResult]);
  const create=async()=>{
   if(!selectedSport||locked)return;
   const key=[mode,capacity,selectedSport,level].join(":");
@@ -145,20 +150,22 @@ function GroupSession({incoming,clearIncoming}:{incoming:string;clearIncoming:()
  <div className="rounded-2xl border border-border bg-background/60 p-4 sm:p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">Private · {room.capacity} seats · Unranked</p><h3 className="text-2xl font-semibold">{GROUP_NAMES[room.mode]}</h3><p className="mt-1 text-xs text-muted-foreground">{room.seat===0?"Awaiting approval":"Seat "+room.seat} · {connectionLost?"Reconnecting":"Server-controlled match"}</p></div><Button variant="outline" disabled={busy} onClick={refresh}><RefreshCw className="size-4" aria-hidden/>Refresh</Button></div>
  <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">{room.seats.map((state,i)=><div key={i} className={`min-w-0 rounded-xl border p-3 ${room.status==="active"&&(room.mode==="daily-grid"?room.seat===i+1:room.activeSeat===i+1)?"border-primary bg-primary/10":"border-border"}`}><p className="flex items-center gap-2 text-sm font-semibold"><span className="size-3 shrink-0 rounded-full" style={{background:COLORS[i]}} aria-hidden/>{name(i)}</p><p className="mt-2 text-xs text-muted-foreground">{state==="open"?"Open seat":state==="forfeited"?"Forfeited":room.status==="active"&&room.mode==="daily-grid"?(room.scores?.[i]?.attempted===9?"Board complete":"Playing"):room.status==="active"&&room.activeSeat===i+1?"Active turn":state==="ready"?"Ready":"Not ready"}</p>{room.status!=="lobby"&&<p className="mt-1 font-display text-xl tabular-nums">{room.mode==="daily-grid"?(room.scores?.[i]?.correct??0)+"/9 correct":room.mode==="ludo-four"?players[i]?.tokens.filter(t=>t===57).length+"/4 home":players[i]?.position+"/100"}</p>}</div>)}</div>
  {room.status==="lobby"?<div className="mt-4 space-y-3">
+ {room.lockedRoster&&<div className="rounded-xl border border-primary/30 bg-primary/5 p-3"><p className="font-semibold">Consented rematch lobby</p><p className="mt-1 text-xs text-muted-foreground">Same players, fresh board. Everyone must mark ready again. {room.mode!=="daily-grid"?"Player "+room.startingSeat+" starts this race.":"All players begin together."} Leaving cancels this lobby for everyone.</p></div>}
  {room.seat===0?<div className="rounded-xl border border-primary/30 p-4"><p className="text-sm font-semibold">Confirm this code privately with the host</p><p className="mt-2 font-mono text-3xl font-bold tracking-widest">{room.approvalCode}</p><p className="mt-2 text-xs text-muted-foreground">You are not seated until the host approves.</p></div>:<>
  {room.seat===1&&room.hasPending&&<div className="rounded-xl border border-primary/30 p-4"><p className="font-semibold">New join request</p><p className="mt-2 text-xs text-muted-foreground">Ask your intended guest to read their matching confirmation code over a trusted channel.</p><p className="mt-2 font-mono text-3xl font-bold tracking-widest">{room.approvalCode}</p><div className="mt-3 flex flex-wrap gap-2"><Button disabled={busy||connectionLost} onClick={()=>act("approve")}><Check className="size-4" aria-hidden/>Approve seat</Button><Button disabled={busy||connectionLost} variant="outline" onClick={()=>act("decline")}>Decline</Button></div></div>}
- {room.seat===1&&!room.hasPending&&room.seats.includes("open")&&<div className="rounded-xl border border-border p-3 space-y-3"><p className="text-sm font-semibold">Invite the next player</p>{inviteVisible&&<><label className="block text-xs">One-use code<input readOnly value={invite} className="mt-1 w-full rounded-lg border border-border bg-background p-3 font-mono text-sm" onFocus={e=>e.currentTarget.select()}/></label><div className="flex flex-wrap gap-2"><Button onClick={()=>void shareLink()}><Share2 className="size-4" aria-hidden/>Share link</Button><Button variant="outline" onClick={()=>void copyLink()}><Copy className="size-4" aria-hidden/>Copy link</Button></div><PrivateInviteQr key={invite} token={invite} kind="group"/>{manualLink&&<input aria-label="Private group link" readOnly value={manualLink} onFocus={e=>e.currentTarget.select()} className="w-full rounded-lg border border-border bg-background p-3 text-xs"/>}</>}<Button variant="outline" disabled={busy||connectionLost} onClick={()=>act("invite")}>{inviteVisible?"Revoke and replace invitation":"Generate private invitation"}</Button><p className="text-xs text-muted-foreground">The invitation expires within ten minutes. Creating another revokes it.</p></div>}
+ {room.seat===1&&!room.lockedRoster&&!room.hasPending&&room.seats.includes("open")&&<div className="rounded-xl border border-border p-3 space-y-3"><p className="text-sm font-semibold">Invite the next player</p>{inviteVisible&&<><label className="block text-xs">One-use code<input readOnly value={invite} className="mt-1 w-full rounded-lg border border-border bg-background p-3 font-mono text-sm" onFocus={e=>e.currentTarget.select()}/></label><div className="flex flex-wrap gap-2"><Button onClick={()=>void shareLink()}><Share2 className="size-4" aria-hidden/>Share link</Button><Button variant="outline" onClick={()=>void copyLink()}><Copy className="size-4" aria-hidden/>Copy link</Button></div><PrivateInviteQr key={invite} token={invite} kind="group"/>{manualLink&&<input aria-label="Private group link" readOnly value={manualLink} onFocus={e=>e.currentTarget.select()} className="w-full rounded-lg border border-border bg-background p-3 text-xs"/>}</>}<Button variant="outline" disabled={busy||connectionLost} onClick={()=>act("invite")}>{inviteVisible?"Revoke and replace invitation":"Generate private invitation"}</Button><p className="text-xs text-muted-foreground">The invitation expires within ten minutes. Creating another revokes it.</p></div>}
  <Button variant={room.seats[room.seat-1]==="ready"?"outline":"default"} disabled={busy||connectionLost} onClick={()=>void run({action:"ready",roomId:room.id,revision:room.revision,ready:room.seats[room.seat-1]!=="ready"})}>{room.seats[room.seat-1]==="ready"?"Not ready":"Mark ready"}</Button>
  {room.seat===1&&<Button className="ml-2" disabled={busy||connectionLost||!canGroupStart(room)} onClick={()=>act("start")}>Start {room.mode==="daily-grid"?"battle":"race"}</Button>}
  <p className="text-xs text-muted-foreground">The host starts when all selected seats are approved and ready. No player can join once the race starts.</p>
  </>}
  </div>:room.mode==="daily-grid"?<GroupDailyGrid key={room.id} room={room} seconds={left} disabled={busy||connectionLost} submit={run}/>:<div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
  <div className="min-w-0 rounded-2xl border border-border bg-gradient-to-b from-surface to-background p-3 sm:p-4">{room.mode==="ludo-four"?<LudoBoard players={players} online={false}/>:<SnakesBoard cells={CELLS} players={players}/>}</div>
- <div className="game-card min-w-0 p-4">{room.status==="finished"?<><Trophy className="size-8 text-gold" aria-hidden/><p className="eyebrow mt-2">Race complete</p><h4 className="mt-1 text-3xl font-semibold">{room.winner===0?"Draw":room.winner===room.seat?"You win!":name((room.winner??1)-1)+" wins"}</h4><p className="mt-2 text-sm text-muted-foreground">{room.reason?.replaceAll("_"," ")} · No ranked points awarded.</p></>:<>
+ <div className="game-card min-w-0 p-4">{room.status==="finished"?<><Trophy className="size-8 text-gold" aria-hidden/><p className="eyebrow mt-2">Race complete</p><h4 className="mt-1 text-3xl font-semibold">{room.reason==="cancelled"?"Lobby cancelled":room.seats[room.seat-1]==="forfeited"?"You forfeited":room.winner===0?"Draw":room.winner===room.seat?"You win!":name((room.winner??1)-1)+" wins"}</h4><p className="mt-2 text-sm text-muted-foreground">{room.reason?.replaceAll("_"," ")} · No ranked points awarded.</p></>:<>
  <div className="flex items-center justify-between gap-2"><p className="eyebrow">Turn {room.turn}</p><p className="font-mono font-semibold tabular-nums">{left}s</p></div><h4 className="mt-2 text-xl font-semibold">{room.seat===room.activeSeat?"Your turn":name(room.activeSeat-1)+" is playing"}</h4>
  {room.question?<div className="mt-4 space-y-3"><p className="text-xs text-primary">Verified choice question · {room.question.stride} spaces</p><p className="text-lg font-semibold">{room.question.prompt}</p>{room.question.choices.map(choice=><Button key={choice} variant="outline" className="h-auto min-h-12 w-full justify-start whitespace-normal text-left" disabled={!canMove} onClick={()=>void run({action:"answer",roomId:room.id,revision:room.revision,reservation:room.question!.reservation,choice})}>{choice}</Button>)}</div>:canMove&&mine?<div className="mt-4 space-y-3"><p className="text-sm font-semibold">Choose movement before answering</p><div className="grid grid-cols-2 gap-2">{([5,6] as const).map(n=><Button key={n} variant={stride===n?"default":"outline"} aria-pressed={stride===n} onClick={()=>setStride(n)}>{n} spaces</Button>)}</div><div className="grid grid-cols-2 gap-2">{mine.tokens.map((pos,i)=><Button key={i} className="h-auto min-h-12 whitespace-normal" variant="outline" disabled={!canGroupReserve(room,i,stride)} onClick={()=>void run({action:"reserve",roomId:room.id,revision:room.revision,target:i,stride})}>{room.mode==="ludo-four"?"Token "+(i+1)+" · "+(pos===0?"Yard":pos===57?"Home":pos):"Advance"}</Button>)}</div></div>:<p role="status" className="mt-3 text-sm text-muted-foreground">{room.seats[room.seat-1]==="forfeited"?"You forfeited your seat. You may watch the remaining players.":connectionLost?"Reconnect before acting.":"Waiting for the server-controlled turn."}</p>}
  <Button className="mt-4" variant="outline" disabled={!canMove} onClick={()=>act("pass")}>Pass turn</Button>
  <p className="mt-3 text-xs text-muted-foreground">Choose five or six spaces; six enters a yard token. Correct answers move; incorrect answers do not. A timed-out player forfeits. The next remaining seat plays.</p></>}</div></div>}
+ {canGroupRematch(room)&&<div className="mt-4 grid gap-3 lg:grid-cols-2"><GroupRematchPanel room={room} disabled={busy||connectionLost} open={rematchOpen} onOpen={()=>setRematchOpen(v=>!v)} submit={run}/><GroupRivalryPanel key={room.id} roomId={room.id}/></div>}
  <div className="mt-4 flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={close}>Back to group rooms</Button>{room.status!=="finished"&&(room.seat===0||room.seats[room.seat-1]!=="forfeited")&&(leaving?<><Button variant="destructive" disabled={busy||connectionLost} onClick={()=>{setLeaving(false);act("leave");}}>Confirm {room.status==="lobby"?"leave":"forfeit"}</Button><Button variant="outline" onClick={()=>setLeaving(false)}>Stay</Button></>:<Button variant="ghost" onClick={()=>setLeaving(true)} disabled={busy||connectionLost}>{room.status==="lobby"?"Leave lobby":"Forfeit seat"}</Button>)}</div>
  </div></>}
  </div>;
