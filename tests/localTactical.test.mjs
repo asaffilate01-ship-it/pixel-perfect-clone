@@ -26,3 +26,10 @@ test("local rematch may alternate starting seat and completed series counts stay
  for(const target of [0,3,1,4,2]){s=chooseLocalTarget(s,target);s=resolveLocalTarget(s,s.turn,true);}
  assert.deepEqual(localSeriesAfter(series,s),{first:0,second:1,draws:0});
 });
+
+test("late question results cannot settle a different round with the same turn number",()=>{
+ const old=chooseLocalTarget(newLocalTactical("tic-tac-toe","me",41),0);
+ const fresh=chooseLocalTarget(newLocalTactical("tic-tac-toe","them",42),4);
+ assert.equal(resolveLocalTarget(fresh,old.turn,true,old.roundKey),fresh);
+ assert.equal(resolveLocalTarget(fresh,fresh.turn,true,fresh.roundKey).board[4],"them");
+});
