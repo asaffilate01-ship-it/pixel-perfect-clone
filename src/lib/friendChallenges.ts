@@ -25,21 +25,4 @@ export const friendChallengeResponseSchema=z.object({
  challenge:friendChallengeSchema.optional(),duplicate:z.boolean().optional(),removed:z.boolean().optional(),error:z.string().max(200).optional()
 });
 export type FriendChallengeResponse=z.infer<typeof friendChallengeResponseSchema>;
-export function friendChallengesEnabled(social:string|undefined,group:string|undefined,challenge:string|undefined){
- return social==="enabled"&&group==="enabled"&&challenge==="enabled";
-}
-export function availableChallengeActions(c:FriendChallenge,now:number):("accept"|"decline"|"withdraw"|"open")[]{
- const expiry=Date.parse(c.expiresAt);
- if(!Number.isFinite(now)||!Number.isFinite(expiry)||expiry<=now)return [];
- return c.status==="accepted"?["open"]:c.direction==="incoming"?["accept","decline"]:["withdraw"];
-}
-/** A room reference is not an invitation secret or authorization credential. */
-export function groupRoomFromHash(hash:string):string|null{
- const match=/^#group-room=([0-9a-f-]{36})$/i.exec(hash);
- const id=uuid.safeParse(match?.[1]);
- return id.success?id.data.toLowerCase():null;
-}
-export function groupRoomHash(roomId:string):string|null{
- const id=uuid.safeParse(roomId);
- return id.success?"#group-room="+id.data.toLowerCase():null;
-}
+export {friendChallengesEnabled,availableChallengeActions,groupRoomFromHash,groupRoomHash} from "./friendChallengePolicy.ts";
