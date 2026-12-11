@@ -35,7 +35,7 @@ export const groupRoomSchema=z.object({
  status:z.enum(["lobby","active","finished"]),board:z.array(z.number().int().min(0).max(100)).max(16),
  seat,activeSeat:seat,revision:z.number().int().nonnegative(),turn:z.number().int().min(1).max(401),
  deadline:z.string().datetime({offset:true}).nullable(),serverNow:z.string().datetime({offset:true}),expiresAt:z.string().datetime({offset:true}),
- startingSeat:z.number().int().min(1).max(4).optional(),lockedRoster:z.boolean().optional(),rematchId:uuid.nullable().optional(),rematchVotes:z.array(z.boolean()).min(2).max(4).optional(),
+ startingSeat:z.number().int().min(1).max(4),lockedRoster:z.boolean(),rematchId:uuid.nullable(),rematchVotes:z.array(z.boolean()).min(2).max(4),
  winner:seat.nullable(),reason:z.enum(["race_finish","last_player","turn_limit","cancelled","grid_complete","grid_deadline"]).nullable(),
  grid:gridSchema.nullable().optional(),scores:z.array(scoreSchema).min(2).max(4).nullable().optional(),
  seats:z.array(seatState).min(2).max(4),hasPending:z.boolean(),hasInvite:z.boolean(),inviteExpires:z.string().datetime({offset:true}).nullable(),approvalCode:z.string().regex(/^[A-F0-9]{6}$/).nullable(),
@@ -45,9 +45,9 @@ export const groupRoomSchema=z.object({
  if(r.seats.length!==r.capacity||r.seat>r.capacity||r.activeSeat<1||r.activeSeat>r.capacity||
    (r.winner!==null&&r.winner>r.capacity)||r.board.length!==(r.mode==="daily-grid"?9:r.mode==="ludo-four"?r.capacity*4:r.capacity)||
    r.board.some(v=>v>(r.mode==="daily-grid"?2:r.mode==="ludo-four"?57:100)))issue();
- if(r.startingSeat!==undefined&&r.startingSeat>r.capacity)issue();
+ if(r.startingSeat>r.capacity)issue();
  if(r.lockedRoster&&r.seats.includes("open"))issue();
- if(r.rematchVotes&&(r.rematchVotes.length!==r.capacity||(r.status!=="finished"||r.reason==="cancelled")&&r.rematchVotes.some(Boolean)))issue();
+ if(r.rematchVotes.length!==r.capacity||(r.status!=="finished"||r.reason==="cancelled")&&r.rematchVotes.some(Boolean))issue();
  if(r.rematchId&&(r.status!=="finished"||r.reason==="cancelled"||r.seat===0||!r.rematchVotes?.every(Boolean)))issue();
  if(r.hasInvite&&(r.seat!==1||r.status!=="lobby"||r.hasPending||!r.inviteExpires))issue();
  if(r.seat===0&&(r.status!=="lobby"||!r.hasPending||!r.approvalCode))issue();
@@ -68,10 +68,10 @@ export const groupHistorySchema=z.object({id:uuid,mode:groupMode,sportId:uuid,di
  outcome:z.enum(["win","loss","draw"]),score:z.number().int().min(0).max(9).nullable()}).refine(r=>(r.mode==="daily-grid")===(r.score!==null),"Invalid history score");
 export type GroupHistoryEntry=z.infer<typeof groupHistorySchema>;
 export const groupRivalrySchema=z.object({
- matches:z.number().int().min(0).max(50),draws:z.number().int().min(0).max(50),
+ yourSeat:z.number().int().min(1).max(4),matches:z.number().int().min(0).max(50),draws:z.number().int().min(0).max(50),
  seats:z.array(z.object({seat:z.number().int().min(1).max(4),wins:z.number().int().min(0).max(50),forfeits:z.number().int().min(0).max(50)})).min(2).max(4)
 }).superRefine((r,ctx)=>{
- if(r.seats.some((s,i)=>s.seat!==i+1||s.wins+s.forfeits>r.matches)||r.draws+r.seats.reduce((sum,s)=>sum+s.wins,0)!==r.matches)
+ if(r.yourSeat>r.seats.length||r.seats.some((s,i)=>s.seat!==i+1||s.wins+s.forfeits>r.matches)||r.draws+r.seats.reduce((sum,s)=>sum+s.wins,0)!==r.matches)
   ctx.addIssue({code:z.ZodIssueCode.custom,message:"Inconsistent group rivalry"});
 });
 export type GroupRivalry=z.infer<typeof groupRivalrySchema>;
