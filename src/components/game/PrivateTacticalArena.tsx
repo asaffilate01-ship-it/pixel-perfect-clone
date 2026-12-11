@@ -6,6 +6,7 @@ import {Button} from "@/components/ui/button";
 import {TacticalBoard} from "@/components/game/TacticalBoard";
 import {PrivateRaceBoard} from "@/components/game/PrivateRaceBoard";
 import {PrivateRivalry} from "@/components/game/PrivateRivalry";
+import {MatchFriendRequest} from "@/components/game/PrivateConnections";
 import {useEntitlements} from "@/lib/entitlements";
 import type {TacticalToken} from "@/lib/tacticalBoard";
 import {PrivateInviteQr} from "@/components/game/PrivateInviteQr";
@@ -140,6 +141,7 @@ function TacticalSession({initialInvite,onInviteConsumed}:{initialInvite:string;
     </div>
    </div></>}
    {room.hasGuest&&room.status==="finished"&&room.reason!=="cancelled"&&<PrivateRivalry key={room.id} roomId={room.id} revision={room.revision}/>}
+   {room.hasGuest&&room.status==="finished"&&room.reason!==null&&room.reason!=="cancelled"&&<MatchFriendRequest kind="tactical" roomId={room.id} seat={room.seat} capacity={2}/> }
    <div className="mt-4 flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={close}>Back to rooms</Button>{room.status!=="finished"&&!(room.status==="lobby"&&room.seat===2)&&(leaving?<><Button variant="destructive" disabled={busy} onClick={()=>{setLeaving(false);roomAction("leave");}}>Confirm {room.status==="lobby"?"cancel":"resign"}</Button><Button variant="outline" onClick={()=>setLeaving(false)}>Keep playing</Button></>:<Button variant="ghost" disabled={busy} onClick={()=>setLeaving(true)}>{room.status==="lobby"?"Cancel room":"Resign"}</Button>)}</div>
  </div></>}
  </div>;
