@@ -32,7 +32,7 @@ set local role service_role;
 do $group$
 declare a uuid:='00000000-0000-4000-8000-000000000001';b uuid:='00000000-0000-4000-8000-000000000002';
  c uuid:='00000000-0000-4000-8000-000000000003';d uuid:='00000000-0000-4000-8000-000000000004';e uuid:='00000000-0000-4000-8000-000000000005';
- sport uuid:='00000000-0000-4000-8000-000000000010'; req uuid:=gen_random_uuid(); rid uuid; x jsonb; state jsonb; token text; old_token text; player uuid; rev int; res uuid; i int;
+ sport uuid:='00000000-0000-4000-8000-000000000010'; req uuid:=gen_random_uuid(); rid uuid; child uuid; original uuid; x jsonb; state jsonb; token text; old_token text; player uuid; rev int; res uuid; i int;
 begin
  -- Shared-track coordinates: seat 1 landing at 40 captures seats 2 and 3,
  -- but 40 is protected. Landing at 41 captures all three rivals.
@@ -115,6 +115,56 @@ begin
 
  assert jsonb_array_length(public.fz_private_group_action(e,'list','{}')->'rooms')=0;
  assert jsonb_array_length(public.fz_private_group_action(d,'list','{}')->'rooms')=1;
+ -- The first race has a four-player result, including two forfeits.
+ original:=rid;
+ x:=public.fz_private_group_action(a,'rivalry',jsonb_build_object('roomId',rid));
+ assert x->'rivalry'->>'yourSeat'='1' and x->'rivalry'->>'matches'='1';
+ assert x->'rivalry'->'seats'->0->>'wins'='1' and x->'rivalry'->'seats'->2->>'forfeits'='1';
+ assert public.fz_private_group_action(e,'rivalry',jsonb_build_object('roomId',rid))?'error';
+ assert public.fz_private_group_action(e,'rematch_vote',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'ready',true))?'error';
+ assert public.fz_private_group_action(a,'open_rematch',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int))?'error';
+ foreach player in array array[a,b,c,d] loop
+  x:=public.fz_private_group_action(player,'rematch_vote',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'ready',true));state:=x->'room';
+ end loop;
+ assert state->'rematchVotes'='[true,true,true,true]'::jsonb and state->'rematchId'='null'::jsonb;
+ assert public.fz_private_group_action(b,'open_rematch',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int))?'error';
+ x:=public.fz_private_group_action(d,'rematch_vote',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'ready',false));state:=x->'room';
+ assert state->'rematchVotes'='[true,true,true,false]'::jsonb;
+ assert public.fz_private_group_action(a,'open_rematch',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int))?'error';
+ x:=public.fz_private_group_action(d,'rematch_vote',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'ready',true));state:=x->'room';
+ rev:=(state->>'revision')::int;
+ x:=public.fz_private_group_action(a,'open_rematch',jsonb_build_object('roomId',rid,'revision',rev));state:=x->'room';child:=(state->>'rematchId')::uuid;
+ assert child is not null and child<>rid and state->>'status'='finished' and state->>'winner'='1';
+ x:=public.fz_private_group_action(a,'open_rematch',jsonb_build_object('roomId',rid,'revision',rev));assert (x->'room'->>'rematchId')::uuid=child;
+ assert (select count(*) from fanzeno_group_private.rooms where rematch_of=rid)=1;
+ assert public.fz_private_group_action(e,'read',jsonb_build_object('roomId',child))?'error';
+ x:=public.fz_private_group_action(b,'read',jsonb_build_object('roomId',child));state:=x->'room';
+ assert state->>'lockedRoster'='true' and state->>'startingSeat'='2' and state->'seats'='["seated","seated","seated","seated"]'::jsonb;
+ assert state->'board'=to_jsonb(array_fill(0,array[16])) and state->'question'='null'::jsonb;
+ assert not exists(select 1 from fanzeno_group_private.receipts where room_id=child);
+ assert public.fz_private_group_action(a,'invite',jsonb_build_object('roomId',child,'revision',(state->>'revision')::int))?'error';
+ assert public.fz_private_group_action(a,'start',jsonb_build_object('roomId',child,'revision',(state->>'revision')::int))?'error';
+ foreach player in array array[a,b,c,d] loop
+  x:=public.fz_private_group_action(player,'ready',jsonb_build_object('roomId',child,'revision',(state->>'revision')::int,'ready',true));state:=x->'room';
+ end loop;
+ x:=public.fz_private_group_action(a,'start',jsonb_build_object('roomId',child,'revision',(state->>'revision')::int));state:=x->'room';
+ assert state->>'activeSeat'='2' and state->>'status'='active';
+ update fanzeno_group_private.rooms set board=array[0,0,0,0,55,57,57,57,0,0,0,0,0,0,0,0] where id=child;
+ x:=public.fz_private_group_action(b,'reserve',jsonb_build_object('roomId',child,'revision',(state->>'revision')::int,'target',0,'stride',5));state:=x->'room';
+ x:=public.fz_private_group_action(b,'answer',jsonb_build_object('roomId',child,'revision',(state->>'revision')::int,'reservation',state->'question'->>'reservation','choice','Alpha'));state:=x->'room';
+ assert state->>'winner'='2' and state->>'status'='finished';
+ assert (select winner=1 and status='finished' from fanzeno_group_private.rooms where id=original);
+ -- A fixture for the same members in a different seating order; one other
+ -- group with a different member must not affect the rivalry.
+ insert into fanzeno_group_private.rooms(host_id,request_id,mode,sport_id,difficulty,capacity,roster,ready,forfeited,board,status,winner,reason,finished_at,expires_at)
+ values(b,gen_random_uuid(),'snakes-race',sport,2,4,array[b,d,a,c],array[true,true,true,true],array[false,false,false,false],array[100,0,0,0],'finished',1,'race_finish',clock_timestamp(),clock_timestamp()-interval '1 second'),
+ (a,gen_random_uuid(),'snakes-race',sport,2,4,array[a,b,c,e],array[true,true,true,true],array[false,false,false,false],array[100,0,0,0],'finished',1,'race_finish',clock_timestamp(),clock_timestamp()-interval '1 second');
+ update fanzeno_group_private.rooms set expires_at=clock_timestamp()-interval '1 second' where id=original;
+ x:=public.fz_private_group_action(a,'rivalry',jsonb_build_object('roomId',original));
+ assert x->'rivalry'->>'matches'='3' and x->'rivalry'->'seats'->0->>'wins'='1' and x->'rivalry'->'seats'->1->>'wins'='2';
+ assert x->'rivalry'->'seats'->2->>'forfeits'='1' and not ((x->'rivalry')?'roster');
+ assert public.fz_private_group_action(e,'rivalry',jsonb_build_object('roomId',original))?'error';
+ assert public.fz_private_group_action(a,'read',jsonb_build_object('roomId',original))?'error';
  -- Free three-seat Snakes group. A decline invalidates the applicant and rotates the code.
  x:=public.fz_private_group_action(b,'create',jsonb_build_object('capacity',3,'mode','snakes-race','sportId',sport,'difficulty',2,'requestId',gen_random_uuid()));state:=x->'room';rid:=(state->>'id')::uuid;
  assert jsonb_array_length(state->'board')=3;

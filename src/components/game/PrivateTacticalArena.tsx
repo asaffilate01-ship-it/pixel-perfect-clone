@@ -6,9 +6,11 @@ import {Button} from "@/components/ui/button";
 import {TacticalBoard} from "@/components/game/TacticalBoard";
 import {PrivateRaceBoard} from "@/components/game/PrivateRaceBoard";
 import {PrivateRivalry} from "@/components/game/PrivateRivalry";
+import {MatchFriendRequest} from "@/components/game/PrivateConnections";
 import {useEntitlements} from "@/lib/entitlements";
 import type {TacticalToken} from "@/lib/tacticalBoard";
 import {PrivateInviteQr} from "@/components/game/PrivateInviteQr";
+import {issueRoomInvite,retainRoomInvite,visibleRoomInvite,type RoomInviteLease} from "@/lib/roomInviteLease";
 import {PrivateMatchHistory} from "@/components/game/PrivateMatchHistory";
 import {useAuth} from "@/hooks/useAuth";
 import {fetchSports,DIFFICULTIES} from "@/lib/fanzeno";
@@ -38,7 +40,7 @@ function TacticalSession({initialInvite,onInviteConsumed}:{initialInvite:string;
  const [difficulty,setDifficulty]=useState(2);
  const [join,setJoin]=useState(initialInvite);
  useEffect(()=>{if(initialInvite)setJoin(initialInvite);},[initialInvite]);
- const [invite,setInvite]=useState("");
+ const [issuedInvite,setIssuedInvite]=useState<RoomInviteLease|null>(null);
  const [room,setRoom]=useState<TacticalRoom|null>(null);
  const [rooms,setRooms]=useState<TacticalRoom[]>([]);
  const [busy,setBusy]=useState(false);
@@ -57,19 +59,19 @@ function TacticalSession({initialInvite,onInviteConsumed}:{initialInvite:string;
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{const tick=()=>setNow(Date.now());tick();const t=window.setInterval(tick,1000);return()=>clearInterval(t);},[]);
  const accept=(result:TacticalResponse)=>{
-   if(result.error){setError(result.error);return false;}
+   if(result.error){setIssuedInvite(null);setManualLink("");setError(result.error);return false;}
    setConnectionLost(false);setLastSync(Date.now());
    if(result.rooms)setRooms(result.rooms);
-   if(result.left){setRoom(null);setInvite("");setManualLink("");setNotice("Join request withdrawn.");}
-   if(result.room){const next=result.room;setServerOffset(Date.parse(next.serverNow)-Date.now());setRoom(current=>current?.id===next.id&&current.revision>next.revision?current:next);if(next.status!=="lobby"||next.hasGuest){setInvite("");setManualLink("");}}
-   if(result.invite){setInvite(result.invite);setManualLink("");}
+   if(result.left){setRoom(null);setIssuedInvite(null);setManualLink("");setNotice("Join request withdrawn.");}
+   if(result.room){const next=result.room;setServerOffset(Date.parse(next.serverNow)-Date.now());setRoom(current=>current?.id===next.id&&current.revision>next.revision?current:next);setIssuedInvite(old=>retainRoomInvite(old,next,next.seat===1&&next.status==="lobby"&&!next.hasGuest));}
+   if(result.invite&&result.room){setIssuedInvite(issueRoomInvite(result.room,result.invite));setManualLink("");}
    if(typeof result.correct==="boolean")setNotice(result.correct?(result.duplicate?"Correct answer already recorded.":"Correct · move confirmed."):(result.duplicate?"Answer already recorded.":"No movement · turn completed."));
    setError("");return true;
  };
  const run=async(action:TacticalAction)=>{
    if(gate.current)return false;gate.current=true;requestEpoch.current++;setBusy(true);setError("");
    try{const result=await privateTacticalAction({data:action});return alive.current&&accept(result);}
-   catch{if(alive.current){setConnectionLost(true);setError("Connection interrupted. Refresh your rooms before retrying; a submitted answer may already be recorded.");}return false;}
+   catch{if(alive.current){setIssuedInvite(null);setManualLink("");setConnectionLost(true);setError("Connection interrupted. Refresh your rooms before retrying; a submitted answer may already be recorded.");}return false;}
    finally{gate.current=false;if(alive.current)setBusy(false);}
  };
  const roomId=room?.id,status=room?.status;
@@ -80,7 +82,7 @@ function TacticalSession({initialInvite,onInviteConsumed}:{initialInvite:string;
    const poll=async()=>{
      if(gate.current||polling.current||document.visibilityState==="hidden")return;polling.current=true;const epoch=requestEpoch.current;
      const valid=()=>!stopped&&alive.current&&!gate.current&&epoch===requestEpoch.current;
-     try{const result=await privateTacticalAction({data:{action:"read",roomId}});if(valid()){if(result.room){const next=result.room;setRoom(current=>current?.id===roomId&&current.revision<=next.revision?next:current);setServerOffset(Date.parse(next.serverNow)-Date.now());setLastSync(Date.now());setConnectionLost(false);if(next.status!=="lobby"||next.hasGuest){setInvite("");setManualLink("");}}else if(result.error){setConnectionLost(true);setError(result.error);}}}
+     try{const result=await privateTacticalAction({data:{action:"read",roomId}});if(valid()){if(result.room){const next=result.room;setRoom(current=>current?.id===roomId&&current.revision<=next.revision?next:current);setServerOffset(Date.parse(next.serverNow)-Date.now());setLastSync(Date.now());setConnectionLost(false);setIssuedInvite(old=>retainRoomInvite(old,next,next.seat===1&&next.status==="lobby"&&!next.hasGuest));}else if(result.error){setConnectionLost(true);setError(result.error);}}}
      catch{if(valid()){setConnectionLost(true);setError("Room connection interrupted. The server clock continues; retry when connected.");}}
      finally{polling.current=false;}
    };
@@ -90,16 +92,18 @@ function TacticalSession({initialInvite,onInviteConsumed}:{initialInvite:string;
    if(!selectedSport||hostLocked)return;
    const key=[mode,selectedSport,difficulty].join(":");
    if(request.current?.key!==key)request.current={key,id:crypto.randomUUID()};
-   setNotice("");setInvite("");
+   setNotice("");setIssuedInvite(null);
    if(await run({action:"create",mode,sportId:selectedSport,difficulty,requestId:request.current.id}))request.current=null;
  };
- const joinRoom=async()=>{const token=parseTacticalInvite(join,window.location.origin);if(!token){setError("Paste a valid invitation code or a FANZENO private invitation link.");return;}setNotice("");setInvite("");if(await run({action:"join",invite:token})){setJoin("");onInviteConsumed();}};
- const copy=async()=>{try{await navigator.clipboard.writeText(invite);setNotice("Invitation copied. Share it privately with your opponent.");}catch{setNotice("Select the invitation above and copy it manually.");}};
- const shareLink=async()=>{const url=tacticalInviteLink(window.location.origin,invite);if(!url)return;
+ const joinRoom=async()=>{const token=parseTacticalInvite(join,window.location.origin);if(!token){setError("Paste a valid invitation code or a FANZENO private invitation link.");return;}setNotice("");setIssuedInvite(null);if(await run({action:"join",invite:token})){setJoin("");onInviteConsumed();}};
+ const invite=visibleRoomInvite(issuedInvite,room,!!room&&room.seat===1&&room.status==="lobby"&&!room.hasGuest&&!busy&&!connectionLost,room?.expiresAt??null,now>0?now+serverOffset:NaN);
+ const currentInvite=()=>visibleRoomInvite(issuedInvite,room,!!room&&room.seat===1&&room.status==="lobby"&&!room.hasGuest&&!gate.current&&!connectionLost,room?.expiresAt??null,Date.now()+serverOffset);
+ const copy=async()=>{const token=currentInvite();if(!token)return;try{await navigator.clipboard.writeText(token);setNotice("Invitation copied. Share it privately with your opponent.");}catch{setNotice("Select the invitation above and copy it manually.");}};
+ const shareLink=async()=>{const url=tacticalInviteLink(window.location.origin,currentInvite());if(!url)return;
    if(navigator.share){try{await navigator.share({title:"FANZENO private match",url});return;}catch(e){if(e instanceof Error&&e.name==="AbortError")return;}}
    try{await navigator.clipboard.writeText(url);setNotice("Private invitation link copied. Share only with your chosen opponent.");}catch{setManualLink(url);setNotice("Copy the private link below.");}
  };
- const close=()=>{requestEpoch.current++;setRoom(null);setInvite("");setManualLink("");setNotice("");setError("");setConnectionLost(false);setLeaving(false);void run({action:"list"});};
+ const close=()=>{requestEpoch.current++;setRoom(null);setIssuedInvite(null);setManualLink("");setNotice("");setError("");setConnectionLost(false);setLeaving(false);void run({action:"list"});};
  const timeLeft=tacticalSecondsLeft(room?.deadline??null,serverOffset,now);
  const canMove=!!room&&room.status==="active"&&room.seat===room.activeSeat&&timeLeft>0&&!busy&&!connectionLost;
  const roomAction=(action:"read"|"rotate"|"leave")=>{if(room)void run({action,roomId:room.id});};
@@ -122,13 +126,13 @@ function TacticalSession({initialInvite,onInviteConsumed}:{initialInvite:string;
    <Button className="w-full min-h-11" disabled={busy||!selectedSport||hostLocked} onClick={()=>void create()}>Create private room</Button>
    </div>
    <div className="game-card space-y-3 p-4"><h3 className="flex items-center gap-2 text-xl"><Users className="size-5 text-gold" aria-hidden/>Join a friend</h3><p className="text-xs text-muted-foreground">Ask the host for their private, one-use invitation. Both players need separate signed-in accounts.</p><label className="block text-sm">Private invitation code or link<input autoComplete="off" spellCheck={false} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 font-mono text-base" value={join} disabled={busy} maxLength={600} onChange={e=>setJoin(e.target.value)} /></label><Button className="w-full min-h-11" disabled={busy||!join.trim()} onClick={()=>void joinRoom()}>Request to join</Button></div>
- </div><div className="game-card p-4"><div className="flex items-center justify-between gap-2"><h3 className="text-xl">Your private rooms</h3><Button variant="outline" disabled={busy} onClick={()=>void run({action:"list"})}><RefreshCw className="size-4" aria-hidden/> Find rooms</Button></div><p className="mt-1 text-xs text-muted-foreground">Recover a match after refreshing or changing devices.</p>{rooms.map(r=><Button key={r.id} variant="outline" className="mt-2 w-full justify-between" disabled={busy} onClick={()=>{setInvite("");setNotice("");void run({action:"read",roomId:r.id});}}>{PRIVATE_GAME_NAMES[r.mode]} · {r.status}<span>Open</span></Button>)}</div><PrivateMatchHistory/></>:<>
+ </div><div className="game-card p-4"><div className="flex items-center justify-between gap-2"><h3 className="text-xl">Your private rooms</h3><Button variant="outline" disabled={busy} onClick={()=>void run({action:"list"})}><RefreshCw className="size-4" aria-hidden/> Find rooms</Button></div><p className="mt-1 text-xs text-muted-foreground">Recover a match after refreshing or changing devices.</p>{rooms.map(r=><Button key={r.id} variant="outline" className="mt-2 w-full justify-between" disabled={busy} onClick={()=>{setIssuedInvite(null);setNotice("");void run({action:"read",roomId:r.id});}}>{PRIVATE_GAME_NAMES[r.mode]} · {r.status}<span>Open</span></Button>)}</div><PrivateMatchHistory/></>:<>
  <div className="rounded-2xl border border-border bg-background/60 p-4">
    <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">Private · Unranked</p><h3 className="text-2xl">{PRIVATE_GAME_NAMES[room.mode]}</h3><p className="mt-1 text-xs text-muted-foreground">Player {room.seat} · Turn {room.turn} · {connectionLost?"Reconnecting":lastSync&&now-lastSync<10000?"Synced":"Refresh available"}</p></div><Button variant="outline" disabled={busy} onClick={()=>roomAction("read")}><RefreshCw className="size-4" aria-hidden/>Refresh</Button></div>
    {room.status==="lobby"?<div className="mt-4 space-y-4">
    {room.hasGuest?<div className="rounded-2xl border border-primary/30 bg-primary/5 p-4"><p className="eyebrow">{room.seat===1?"Join request":"Awaiting host approval"}</p><h4 className="mt-2 text-2xl">{room.seat===1?"Confirm your opponent":"Share your confirmation code"}</h4><p className="mt-2 text-sm text-muted-foreground">{room.seat===1?"Ask your intended opponent to read you this code on a trusted channel before accepting.":"Read this code to the host privately. The game starts only after they approve."}</p><p className="mt-3 rounded-xl border border-border bg-background p-3 text-center font-mono text-3xl font-bold tracking-widest">{room.approvalCode}</p><div className="mt-3 flex flex-wrap gap-2">{room.seat===1?<><Button disabled={busy||connectionLost} onClick={()=>reviewJoin("approve")}><Check className="size-4" aria-hidden/>Approve and start</Button><Button variant="outline" disabled={busy||connectionLost} onClick={()=>reviewJoin("decline")}>Decline</Button></>:<Button variant="outline" disabled={busy||connectionLost} onClick={()=>reviewJoin("withdraw")}>Withdraw request</Button>}</div></div>:<>
     <p className="flex items-center gap-2 text-sm" role="status"><Radio className="size-4 text-primary" aria-hidden/> Waiting for a join request</p>
-    {invite&&<><label className="block text-xs">One-use invitation · expires within 30 minutes<input className="mt-1 w-full rounded-xl border border-border bg-background p-3 font-mono text-sm" readOnly value={invite} onFocus={e=>e.currentTarget.select()}/></label><div className="flex flex-wrap gap-2"><Button onClick={()=>void shareLink()}><Share2 className="size-4" aria-hidden/>Share private link</Button><Button variant="outline" onClick={()=>void copy()}><Copy className="size-4" aria-hidden/>Copy code</Button></div><PrivateInviteQr key={invite} token={invite}/>{manualLink&&<label className="block text-xs">Private link<input readOnly value={manualLink} onFocus={e=>e.currentTarget.select()} className="mt-1 w-full rounded-xl border border-border bg-background p-3 text-sm"/></label>}</>}
+    {invite&&<><label className="block text-xs">One-use invitation · expires within 30 minutes<input className="mt-1 w-full rounded-xl border border-border bg-background p-3 font-mono text-sm" readOnly value={invite} onFocus={e=>e.currentTarget.select()}/></label><div className="flex flex-wrap gap-2"><Button onClick={()=>void shareLink()}><Share2 className="size-4" aria-hidden/>Share private link</Button><Button variant="outline" onClick={()=>void copy()}><Copy className="size-4" aria-hidden/>Copy code</Button></div><PrivateInviteQr key={invite} token={invite}/>{manualLink&&manualLink.endsWith("#fz-invite="+invite)&&<label className="block text-xs">Private link<input readOnly value={manualLink} onFocus={e=>e.currentTarget.select()} className="mt-1 w-full rounded-xl border border-border bg-background p-3 text-sm"/></label>}</>}
     <Button variant="outline" disabled={busy||connectionLost} onClick={()=>roomAction("rotate")}><Link2 className="size-4" aria-hidden/>Generate new invitation</Button><p className="text-xs text-muted-foreground">New invitations revoke old ones. A guest must request access and be approved before the match starts.</p></>}
    </div>:<>
    <div className="mt-4 grid grid-cols-3 gap-2 text-center">{[1,2].map(seat=><div key={seat} className={`rounded-xl border p-2 ${room.status==="active"&&room.activeSeat===seat?"border-primary bg-primary/10":"border-border"}`}><span className="text-xs text-muted-foreground">{seat===room.seat?"You":"Opponent"}</span><p className="font-bold">Player {seat}</p></div>)}<div className="rounded-xl border border-border p-2"><span className="text-xs text-muted-foreground">Turn timer</span><p className="font-mono font-bold tabular-nums">{room.status==="active"?timeLeft+"s":"—"}</p></div></div>
@@ -140,6 +144,7 @@ function TacticalSession({initialInvite,onInviteConsumed}:{initialInvite:string;
     </div>
    </div></>}
    {room.hasGuest&&room.status==="finished"&&room.reason!=="cancelled"&&<PrivateRivalry key={room.id} roomId={room.id} revision={room.revision}/>}
+   {room.hasGuest&&room.status==="finished"&&room.reason!==null&&room.reason!=="cancelled"&&<MatchFriendRequest kind="tactical" roomId={room.id} seat={room.seat} capacity={2}/> }
    <div className="mt-4 flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={close}>Back to rooms</Button>{room.status!=="finished"&&!(room.status==="lobby"&&room.seat===2)&&(leaving?<><Button variant="destructive" disabled={busy} onClick={()=>{setLeaving(false);roomAction("leave");}}>Confirm {room.status==="lobby"?"cancel":"resign"}</Button><Button variant="outline" onClick={()=>setLeaving(false)}>Keep playing</Button></>:<Button variant="ghost" disabled={busy} onClick={()=>setLeaving(true)}>{room.status==="lobby"?"Cancel room":"Resign"}</Button>)}</div>
  </div></>}
  </div>;

@@ -1,8 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {groupActionSchema,groupRoomSchema,groupResponseSchema,canGroupStart,canGroupReserve,groupEnabled,groupInviteFromHash,groupInviteLink,parseGroupInvite,canSubmitGridCell,groupSecondsLeft,groupHistorySchema,groupHistorySummary} from "../src/lib/groupRace.ts";
+import {groupActionSchema,groupRoomSchema,groupResponseSchema,canGroupStart,canGroupReserve,groupEnabled,groupInviteFromHash,groupInviteLink,parseGroupInvite,canSubmitGridCell,groupSecondsLeft,groupHistorySchema,groupHistorySummary,canGroupRematch,canOpenGroupRematch,groupRematchCount,groupRivalrySchema} from "../src/lib/groupRace.ts";
 const id="00000000-0000-4000-8000-000000000001";
-const base={id,mode:"ludo-four",sportId:id,difficulty:2,capacity:4,status:"active",board:Array(16).fill(0),seat:1,activeSeat:1,revision:4,turn:1,deadline:"2026-12-10T10:00:00+00:00",serverNow:"2026-12-10T09:59:30+00:00",expiresAt:"2026-12-10T15:00:00+00:00",winner:null,reason:null,seats:["ready","ready","ready","ready"],hasPending:false,hasInvite:false,inviteExpires:null,approvalCode:null,question:null};
+const base={id,mode:"ludo-four",sportId:id,difficulty:2,capacity:4,status:"active",board:Array(16).fill(0),seat:1,activeSeat:1,revision:4,turn:1,deadline:"2026-12-10T10:00:00+00:00",serverNow:"2026-12-10T09:59:30+00:00",expiresAt:"2026-12-10T15:00:00+00:00",winner:null,reason:null,seats:["ready","ready","ready","ready"],hasPending:false,hasInvite:false,inviteExpires:null,approvalCode:null,question:null,startingSeat:1,lockedRoster:false,rematchId:null,rematchVotes:[false,false,false,false]};
 test("group protocol rejects client-owned identity, position and correctness",()=>{
  for(const flag of [undefined,"true","ENABLED","disabled"])assert.equal(groupEnabled(flag),false);
  assert.equal(groupEnabled("enabled"),true);
@@ -38,7 +38,7 @@ test("four-seat race state and reserved question must belong to the active seat"
  assert.equal(groupRoomSchema.safeParse({...parsed,seat:2}).success,false);
  assert.equal(groupRoomSchema.safeParse({...base,seats:["forfeited","ready","ready","ready"]}).success,false);
  assert.equal(groupRoomSchema.safeParse({...base,seats:["ready","forfeited","forfeited","forfeited"]}).success,false);
- const snakes=groupRoomSchema.parse({...base,mode:"snakes-race",capacity:3,board:[95,34,0],seats:["ready","ready","ready"]});
+ const snakes=groupRoomSchema.parse({...base,mode:"snakes-race",capacity:3,board:[95,34,0],seats:["ready","ready","ready"],rematchVotes:[false,false,false]});
  assert.equal(canGroupReserve(snakes,0,5),true);
  assert.equal(canGroupReserve(snakes,1,5),false);
  assert.equal(groupResponseSchema.safeParse({rooms:[snakes],invite:"bad"}).success,false);
@@ -57,7 +57,7 @@ test("group invitation fragments remain separate from two-player tactical invite
 
 test("Daily 9 presents only own nine cells and aggregate seat scores",()=>{
  const grid={id,date:"2026-12-10",rows:["Row A","Row B","Row C"],cols:["Column A","Column B","Column C"]};
- const daily={...base,mode:"daily-grid",capacity:3,seat:2,board:[2,1,0,0,0,0,0,0,0],seats:["ready","ready","ready"],grid,scores:[{correct:3,attempted:4},{correct:1,attempted:2},{correct:0,attempted:0}]};
+ const daily={...base,mode:"daily-grid",capacity:3,seat:2,board:[2,1,0,0,0,0,0,0,0],rematchVotes:[false,false,false],seats:["ready","ready","ready"],grid,scores:[{correct:3,attempted:4},{correct:1,attempted:2},{correct:0,attempted:0}]};
  const parsed=groupRoomSchema.parse({...daily,grid_keys:[id],roster:[id]});
  assert.equal("grid_keys" in parsed,false);
  assert.equal("roster" in parsed,false);
@@ -85,4 +85,28 @@ test("shared countdown and private history are bounded and exclude non-grid scor
  assert.equal(groupHistorySchema.safeParse({...entry,mode:"ludo-four"}).success,false);
  assert.equal(groupHistorySchema.safeParse({...entry,reason:"cancelled"}).success,false);
  assert.deepEqual(groupHistorySummary([entry,{...entry,outcome:"win"},{...entry,outcome:"loss"}]),{wins:1,losses:1,draws:1});
+});
+
+test("group rematch requires every original seat to consent and only the host may open a lobby",()=>{
+ const finished={...base,status:"finished",reason:"race_finish",winner:1,deadline:null};
+ const ready=groupRoomSchema.parse({...finished,rematchVotes:[true,true,true,true]});
+ assert.equal(canGroupRematch(ready),true);
+ assert.equal(canOpenGroupRematch(ready),true);
+ assert.equal(groupRematchCount(ready),4);
+ assert.equal(canOpenGroupRematch(groupRoomSchema.parse({...ready,seat:2})),false);
+ assert.equal(canOpenGroupRematch(groupRoomSchema.parse({...ready,rematchVotes:[true,true,false,true]})),false);
+ assert.equal(groupRoomSchema.safeParse({...ready,rematchId:id,rematchVotes:[true,false,true,true]}).success,false);
+ assert.equal(canOpenGroupRematch(groupRoomSchema.parse({...ready,rematchId:id})),false);
+ assert.equal(groupRoomSchema.safeParse({...base,rematchVotes:[true,false,false,false]}).success,false);
+ assert.equal(groupRoomSchema.safeParse({...base,status:"lobby",deadline:null,lockedRoster:true,seats:["ready","open","ready","ready"]}).success,false);
+ assert.equal(groupActionSchema.safeParse({action:"rematch_vote",roomId:id,revision:4,ready:true,seat:2}).success,false);
+ assert.equal(groupActionSchema.safeParse({action:"open_rematch",roomId:id,revision:4}).success,true);
+});
+test("rivalry totals identify the caller seat without exposing account identifiers",()=>{
+ const data={yourSeat:2,matches:3,draws:1,seats:[{seat:1,wins:1,forfeits:0},{seat:2,wins:1,forfeits:1}]};
+ assert.deepEqual(groupRivalrySchema.parse({...data,roster:[id],seats:data.seats.map(s=>({...s,accountId:id}))}),data);
+ assert.equal(groupRivalrySchema.safeParse({...data,yourSeat:3}).success,false);
+ assert.equal(groupRivalrySchema.safeParse({...data,draws:2}).success,false);
+ assert.equal(groupRivalrySchema.safeParse({...data,seats:[{seat:2,wins:1,forfeits:0},{seat:1,wins:1,forfeits:1}]}).success,false);
+ assert.equal(groupActionSchema.safeParse({action:"rivalry",roomId:id,opponentId:id}).success,false);
 });
