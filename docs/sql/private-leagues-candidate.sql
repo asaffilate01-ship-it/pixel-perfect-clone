@@ -74,7 +74,7 @@ language sql immutable security invoker set search_path=pg_catalog,pg_temp as $$
 $$;
 
 create function fanzeno_leagues_private.snapshot(sid uuid,who uuid) returns jsonb
-language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
+language sql volatile security invoker set search_path=pg_catalog,pg_temp as $$
  select jsonb_build_object('id',s.id,'format',s.format,'sportId',s.sport_id,'difficulty',s.difficulty,
  'state',s.state,'revision',s.revision,'owner',c.owner=who,'rosterCurrent',fanzeno_leagues_private.roster_current(s.id,s.club_id),
  'players',(select jsonb_agg(jsonb_build_object('id',p.member_id,'nickname',coalesce(m.nickname,'Former member'),
@@ -82,7 +82,7 @@ language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
  from fanzeno_leagues_private.players p left join fanzeno_clubs_private.members m on m.id=p.member_id and m.club_id=s.club_id and m.actor=p.actor where p.season_id=s.id),
  'fixtures',(select coalesce(jsonb_agg(jsonb_build_object('id',f.id,'round',f.round_no,'home',f.home_member,'away',f.away_member,
  'linked',f.room_id is not null,'roomId',case when viewer.member_id in (f.home_member,f.away_member) then f.room_id else null end,
- 'outcome',f.outcome,'attempt',f.attempt,'roomState',fanzeno_leagues_private.fixture_state(f,s,rm,h.actor,a.actor,statement_timestamp()),
+ 'outcome',f.outcome,'attempt',f.attempt,'roomState',fanzeno_leagues_private.fixture_state(f,s,rm,h.actor,a.actor,clock_timestamp()),
  'retryVotes',jsonb_build_array(f.home_retry,f.away_retry)) order by f.round_no,f.match_no),'[]'::jsonb)
  from fanzeno_leagues_private.fixtures f
  join fanzeno_leagues_private.players h on h.season_id=f.season_id and h.member_id=f.home_member
