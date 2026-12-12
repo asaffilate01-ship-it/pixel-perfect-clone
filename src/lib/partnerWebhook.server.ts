@@ -3,7 +3,7 @@ import {z} from "zod";
 import type {PartnerResultEvent} from "./partnerResultPolicy.ts";
 
 const uuid=z.string().length(36).regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-const keyId=z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
+const keyId=z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).refine(v=>!/[\r\n]/.test(v));
 const iso=z.string().length(24).refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v);
 const eventSchema=z.object({
  version:z.literal(1),type:z.literal("game.result.finalized"),id:z.string().length(73),

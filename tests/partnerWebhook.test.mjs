@@ -18,6 +18,7 @@ test("tampered bytes, stale timestamps, altered scope and key rotation mismatch 
  const signed=signPartnerWebhook(event,ctx,now);
  for(const bad of [{...signed,body:new TextEncoder().encode(JSON.stringify({...event,data:{...event.data,outcome:"loss"}}))},{...signed,signature:"v1="+"f".repeat(64)},{...signed,signature:signed.signature+"\n"},{...signed,timestamp:"0"+signed.timestamp},{...signed,timestamp:signed.timestamp+"\n"},{...signed,keyId:"test-key-2"},{...signed,body:new Uint8Array(PARTNER_WEBHOOK_MAX_BYTES+1)}])
  assert.equal(verifyPartnerWebhook(bad,ctx,now),null);
+ assert.equal(signPartnerWebhook(event,{...ctx,keyId:"test-key\n"},now),null);
  for(const c of [{...ctx,tenantId:id(8)},{...ctx,integrationId:id(8)},{...ctx,keyId:"test-key-2"},{...ctx,secret:new Uint8Array(32).fill(9)},{...ctx,secret:new Uint8Array(31)}])assert.equal(verifyPartnerWebhook(signed,c,now),null);
  for(const at of [now-301000,now+301000,NaN])assert.equal(verifyPartnerWebhook(signed,ctx,at),null);
  assert.deepEqual(verifyPartnerWebhook(signed,ctx,now+300000),event);

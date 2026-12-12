@@ -109,5 +109,62 @@ begin
  args:=jsonb_build_object('clubId',cid,'seasonId',sid,'revision',0);
  assert public.fz_private_league_action(a,'activate',args)?'error';
  x:=public.fz_private_league_action(a,'cancel',args);assert x->'season'->>'state'='cancelled';
+ -- Cancelled lobby cannot be settled, and member withdrawal closes the new season.
+ x:=public.fz_private_league_action(a,'create',jsonb_build_object('clubId',cid,'requestId',gen_random_uuid(),'format','single','sportId',sport,'difficulty',2));
+ sid:=(x->'season'->>'id')::uuid;
+ args:=jsonb_build_object('clubId',cid,'seasonId',sid,'revision',0);
+ x:=public.fz_private_league_action(a,'consent',args||'{"consented":true}');
+ x:=public.fz_private_league_action(b,'consent',args||'{"revision":1,"consented":true}');
+ x:=public.fz_private_league_action(a,'activate',args||'{"revision":2}');
+ assert x->'season'->>'state'='active';
+ select g.* into f from fanzeno_leagues_private.fixtures g where g.season_id=sid;
+ fid:=f.id;
+ select p.actor into h from fanzeno_leagues_private.players p where p.season_id=sid and p.member_id=f.home_member;
+ select p.actor into aw from fanzeno_leagues_private.players p where p.season_id=sid and p.member_id=f.away_member;
+ args:=args||jsonb_build_object('fixtureId',fid,'revision',3);
+ x:=public.fz_private_league_action(h,'launch',args);
+ select g.room_id into rid from fanzeno_leagues_private.fixtures g where g.id=fid;
+ x:=public.fz_private_group_action(h,'leave',jsonb_build_object('roomId',rid,'revision',0));
+ assert x->'room'->>'reason'='cancelled';
+ assert public.fz_private_league_action(h,'settle',args||'{"revision":4}')?'error';
+ assert exists(select 1 from fanzeno_leagues_private.fixtures g where g.id=fid and g.outcome is null);
+ x:=public.fz_private_league_action(b,'withdraw',args||'{"revision":4}');
+ assert x->'season'->>'state'='cancelled';
 end $league$;
+-- Independently check fixture cardinality and pair uniqueness for every supported roster size.
+do $sizes$
+declare n int; owner_actor uuid; cid uuid; sid uuid; req uuid; s jsonb; actor_id uuid; rv int; fmt text; expected int; fixture_count int; pair_count int; round_count int;
+ sport uuid:='00000000-0000-4000-8000-000000000010';
+begin
+ for n in 2..16 loop
+  foreach fmt in array array['single','double'] loop
+   owner_actor:=gen_random_uuid();
+   insert into fanzeno_clubs_private.clubs(owner,request_id,name,created_at,updated_at)
+    values(owner_actor,gen_random_uuid(),'Size test',clock_timestamp(),clock_timestamp()) returning id into cid;
+   insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at)
+    values(cid,owner_actor,'Host',clock_timestamp());
+   insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at)
+    select cid,gen_random_uuid(),'Player '||i,clock_timestamp() from generate_series(2,n) i;
+   req:=gen_random_uuid();
+   s:=public.fz_private_league_action(owner_actor,'create',jsonb_build_object('clubId',cid,'requestId',req,'format',fmt,'sportId',sport,'difficulty',2))->'season';
+   sid:=(s->>'id')::uuid;rv:=0;
+   assert jsonb_array_length(s->'players')=n;
+   for actor_id in select p.actor from fanzeno_leagues_private.players p where p.season_id=sid order by p.ordinal loop
+    s:=public.fz_private_league_action(actor_id,'consent',jsonb_build_object('clubId',cid,'seasonId',sid,'revision',rv,'consented',true))->'season';
+    rv:=(s->>'revision')::int;
+   end loop;
+   s:=public.fz_private_league_action(owner_actor,'activate',jsonb_build_object('clubId',cid,'seasonId',sid,'revision',rv))->'season';
+   assert s->>'state'='active';
+   expected:=case when fmt='single' then n*(n-1)/2 else n*(n-1) end;
+   select count(*),count(distinct (least(g.home_member,g.away_member),greatest(g.home_member,g.away_member))),count(distinct g.round_no)
+    into fixture_count,pair_count,round_count from fanzeno_leagues_private.fixtures g where g.season_id=sid;
+   assert fixture_count=expected and pair_count=n*(n-1)/2;
+   assert round_count=(case when n%2=1 then n else n-1 end)*(case when fmt='single' then 1 else 2 end);
+   assert not exists(select 1 from (
+    select g.round_no,g.home_member participant from fanzeno_leagues_private.fixtures g where g.season_id=sid
+    union all select g.round_no,g.away_member from fanzeno_leagues_private.fixtures g where g.season_id=sid
+   ) q group by q.round_no,q.participant having count(*)>1);
+  end loop;
+ end loop;
+end $sizes$;
 rollback;
