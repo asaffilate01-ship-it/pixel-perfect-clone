@@ -12,6 +12,7 @@ import { PhotoAvatarStudio } from "@/components/game/PhotoAvatarStudio";
 import { TrainingForm } from "@/components/game/TrainingForm";
 import { ArcadeProgress } from "@/components/game/ArcadeProgress";
 import { CURRENT_RATING_SEASON } from "@/lib/competitiveHub";
+import {ConnectResultPanel} from "@/components/game/ConnectResultPanel";
 
 import {
   DEFAULT_AVATAR_SETTINGS,
@@ -179,6 +180,7 @@ function ProfileDashboard() {
       )}
 
       {user && <ClueHistory userId={user.id} />}
+      {user && <div className="mt-6"><ConnectResultPanel key={user.id} userId={user.id}/></div>}
 
       {(data?.abilities.length ?? 0) > 0 && (
         <>

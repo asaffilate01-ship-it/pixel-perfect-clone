@@ -5,7 +5,7 @@ create schema fanzeno_connect_private;
 revoke all on schema fanzeno_connect_private from public,anon,authenticated;
 grant usage on schema fanzeno_connect_private to service_role;
 create table fanzeno_connect_private.integrations(
- tenant_id uuid not null,integration_id uuid primary key,label text not null check(char_length(btrim(label)) between 1 and 64),
+ tenant_id uuid not null,integration_id uuid primary key,label text not null check(char_length(label) between 1 and 64 and char_length(btrim(label))>0 and label !~ '[[:cntrl:]]'),
  enabled boolean not null default false,result_events boolean not null default false,revoked_at timestamptz,
  unique(tenant_id,integration_id)
 );
@@ -22,11 +22,11 @@ create table fanzeno_connect_private.outbox(
  outcome text not null check(outcome in ('win','loss')),occurred_at timestamptz not null,approved_at timestamptz not null,
  state text not null default 'queued' check(state in ('queued','leased','delivered','cancelled','dead')),
  attempts int not null default 0 check(attempts between 0 and 5),next_at timestamptz not null,
- lease_id uuid,lease_until timestamptz,delivered_at timestamptz,
+ lease_id uuid,lease_until timestamptz,authorized_at timestamptz,delivered_at timestamptz,
  foreign key(tenant_id,integration_id,session_id) references fanzeno_connect_private.sessions(tenant_id,integration_id,id),
  unique(session_id,fixture_id),unique(integration_id,match_ref),
  check((state='leased')=(lease_id is not null and lease_until is not null)),
- check((lease_id is null)=(lease_until is null)),check((state='delivered')=(delivered_at is not null))
+ check((lease_id is null)=(lease_until is null)),check(authorized_at is null or state='leased'),check((state='delivered')=(delivered_at is not null))
 );
 create index connect_delivery_queue on fanzeno_connect_private.outbox(integration_id,state,next_at);
 alter table fanzeno_connect_private.integrations enable row level security;
@@ -94,7 +94,7 @@ begin
  at_time:=clock_timestamp();
  if p_action='revoke' then
   update fanzeno_connect_private.sessions set revoked_at=coalesce(revoked_at,at_time) where id=s.id;
-  update fanzeno_connect_private.outbox set state='cancelled',lease_id=null,lease_until=null
+  update fanzeno_connect_private.outbox set state='cancelled',lease_id=null,lease_until=null,authorized_at=null
    where session_id=s.id and state in ('queued','leased');
   return jsonb_build_object('revoked',true);
  end if;
@@ -128,11 +128,11 @@ begin
    order by ob.next_at,ob.id limit 1 for update;
   if not found then return null;end if;
   if not fanzeno_connect_private.eligible(o,at_time) then
-   update fanzeno_connect_private.outbox set state='cancelled',lease_id=null,lease_until=null where id=o.id;
+   update fanzeno_connect_private.outbox set state='cancelled',lease_id=null,lease_until=null,authorized_at=null where id=o.id;
   elsif o.attempts>=5 then
-   update fanzeno_connect_private.outbox set state='dead',lease_id=null,lease_until=null where id=o.id;
+   update fanzeno_connect_private.outbox set state='dead',lease_id=null,lease_until=null,authorized_at=null where id=o.id;
   else
-   update fanzeno_connect_private.outbox set state='leased',attempts=attempts+1,lease_id=gen_random_uuid(),lease_until=at_time+interval '60 seconds' where id=o.id returning * into o;
+   update fanzeno_connect_private.outbox set state='leased',attempts=attempts+1,lease_id=gen_random_uuid(),lease_until=at_time+interval '60 seconds',authorized_at=null where id=o.id returning * into o;
    return jsonb_build_object('id',o.id,'leaseId',o.lease_id,'attempt',o.attempts);
   end if;
  end loop;
@@ -152,9 +152,10 @@ begin
  at_time:=clock_timestamp();
  if o.lease_until<=at_time then return null;end if;
  if not fanzeno_connect_private.eligible(o,at_time) then
-  update fanzeno_connect_private.outbox set state='cancelled',lease_id=null,lease_until=null where id=o.id;
+  update fanzeno_connect_private.outbox set state='cancelled',lease_id=null,lease_until=null,authorized_at=null where id=o.id;
   return null;
  end if;
+ update fanzeno_connect_private.outbox set authorized_at=at_time where id=o.id;
  select * into s from fanzeno_connect_private.sessions ss where ss.id=o.session_id;
  return jsonb_build_object('version',1,'type','game.result.finalized','id',o.integration_id::text||':'||o.id::text,
   'tenantId',o.tenant_id,'integrationId',o.integration_id,'occurredAt',to_char(o.occurred_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
@@ -174,13 +175,14 @@ begin
  if not found then return false;end if;
  at_time:=clock_timestamp();
  if o.lease_until<=at_time then return false;end if;
+ if p_success and o.authorized_at is null then return false;end if;
  if p_success then
-  update fanzeno_connect_private.outbox set state='delivered',lease_id=null,lease_until=null,delivered_at=at_time where id=o.id;
+  update fanzeno_connect_private.outbox set state='delivered',lease_id=null,lease_until=null,authorized_at=null,delivered_at=at_time where id=o.id;
  elsif not fanzeno_connect_private.eligible(o,at_time) then
-  update fanzeno_connect_private.outbox set state='cancelled',lease_id=null,lease_until=null where id=o.id;
+  update fanzeno_connect_private.outbox set state='cancelled',lease_id=null,lease_until=null,authorized_at=null where id=o.id;
  else
   update fanzeno_connect_private.outbox set state=case when attempts>=5 then 'dead' else 'queued' end,
-   next_at=at_time+make_interval(secs=>30*power(2,attempts-1)::int),lease_id=null,lease_until=null where id=o.id;
+   next_at=at_time+make_interval(secs=>30*power(2,attempts-1)::int),lease_id=null,lease_until=null,authorized_at=null where id=o.id;
  end if;
  return true;
 end $$;
