@@ -51,13 +51,21 @@ export function roomReturnPath(sport: unknown, difficulty: unknown, code?: strin
   return "/arcade/rooms" + (query.size ? "?" + query.toString() : "");
 }
 
-export type MobileSection = "home" | "arcade" | "compete" | "ranks" | "more";
-export function mobileSection(pathname: string): MobileSection {
+/** Only public navigation anchors are recognised. Never interpret invite tokens as destinations. */
+export function clubAnchor(hash: unknown): "private-clubs" | "private-connections" | undefined {
+  if (hash === "private-clubs" || hash === "#private-clubs") return "private-clubs";
+  if (hash === "private-connections" || hash === "#private-connections") return "private-connections";
+  return undefined;
+}
+
+export type MobileSection = "home" | "arcade" | "compete" | "clubs" | "more";
+export function mobileSection(pathname: string, hash: unknown = ""): MobileSection {
   const path = pathname.replace(/\/+$/, "") || "/";
   const under = (prefix: string) => path === prefix || path.startsWith(prefix + "/");
+  if (path === "/compete" && clubAnchor(hash)) return "clubs";
   if (under("/arcade/rooms") || under("/compete") || under("/competitions")) return "compete";
   if (under("/arcade") || under("/practice")) return "arcade";
-  if (under("/leaderboard")) return "ranks";
+  if (under("/leaderboard")) return "more";
   if (path === "/" || under("/play") || under("/clue") || under("/endless") || under("/modes")) return "home";
   return "more";
 }

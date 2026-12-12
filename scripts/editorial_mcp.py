@@ -137,5 +137,11 @@ async def audit_private_tactical_arena() -> CheckResult:
     return await run_check("--experimental-strip-types", "--test", "tests/tacticalRooms.test.mjs", "tests/localTactical.test.mjs", "tests/tacticalBoard.test.mjs", "tests/editorialDraft.test.mjs", "tests/inviteQr.test.mjs", "tests/localRaceRules.test.mjs", "tests/groupRace.test.mjs", "tests/privateSocial.test.mjs", "tests/friendChallenges.test.mjs", "tests/friendChallengePolicy.test.mjs", "tests/clubPolicy.test.mjs", "tests/privateClubs.test.mjs", "tests/competitionPlan.test.mjs", "tests/roomInviteLease.test.mjs")
 
 
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def audit_competition_and_partner_contracts() -> CheckResult:
+    """Check draft fixture planning, knockout result projection, and tenant-bound event privacy locally. Never publish, send events, or read player accounts."""
+    return await run_check("--experimental-strip-types", "--test", "tests/competitionPlan.test.mjs", "tests/knockoutResults.test.mjs", "tests/partnerResultPolicy.test.mjs", "tests/playerJourney.test.mjs")
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")

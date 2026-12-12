@@ -1,4 +1,5 @@
-import {useRef,useState} from "react";
+import {useEffect,useRef,useState} from "react";
+import {Link} from "@tanstack/react-router";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {RefreshCw,ShieldCheck,Users} from "lucide-react";
 import {Button} from "@/components/ui/button";
@@ -9,18 +10,19 @@ import {validClubName,validClubNickname,type ClubAction,type PrivateClub} from "
 import {ClubCompetitionPlanner} from "@/components/game/ClubCompetitionPlanner";
 const field="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base";
 const clubKey=["private-clubs"];
-export function PrivateClubs(){
+export function PrivateClubs({openOnArrival=false}:{openOnArrival?:boolean}){
  const {user,loading}=useAuth();
  const available=useQuery({queryKey:["private-club-availability"],queryFn:()=>privateClubAvailability(),staleTime:60000});
  return <section id="private-clubs" className="panel stadium-line mt-6 scroll-mt-20 p-4 sm:p-6" aria-label="Private clubs">
   <div className="flex items-start gap-3"><span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-primary/10"><Users className="size-6 text-primary" aria-hidden/></span><div><p className="eyebrow">Play together regularly</p><h2 className="text-2xl font-semibold">Private clubs</h2><p className="mt-1 text-sm text-muted-foreground">Invite friends, manage your roster and plan friendly leagues.</p></div></div>
-  {available.isPending||loading?<p role="status" className="mt-4 text-sm">Checking club availability…</p>:available.isError?<p role="alert" className="mt-4 text-sm">Club availability could not be confirmed. <Button variant="outline" onClick={()=>void available.refetch()}>Retry</Button></p>:!available.data?.enabled?<p className="mt-4 rounded-xl border border-border p-4 text-sm text-muted-foreground">Clubs await backend activation. Existing game modes remain independent.</p>:!user?<p className="mt-4 text-sm">Sign in to use private clubs.</p>:<ClubSession key={user.id} userId={user.id}/>}
+  {available.isPending||loading?<p role="status" className="mt-4 text-sm">Checking club availability…</p>:available.isError?<p role="alert" className="mt-4 text-sm">Club availability could not be confirmed. <Button variant="outline" onClick={()=>void available.refetch()}>Retry</Button></p>:!available.data?.enabled?<p className="mt-4 rounded-xl border border-border p-4 text-sm text-muted-foreground">Clubs await backend activation. Existing game modes remain independent.</p>:!user?<Button asChild className="mt-4 min-h-11"><Link to="/auth" search={{next:"/compete#private-clubs"}}>Sign in to use private clubs</Link></Button>:<ClubSession key={user.id} userId={user.id} openOnArrival={openOnArrival}/>}
  </section>;
 }
-function ClubSession({userId}:{userId:string}){
- const [open,setOpen]=useState(false),[selected,setSelected]=useState<string|null>(null),[name,setName]=useState(""),[nickname,setNickname]=useState("");
+function ClubSession({userId,openOnArrival}:{userId:string;openOnArrival:boolean}){
+ const [open,setOpen]=useState(openOnArrival),[selected,setSelected]=useState<string|null>(null),[name,setName]=useState(""),[nickname,setNickname]=useState("");
  const [join,setJoin]=useState<{id:string;nickname:string}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const gate=useRef(false),request=useRef<{key:string;id:string}|null>(null),client=useQueryClient();
+ useEffect(()=>{if(openOnArrival)setOpen(true);},[openOnArrival]);
  const query=useQuery({queryKey:[...clubKey,userId],enabled:open,gcTime:0,staleTime:0,retry:1,queryFn:async()=>{
   const result=await privateClubAction({data:{action:"list"}});
   if(result.error||!result.clubs||!result.invitations)throw Error("Clubs unavailable");return result;

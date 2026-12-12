@@ -1,26 +1,26 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { Bell, Languages, LogOut, Shield, User } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { useInboxBell } from "@/lib/notifications";
-import { useQuizPrefs } from "@/lib/quizPrefs";
+import { mobileSection } from "@/lib/playerJourney";
 import wordmark from "@/assets/fanzeno-wordmark.png";
 
 const nav = [
-  { to: "/", label: "Play" },
-  { to: "/arcade", label: "Arcade" },
-  { to: "/compete", label: "Compete" },
-  { to: "/clue/$sport", label: "Clue" },
-  { to: "/arcade/rooms", label: "Rooms" },
-  { to: "/competitions", label: "Events" },
-  { to: "/leaderboard", label: "Ranks" },
-  { to: "/upgrade", label: "Pro" },
+  { to: "/", hash: "", label: "Home", section: "home" },
+  { to: "/arcade", hash: "", label: "Games", section: "arcade" },
+  { to: "/compete", hash: "", label: "Arena", section: "compete" },
+  { to: "/compete", hash: "private-clubs", label: "Clubs", section: "clubs" },
+  { to: "/leaderboard", hash: "", label: "Ranks", section: "ranks" },
+  { to: "/upgrade", hash: "", label: "Pro", section: "pro" },
 ] as const;
 
 export function SiteHeader() {
   const { user, isStaff, displayName, signOut } = useAuth();
   const { unread } = useInboxBell();
-  const { prefs } = useQuizPrefs();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const current = pathname.replace(/\/+$/, "") === "/leaderboard" ? "ranks" : pathname.replace(/\/+$/, "") === "/upgrade" ? "pro" : mobileSection(pathname, hash);
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur-lg">
@@ -38,12 +38,12 @@ export function SiteHeader() {
         <nav className="ml-2 hidden min-w-0 items-center gap-0 lg:flex xl:ml-4 xl:gap-1">
           {nav.map((item) => (
             <Link
-              key={item.to}
+              key={item.section}
               to={item.to}
-              params={(item.to === "/clue/$sport" ? { sport: prefs.sport } : undefined) as never}
-              className="inline-flex min-h-11 items-center rounded-md px-1.5 py-2 text-xs font-bold uppercase tracking-[0.08em] xl:px-2 xl:tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground"
-              activeProps={{ className: "text-primary" }}
-              activeOptions={{ exact: item.to === "/" || item.to === "/arcade" }}
+              hash={item.hash}
+              className={"inline-flex min-h-11 items-center rounded-md px-1.5 py-2 text-xs font-bold uppercase tracking-[0.08em] xl:px-2 xl:tracking-[0.14em] transition-colors hover:text-foreground " + (current === item.section ? "text-primary" : "text-muted-foreground")}
+              aria-current={current === item.section ? "location" : undefined}
+              activeOptions={{ exact: true, includeSearch: false, includeHash: true }}
             >
               {item.label}
             </Link>
