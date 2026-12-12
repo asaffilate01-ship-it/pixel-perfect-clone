@@ -65,9 +65,9 @@ begin
  assert public.fz_private_league_action(b,'activate',args)?'error';
  x:=public.fz_private_league_action(a,'activate',args);s:=x->'season';rv:=(s->>'revision')::int;
  assert s->>'state'='active' and jsonb_array_length(s->'fixtures')=6;
- assert (select count(distinct f.round_no) from fanzeno_leagues_private.fixtures f where f.season_id=sid)=6;
+ assert (select count(distinct lf.round_no) from fanzeno_leagues_private.fixtures lf where lf.season_id=sid)=6;
  -- All six directed pairings, one fixture per round for three participants.
- assert (select count(*) from fanzeno_leagues_private.fixtures f where f.season_id=sid)=6;
+ assert (select count(*) from fanzeno_leagues_private.fixtures lf where lf.season_id=sid)=6;
  for f in select g.* from fanzeno_leagues_private.fixtures g where g.season_id=sid order by g.round_no loop
   fid:=f.id;
   select p.actor into h from fanzeno_leagues_private.players p where p.season_id=sid and p.member_id=f.home_member;

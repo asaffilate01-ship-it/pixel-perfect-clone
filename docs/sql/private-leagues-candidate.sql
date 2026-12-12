@@ -116,7 +116,7 @@ begin
  end if;
  if (p_args->>'revision')::int is distinct from s.revision then return jsonb_build_object('error','Season changed. Refresh before retrying');end if;
  if s.state not in ('draft','active') then return jsonb_build_object('error','Season is closed');end if;
- if p_action='cancel' and cl.owner=p_actor or p_action='withdraw' then
+ if (p_action='cancel' and cl.owner=p_actor) or p_action='withdraw' then
   update fanzeno_leagues_private.seasons set state='cancelled',revision=revision+1 where id=s.id;
   return jsonb_build_object('season',fanzeno_leagues_private.snapshot(s.id,p_actor));
  end if;
@@ -160,14 +160,14 @@ begin
    select * into rm from fanzeno_group_private.rooms g where g.id=fx.room_id for update;
    if not found or rm.status<>'finished' or rm.mode<>'snakes-race' or rm.capacity<>2 or not rm.locked_roster or
     rm.roster is distinct from array[home_actor,away_actor] or rm.host_id<>home_actor or rm.sport_id<>s.sport_id or rm.difficulty<>s.difficulty or
-    rm.created_at<s.activated_at or rm.finished_at is null or rm.finished_at>clock_timestamp() or rm.winner is null or rm.winner not in (1,2)
+    rm.created_at<s.activated_at or rm.finished_at<rm.created_at or rm.finished_at is null or rm.finished_at>clock_timestamp() or rm.winner is null or rm.winner not in (1,2)
    then return jsonb_build_object('error','No eligible final fixture result');end if;
    if rm.forfeited[rm.winner] is distinct from false or
     not coalesce((rm.reason='race_finish' and rm.board[rm.winner]=100) or
      (rm.reason='last_player' and rm.forfeited[3-rm.winner]=true),false)
    then return jsonb_build_object('error','Result needs review. No points awarded');end if;
    result_side:=case when rm.winner=1 then 'home' else 'away' end;
-   update fanzeno_leagues_private.fixtures set outcome=result_side,settled_at=now_at where id=fx.id;
+   update fanzeno_leagues_private.fixtures set outcome=result_side,settled_at=clock_timestamp() where id=fx.id;
    if not exists(select 1 from fanzeno_leagues_private.fixtures f where f.season_id=s.id and f.outcome is null) then
     update fanzeno_leagues_private.seasons set state='complete' where id=s.id;
    end if;
