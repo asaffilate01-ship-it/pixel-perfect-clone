@@ -108,3 +108,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d postgres -f tests/sql/private_friend_challenges.sql
+      - name: Verify private club consent, ownership and membership capacity
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -f tests/sql/private_clubs.sql
