@@ -5,6 +5,7 @@ import {Check,Copy,Dices,Lock,RefreshCw,Share2,ShieldCheck,Trophy,Users} from "l
 import {Button} from "@/components/ui/button";
 import {LudoBoard,SnakesBoard} from "@/components/game/RaceBoards";
 import {PrivateInviteQr} from "@/components/game/PrivateInviteQr";
+import {issueRoomInvite,retainRoomInvite,visibleRoomInvite,type RoomInviteLease} from "@/lib/roomInviteLease";
 import {GroupDailyGrid} from "@/components/game/GroupDailyGrid";
 import {GroupMatchHistory} from "@/components/game/GroupMatchHistory";
 import {GroupRematchPanel} from "@/components/game/GroupRematchPanel";
@@ -24,7 +25,7 @@ export function GroupRaceArena(){
  const [incoming,setIncoming]=useState("");
  const [requestedRoom,setRequestedRoom]=useState<string|null>(null);
  useEffect(()=>{
-  const read=()=>{const token=groupInviteFromHash(window.location.hash),roomId=groupRoomFromHash(window.location.hash);if(!token&&!roomId)return;if(token)setIncoming(token);if(roomId)setRequestedRoom(roomId);window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search+"#group-race");document.getElementById("group-race")?.scrollIntoView({block:"start"});};
+  const read=()=>{const token=groupInviteFromHash(window.location.hash),roomId=groupRoomFromHash(window.location.hash);if(!token&&!roomId)return;setIncoming(token??"");setRequestedRoom(roomId);window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search+"#group-race");document.getElementById("group-race")?.scrollIntoView({block:"start"});};
   read();window.addEventListener("hashchange",read);return()=>window.removeEventListener("hashchange",read);
  },[]);
  const availability=useQuery({queryKey:["private-group-availability"],queryFn:()=>privateGroupAvailability(),staleTime:60_000});
@@ -43,7 +44,7 @@ function GroupSession({incoming,clearIncoming,requestedRoom,clearRequestedRoom}:
  const [join,setJoin]=useState(incoming);
  const [room,setRoom]=useState<GroupRoom|null>(null);
  const [rooms,setRooms]=useState<GroupRoom[]>([]);
- const [invite,setInvite]=useState("");
+ const [issuedInvite,setIssuedInvite]=useState<RoomInviteLease|null>(null);
  const [manualLink,setManualLink]=useState("");
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
@@ -62,16 +63,16 @@ function GroupSession({incoming,clearIncoming,requestedRoom,clearRequestedRoom}:
  useEffect(()=>{if(incoming)setJoin(incoming);},[incoming]);
  useEffect(()=>{const tick=()=>setNow(Date.now());tick();const timer=window.setInterval(tick,1000);return()=>clearInterval(timer);},[]);
  const apply=(result:GroupResponse)=>{
-  if(result.error){setError(result.error);return false;}
+  if(result.error){setIssuedInvite(null);setManualLink("");setError(result.error);return false;}
   setConnectionLost(false);setError("");
   if(result.rooms)setRooms(result.rooms);
-  if(result.left){setRoom(null);setInvite("");setManualLink("");setNotice("You left the lobby.");}
+  if(result.left){setRoom(null);setIssuedInvite(null);setManualLink("");setNotice("You left the lobby.");}
   if(result.room){
    const next=result.room;setOffset(Date.parse(next.serverNow)-Date.now());
    setRoom(old=>old?.id===next.id&&old.revision>next.revision?old:next);
-   if(!next.hasInvite){setInvite("");setManualLink("");}
+   setIssuedInvite(old=>retainRoomInvite(old,next,next.seat===1&&next.status==="lobby"&&next.hasInvite));
   }
-  if(result.invite){setInvite(result.invite);setManualLink("");}
+  if(result.invite&&result.room){setIssuedInvite(issueRoomInvite(result.room,result.invite));setManualLink("");}
   if(result.correct!==undefined)setNotice(result.duplicate?"Answer already recorded.":result.correct?(result.room?.mode==="daily-grid"?"Correct · square confirmed.":"Correct · movement confirmed."):(result.room?.mode==="daily-grid"?"Incorrect · square locked.":"Turn completed · no movement."));
   return true;
  };
@@ -79,7 +80,7 @@ function GroupSession({incoming,clearIncoming,requestedRoom,clearRequestedRoom}:
   if(gate.current)return false;
   gate.current=true;epoch.current++;setBusy(true);setError("");
   try{const result=await privateGroupAction({data:action});return alive.current&&apply(result);}
-  catch{if(alive.current){setConnectionLost(true);setError("Connection interrupted. Refresh before retrying; your previous action may already be recorded.");}return false;}
+  catch{if(alive.current){setIssuedInvite(null);setManualLink("");setConnectionLost(true);setError("Connection interrupted. Refresh before retrying; your previous action may already be recorded.");}return false;}
   finally{gate.current=false;if(alive.current)setBusy(false);}
  };
  const roomId=room?.id,status=room?.status;
@@ -94,7 +95,7 @@ function GroupSession({incoming,clearIncoming,requestedRoom,clearRequestedRoom}:
    const valid=()=>!stopped&&alive.current&&!gate.current&&ticket===epoch.current;
    try{const result=await privateGroupAction({data:{action:"read",roomId}});
     if(valid()){
-     if(result.room){const next=result.room;setRoom(old=>old?.id===roomId&&old.revision<=next.revision?next:old);setOffset(Date.parse(next.serverNow)-Date.now());setConnectionLost(false);if(!next.hasInvite){setInvite("");setManualLink("");}}
+     if(result.room){const next=result.room;setRoom(old=>old?.id===roomId&&old.revision<=next.revision?next:old);setOffset(Date.parse(next.serverNow)-Date.now());setConnectionLost(false);setIssuedInvite(old=>retainRoomInvite(old,next,next.seat===1&&next.status==="lobby"&&next.hasInvite));}
      else if(result.error){setConnectionLost(true);setError(result.error);}
     }
    }catch{if(valid()){setConnectionLost(true);setError("Room connection interrupted. The server turn timer continues.");}}
@@ -114,21 +115,24 @@ function GroupSession({incoming,clearIncoming,requestedRoom,clearRequestedRoom}:
   if(!token){setError("Paste a valid private group code or link.");return;}
   if(await run({action:"join",invite:token})){setJoin("");clearIncoming();}
  };
+ const invite=visibleRoomInvite(issuedInvite,room,!!room&&room.seat===1&&room.status==="lobby"&&room.hasInvite&&!busy&&!connectionLost,room?.inviteExpires??null,now>0?now+offset:NaN);
  const copyLink=async()=>{
-  const link=groupInviteLink(window.location.origin,invite);if(!link)return;
+  const token=visibleRoomInvite(issuedInvite,room,!!room&&room.seat===1&&room.status==="lobby"&&room.hasInvite&&!gate.current&&!connectionLost,room?.inviteExpires??null,Date.now()+offset);
+  const link=groupInviteLink(window.location.origin,token);if(!link)return;
   try{await navigator.clipboard.writeText(link);setNotice("Private group link copied.");}catch{setManualLink(link);}
  };
  const shareLink=async()=>{
-  const link=groupInviteLink(window.location.origin,invite);if(!link)return;
+  const token=visibleRoomInvite(issuedInvite,room,!!room&&room.seat===1&&room.status==="lobby"&&room.hasInvite&&!gate.current&&!connectionLost,room?.inviteExpires??null,Date.now()+offset);
+  const link=groupInviteLink(window.location.origin,token);if(!link)return;
   if(navigator.share){try{await navigator.share({title:"FANZENO private group race",url:link});return;}catch(e){if(e instanceof Error&&e.name==="AbortError")return;}}
   await copyLink();
  };
- const close=()=>{epoch.current++;setRoom(null);setInvite("");setManualLink("");setError("");setNotice("");setLeaving(false);setConnectionLost(false);void run({action:"list"});};
+ const close=()=>{epoch.current++;setRoom(null);setIssuedInvite(null);setManualLink("");setError("");setNotice("");setLeaving(false);setConnectionLost(false);void run({action:"list"});};
  const act=(action:"invite"|"approve"|"decline"|"start"|"leave"|"pass")=>{if(room)void run({action,roomId:room.id,revision:room.revision});};
  const refresh=()=>{if(room)void run({action:"read",roomId:room.id});else void run({action:"list"});};
  const left=groupSecondsLeft(room?.deadline??null,offset,now,room?.mode??mode);
  const canMove=!!room&&room.status==="active"&&room.seat===room.activeSeat&&left>0&&!busy&&!connectionLost;
- const inviteVisible=!!room&&!!invite&&room.hasInvite&&!!room.inviteExpires&&Date.parse(room.inviteExpires)>now+offset;
+ const inviteVisible=!!invite;
  const players=useMemo(()=>room&&room.mode!=="daily-grid"?Array.from({length:room.capacity},(_,i)=>{
   const tokens=room.mode==="ludo-four"?room.board.slice(i*4,i*4+4):[room.board[i]!];
   return {seat:i,tokens,position:Math.max(...tokens),tokenStyle:"pawn" as const,tokenColor:COLORS[i]!};
@@ -150,7 +154,7 @@ function GroupSession({incoming,clearIncoming,requestedRoom,clearRequestedRoom}:
  {locked&&!membershipLoading&&!membershipError&&<Button asChild variant="outline"><Link to="/upgrade">View Pro membership</Link></Button>}
  <Button className="w-full min-h-12" disabled={busy||locked||!selectedSport} onClick={()=>void create()}>Create group lobby</Button>
  </div><div className="game-card space-y-3 p-4"><h3 className="text-xl font-semibold">Join friends</h3><p className="text-sm text-muted-foreground">Each guest needs a separate account and a one-use invitation. The host approves one player at a time.</p><label className="block text-sm">Private group code or link<input autoComplete="off" spellCheck={false} maxLength={600} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base" value={join} disabled={busy} onChange={e=>setJoin(e.target.value)}/></label><Button className="min-h-12 w-full" disabled={busy||!join.trim()} onClick={()=>void joinRoom()}>Request a seat</Button></div></div>
- <div className="game-card p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-xl font-semibold">Recover a group</h3><Button variant="outline" disabled={busy} onClick={refresh}><RefreshCw className="size-4" aria-hidden/>Find my rooms</Button></div>{rooms.map(r=><Button key={r.id} variant="outline" className="mt-2 h-auto min-h-12 w-full justify-between whitespace-normal text-left" disabled={busy} onClick={()=>{setInvite("");setNotice("");void run({action:"read",roomId:r.id});}}><span>{GROUP_NAMES[r.mode]} · {r.capacity} seats</span><span className="text-xs">{r.status}</span></Button>)}</div><GroupMatchHistory/></>:<>
+ <div className="game-card p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-xl font-semibold">Recover a group</h3><Button variant="outline" disabled={busy} onClick={refresh}><RefreshCw className="size-4" aria-hidden/>Find my rooms</Button></div>{rooms.map(r=><Button key={r.id} variant="outline" className="mt-2 h-auto min-h-12 w-full justify-between whitespace-normal text-left" disabled={busy} onClick={()=>{setIssuedInvite(null);setNotice("");void run({action:"read",roomId:r.id});}}><span>{GROUP_NAMES[r.mode]} · {r.capacity} seats</span><span className="text-xs">{r.status}</span></Button>)}</div><GroupMatchHistory/></>:<>
  <div className="rounded-2xl border border-border bg-background/60 p-4 sm:p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">Private · {room.capacity} seats · Unranked</p><h3 className="text-2xl font-semibold">{GROUP_NAMES[room.mode]}</h3><p className="mt-1 text-xs text-muted-foreground">{room.seat===0?"Awaiting approval":"Seat "+room.seat} · {connectionLost?"Reconnecting":"Server-controlled match"}</p></div><Button variant="outline" disabled={busy} onClick={refresh}><RefreshCw className="size-4" aria-hidden/>Refresh</Button></div>
  <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">{room.seats.map((state,i)=><div key={i} className={`min-w-0 rounded-xl border p-3 ${room.status==="active"&&(room.mode==="daily-grid"?room.seat===i+1:room.activeSeat===i+1)?"border-primary bg-primary/10":"border-border"}`}><p className="flex items-center gap-2 text-sm font-semibold"><span className="size-3 shrink-0 rounded-full" style={{background:COLORS[i]}} aria-hidden/>{name(i)}</p><p className="mt-2 text-xs text-muted-foreground">{state==="open"?"Open seat":state==="forfeited"?"Forfeited":room.status==="active"&&room.mode==="daily-grid"?(room.scores?.[i]?.attempted===9?"Board complete":"Playing"):room.status==="active"&&room.activeSeat===i+1?"Active turn":state==="ready"?"Ready":"Not ready"}</p>{room.status!=="lobby"&&<p className="mt-1 font-display text-xl tabular-nums">{room.mode==="daily-grid"?(room.scores?.[i]?.correct??0)+"/9 correct":room.mode==="ludo-four"?players[i]?.tokens.filter(t=>t===57).length+"/4 home":players[i]?.position+"/100"}</p>}</div>)}</div>
  {room.status==="lobby"?<div className="mt-4 space-y-3">
