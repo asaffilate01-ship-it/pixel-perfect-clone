@@ -44,3 +44,5 @@ or `check_drogba_scoring` for the public scorer regression. Use `check_offline_p
 and the underlying check output. The first checks source-link presence. Verifying the
 sporting fact still requires reading the source. The second uses the project's public
 configuration in `.env`. These checks never change questions, publish answers or call a model.
+
+Use `audit_competition_and_partner_contracts` for local draft league/knockout, partner result privacy and navigation regression tests. It does not connect tenants, send events, approve results or modify production records.
