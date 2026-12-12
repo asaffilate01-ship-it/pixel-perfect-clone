@@ -1,12 +1,12 @@
-import {useMemo,useRef,useState} from "react";
+import {useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {CalendarDays,Check,RefreshCw,ShieldCheck,Users} from "lucide-react";
+import {RefreshCw,ShieldCheck,Users} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {useAuth} from "@/hooks/useAuth";
 import {privateClubAction,privateClubAvailability} from "@/lib/privateClubs.functions";
 import {privateSocialAction} from "@/lib/privateSocial.functions";
 import {validClubName,validClubNickname,type ClubAction,type PrivateClub} from "@/lib/privateClubs";
-import {draftRoundRobin} from "@/lib/clubPolicy";
+import {ClubCompetitionPlanner} from "@/components/game/ClubCompetitionPlanner";
 const field="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base";
 const clubKey=["private-clubs"];
 export function PrivateClubs(){
@@ -63,7 +63,7 @@ function ClubSession({userId}:{userId:string}){
  </div>;
 }
 function ClubDetail({club,userId,busy,run}:{club:PrivateClub;userId:string;busy:boolean;run:(a:ClubAction)=>Promise<boolean>}){
- const [inviteOpen,setInviteOpen]=useState(false),[page,setPage]=useState(0),[connection,setConnection]=useState(""),[plan,setPlan]=useState(false);
+ const [inviteOpen,setInviteOpen]=useState(false),[page,setPage]=useState(0),[connection,setConnection]=useState("");
  const [edit,setEdit]=useState<{kind:"rename_self"|"rename_club";value:string}|null>(null);
  const [confirm,setConfirm]=useState<{action:ClubAction;message:string}|null>(null);
  const req=useRef<{key:string;id:string}|null>(null);
@@ -73,8 +73,6 @@ function ClubDetail({club,userId,busy,run}:{club:PrivateClub;userId:string;busy:
  const eligible=(friends.data?.connections??[]).filter(c=>c.status==="connected"&&!!c.peerLabel);
  const selected=eligible.find(c=>c.id===connection);
  const me=club.members.find(m=>m.you);
- const rounds=useMemo(()=>draftRoundRobin(club.members.map(m=>m.id)),[club.members]);
- const display=(id:string)=>club.members.find(m=>m.id===id)?.nickname??"Member";
  const revision={clubId:club.id,revision:club.revision};
  const send=async()=>{
   if(!selected)return;
@@ -93,9 +91,7 @@ function ClubDetail({club,userId,busy,run}:{club:PrivateClub;userId:string;busy:
   <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>setEdit({kind:"rename_self",value:me?.nickname??""})}>Change my nickname</Button><Button variant="ghost" disabled={busy} onClick={()=>setConfirm({action:{action:club.role==="owner"?"archive":"leave",...revision},message:club.role==="owner"?"Archive this private club for everyone? Pending invitations will close.":"Leave this club? You will lose access to its private roster."})}>{club.role==="owner"?"Archive club":"Leave club"}</Button></div>
   {edit&&<div className="space-y-2 rounded-xl border border-border p-3"><label className="block text-sm">{edit.kind==="rename_self"?"Club nickname":"Club name"}<input className={field} maxLength={edit.kind==="rename_self"?24:40} value={edit.value} onChange={e=>setEdit({...edit,value:e.target.value})}/></label><div className="flex gap-2"><Button disabled={busy||!(edit.kind==="rename_self"?validClubNickname(edit.value):validClubName(edit.value))} onClick={()=>void run(edit.kind==="rename_self"?{action:"rename_self",...revision,nickname:edit.value.trim()}:{action:"rename_club",...revision,name:edit.value.trim()}).then(ok=>{if(ok)setEdit(null);})}>Save</Button><Button variant="ghost" onClick={()=>setEdit(null)}>Cancel</Button></div></div>}
   {confirm&&<div className="space-y-2 rounded-xl border border-destructive/40 p-3"><p className="text-sm">{confirm.message}</p><div className="flex gap-2"><Button variant="destructive" disabled={busy} onClick={()=>void run(confirm.action).then(ok=>{if(ok)setConfirm(null);})}>Confirm</Button><Button variant="outline" onClick={()=>setConfirm(null)}>Cancel</Button></div></div>}
-  <div className="rounded-xl border border-border p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-5 text-primary" aria-hidden/>Friendly league planner</h4><Button variant="outline" aria-expanded={plan} onClick={()=>setPlan(v=>!v)}>{plan?"Hide draft":"Preview fixtures"}</Button></div><p className="mt-2 text-xs text-muted-foreground">Draft round-robin from current members. No live fixture, room, ranking or result is created.</p>
-   {plan&&(rounds.length===0?<p className="mt-3 text-sm">At least two members are required.</p>:<div className="mt-4 space-y-3"><p className="text-sm font-semibold">{rounds.length} rounds · {rounds.reduce((n,r)=>n+r.fixtures.length,0)} fixtures</p><div className="grid gap-3 sm:grid-cols-2">{rounds.map(r=><article key={r.round} className="rounded-lg border border-border p-3"><h5 className="mb-2 text-sm font-semibold">Round {r.round}</h5>{r.fixtures.map((f,i)=><div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-border py-2 text-xs"><span className="break-words">{display(f.home)}</span><span className="text-muted-foreground">vs</span><span className="break-words text-right">{display(f.away)}</span></div>)}{r.bye&&<p className="mt-2 text-xs text-muted-foreground">Bye: {display(r.bye)}</p>}</article>)}</div></div>)}
-  </div>
+  <ClubCompetitionPlanner members={club.members}/>
   <a href="#group-race" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Open secure multiplayer arena</a>
  </section>;
 }
