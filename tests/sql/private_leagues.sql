@@ -1,0 +1,113 @@
+-- Disposable PostgreSQL only. Synthetic questions, never production content.
+\set ON_ERROR_STOP on
+begin;
+create role anon;
+create role authenticated;
+create role service_role bypassrls;
+create table public.sports(id uuid primary key,enabled boolean not null);
+create table public.question_bank(id uuid primary key,sport_id uuid not null,active boolean not null,
+ verification_status text not null,question_type text not null,difficulty_percentile numeric not null,
+ valid_from date,valid_to date,prompt_i18n jsonb not null,answer_rule jsonb not null);
+grant select on public.sports,public.question_bank to service_role;
+-- Production uses the existing entitlement RPC. This fixture grants only player A.
+create function public.can_host_game(p_user_id uuid,p_mode_slug text) returns boolean
+language sql stable security invoker as $ent$ select p_user_id='00000000-0000-4000-8000-000000000001'::uuid and p_mode_slug='quiz-ludo' $ent$;
+revoke execute on function public.can_host_game(uuid,text) from public,anon,authenticated;
+grant execute on function public.can_host_game(uuid,text) to service_role;
+insert into public.sports values('00000000-0000-4000-8000-000000000010',true);
+insert into public.question_bank
+select gen_random_uuid(),'00000000-0000-4000-8000-000000000010',true,'verified','single_choice',0.30,null,null,
+ jsonb_build_object('en','Synthetic fixture question '||n||': pick Alpha.'),
+ '{"options":["Alpha","Bravo","Charlie"],"accepted":["Alpha"]}'::jsonb
+from generate_series(1,20)n;
+\ir ../../docs/sql/private-tactical-rooms-candidate.sql
+\ir ../../docs/sql/private-group-race-candidate.sql
+\ir ../../docs/sql/private-social-connections-candidate.sql
+\ir ../../docs/sql/private-clubs-candidate.sql
+\ir ../../docs/sql/private-leagues-candidate.sql
+do $$ begin
+ assert not has_schema_privilege('authenticated','fanzeno_leagues_private','USAGE');
+ assert not has_table_privilege('anon','fanzeno_leagues_private.players','SELECT');
+ assert not has_table_privilege('authenticated','fanzeno_leagues_private.fixtures','UPDATE');
+ assert not has_function_privilege('authenticated','public.fz_private_league_action(uuid,text,jsonb)','EXECUTE');
+end $$;
+set local role service_role;
+do $league$
+declare a uuid:='00000000-0000-4000-8000-000000000001'; b uuid:='00000000-0000-4000-8000-000000000002';
+ c uuid:='00000000-0000-4000-8000-000000000003'; outsider uuid:='00000000-0000-4000-8000-000000000004';
+ sport uuid:='00000000-0000-4000-8000-000000000010';
+ cid uuid; sid uuid; aid uuid; bid uuid; did uuid; fid uuid; rid uuid; req uuid:=gen_random_uuid();
+ x jsonb; s jsonb; args jsonb; rv int; rrev int; f record; h uuid; aw uuid;
+begin
+ insert into fanzeno_clubs_private.clubs(owner,request_id,name,created_at,updated_at) values(a,gen_random_uuid(),'Test Club',clock_timestamp(),clock_timestamp()) returning id into cid;
+ insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at) values(cid,a,'Alpha',clock_timestamp()) returning id into aid;
+ insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at) values(cid,b,'Bravo',clock_timestamp()) returning id into bid;
+ insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at) values(cid,c,'Charlie',clock_timestamp()) returning id into did;
+ args:=jsonb_build_object('clubId',cid,'requestId',req,'format','double','sportId',sport,'difficulty',2);
+ assert public.fz_private_league_action(b,'create',args)?'error';
+ assert public.fz_private_league_action(outsider,'read',jsonb_build_object('clubId',cid))?'error';
+ x:=public.fz_private_league_action(a,'create',args);s:=x->'season';sid:=(s->>'id')::uuid;
+ assert sid is not null and s->>'state'='draft' and jsonb_array_length(s->'players')=3;
+ assert jsonb_array_length(s->'fixtures')=0 and not(s->'players'->0?'actor');
+ assert not exists(select 1 from fanzeno_leagues_private.players p where p.season_id=sid and p.consented);
+ assert public.fz_private_league_action(a,'create',args)->>'duplicate'='true';
+ assert public.fz_private_league_action(a,'create',args||'{"format":"single"}')?'error';
+ assert public.fz_private_league_action(a,'create',args||jsonb_build_object('requestId',gen_random_uuid()))?'error';
+ args:=jsonb_build_object('clubId',cid,'seasonId',sid,'revision',0);
+ assert public.fz_private_league_action(a,'activate',args)?'error';
+ x:=public.fz_private_league_action(a,'consent',args||'{"consented":true}');assert x->'season'->>'revision'='1';
+ assert public.fz_private_league_action(b,'consent',args||'{"consented":true}')?'error';
+ args:=args||'{"revision":1}';
+ x:=public.fz_private_league_action(b,'consent',args||'{"consented":true}');assert x->'season'->>'revision'='2';
+ args:=args||'{"revision":2}';
+ x:=public.fz_private_league_action(c,'consent',args||'{"consented":true}');assert x->'season'->>'revision'='3';
+ args:=args||'{"revision":3}';
+ assert public.fz_private_league_action(b,'activate',args)?'error';
+ x:=public.fz_private_league_action(a,'activate',args);s:=x->'season';rv:=(s->>'revision')::int;
+ assert s->>'state'='active' and jsonb_array_length(s->'fixtures')=6;
+ assert (select count(distinct f.round_no) from fanzeno_leagues_private.fixtures f where f.season_id=sid)=6;
+ -- All six directed pairings, one fixture per round for three participants.
+ assert (select count(*) from fanzeno_leagues_private.fixtures f where f.season_id=sid)=6;
+ for f in select g.* from fanzeno_leagues_private.fixtures g where g.season_id=sid order by g.round_no loop
+  fid:=f.id;
+  select p.actor into h from fanzeno_leagues_private.players p where p.season_id=sid and p.member_id=f.home_member;
+  select p.actor into aw from fanzeno_leagues_private.players p where p.season_id=sid and p.member_id=f.away_member;
+  args:=jsonb_build_object('clubId',cid,'seasonId',sid,'fixtureId',fid,'revision',rv);
+  assert public.fz_private_league_action(aw,'launch',args)?'error';
+  assert public.fz_private_league_action(outsider,'launch',args)?'error';
+  x:=public.fz_private_league_action(h,'launch',args);s:=x->'season';rv:=(s->>'revision')::int;
+  select g.room_id into rid from fanzeno_leagues_private.fixtures g where g.id=fid;
+  assert rid is not null;
+  assert public.fz_private_league_action(h,'launch',args)->>'duplicate'='true';
+  assert exists(select 1 from fanzeno_group_private.rooms g where g.id=rid and g.roster=array[h,aw] and g.locked_roster and g.ready=array[false,false] and g.mode='snakes-race');
+  args:=args||jsonb_build_object('revision',rv);
+  assert public.fz_private_league_action(h,'settle',args)?'error';
+  -- Third club player cannot obtain private room ID or access the room.
+  x:=public.fz_private_league_action(case when a not in (h,aw) then a when b not in (h,aw) then b else c end,'read',jsonb_build_object('clubId',cid));
+  assert exists(select 1 from jsonb_array_elements(x->'season'->'fixtures') v where (v->>'id')::uuid=fid and v->>'roomId' is null and v->>'linked'='true');
+  assert public.fz_private_group_action(outsider,'read',jsonb_build_object('roomId',rid))?'error';
+  -- Exercise actual existing room API: both seats ready, then start, then away forfeits.
+  x:=public.fz_private_group_action(h,'ready',jsonb_build_object('roomId',rid,'revision',0,'ready',true));rrev:=(x->'room'->>'revision')::int;
+  x:=public.fz_private_group_action(aw,'ready',jsonb_build_object('roomId',rid,'revision',rrev,'ready',true));rrev:=(x->'room'->>'revision')::int;
+  x:=public.fz_private_group_action(h,'start',jsonb_build_object('roomId',rid,'revision',rrev));rrev:=(x->'room'->>'revision')::int;
+  assert x->'room'->>'status'='active';
+  x:=public.fz_private_group_action(aw,'leave',jsonb_build_object('roomId',rid,'revision',rrev));
+  assert x->'room'->>'status'='finished' and x->'room'->>'winner'='1';
+  x:=public.fz_private_league_action(aw,'settle',args);s:=x->'season';rv:=(s->>'revision')::int;
+  assert exists(select 1 from fanzeno_leagues_private.fixtures g where g.id=fid and g.outcome='home' and g.settled_at is not null);
+  assert public.fz_private_league_action(h,'settle',args)->>'duplicate'='true';
+ end loop;
+ assert s->>'state'='complete';
+ assert (select count(distinct g.room_id) from fanzeno_leagues_private.fixtures g where g.season_id=sid)=6;
+ -- A new draft takes a new roster snapshot; removed members cannot read old season and stale roster cannot activate.
+ x:=public.fz_private_league_action(a,'create',jsonb_build_object('clubId',cid,'requestId',gen_random_uuid(),'format','single','sportId',sport,'difficulty',2));
+ s:=x->'season';sid:=(s->>'id')::uuid;
+ assert s->>'state'='draft';
+ delete from fanzeno_clubs_private.members m where m.id=did;
+ assert public.fz_private_league_action(c,'read',jsonb_build_object('clubId',cid))?'error';
+ x:=public.fz_private_league_action(a,'read',jsonb_build_object('clubId',cid));assert x->'season'->>'rosterCurrent'='false';
+ args:=jsonb_build_object('clubId',cid,'seasonId',sid,'revision',0);
+ assert public.fz_private_league_action(a,'activate',args)?'error';
+ x:=public.fz_private_league_action(a,'cancel',args);assert x->'season'->>'state'='cancelled';
+end $league$;
+rollback;

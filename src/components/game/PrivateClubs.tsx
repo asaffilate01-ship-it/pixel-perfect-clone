@@ -8,6 +8,7 @@ import {privateClubAction,privateClubAvailability} from "@/lib/privateClubs.func
 import {privateSocialAction} from "@/lib/privateSocial.functions";
 import {validClubName,validClubNickname,type ClubAction,type PrivateClub} from "@/lib/privateClubs";
 import {ClubCompetitionPlanner} from "@/components/game/ClubCompetitionPlanner";
+import {PrivateLeaguePanel} from "@/components/game/PrivateLeaguePanel";
 const field="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base";
 const clubKey=["private-clubs"];
 export function PrivateClubs({openOnArrival=false}:{openOnArrival?:boolean}){
@@ -93,6 +94,7 @@ function ClubDetail({club,userId,busy,run}:{club:PrivateClub;userId:string;busy:
   <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>setEdit({kind:"rename_self",value:me?.nickname??""})}>Change my nickname</Button><Button variant="ghost" disabled={busy} onClick={()=>setConfirm({action:{action:club.role==="owner"?"archive":"leave",...revision},message:club.role==="owner"?"Archive this private club for everyone? Pending invitations will close.":"Leave this club? You will lose access to its private roster."})}>{club.role==="owner"?"Archive club":"Leave club"}</Button></div>
   {edit&&<div className="space-y-2 rounded-xl border border-border p-3"><label className="block text-sm">{edit.kind==="rename_self"?"Club nickname":"Club name"}<input className={field} maxLength={edit.kind==="rename_self"?24:40} value={edit.value} onChange={e=>setEdit({...edit,value:e.target.value})}/></label><div className="flex gap-2"><Button disabled={busy||!(edit.kind==="rename_self"?validClubNickname(edit.value):validClubName(edit.value))} onClick={()=>void run(edit.kind==="rename_self"?{action:"rename_self",...revision,nickname:edit.value.trim()}:{action:"rename_club",...revision,name:edit.value.trim()}).then(ok=>{if(ok)setEdit(null);})}>Save</Button><Button variant="ghost" onClick={()=>setEdit(null)}>Cancel</Button></div></div>}
   {confirm&&<div className="space-y-2 rounded-xl border border-destructive/40 p-3"><p className="text-sm">{confirm.message}</p><div className="flex gap-2"><Button variant="destructive" disabled={busy} onClick={()=>void run(confirm.action).then(ok=>{if(ok)setConfirm(null);})}>Confirm</Button><Button variant="outline" onClick={()=>setConfirm(null)}>Cancel</Button></div></div>}
+  <PrivateLeaguePanel club={club} userId={userId}/>
   <ClubCompetitionPlanner members={club.members}/>
   <a href="#group-race" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Open secure multiplayer arena</a>
  </section>;
