@@ -145,6 +145,11 @@ begin
    peer:=case when f.account_a=p_actor then f.account_b else f.account_a end;
    if exists(select 1 from fanzeno_clubs_private.members m where m.club_id=c.id and m.actor=peer) then return jsonb_build_object('error','Player already belongs to club');end if;
    if exists(select 1 from fanzeno_clubs_private.invitations i where i.club_id=c.id and i.recipient=peer and i.state='pending' and i.expires_at>now_at and i.created_at>=f.requested_at) then return jsonb_build_object('error','Invitation already pending');end if;
+   -- Invalidated pending invites must not silently reserve seats after a block/removal.
+   update fanzeno_clubs_private.invitations i set state='closed'
+    where i.club_id=c.id and i.state='pending' and not exists(
+     select 1 from fanzeno_social_private.connections x where x.id=i.connection_id and x.state='connected'
+      and not x.blocked_a and not x.blocked_b and i.created_at>=x.requested_at);
    if (select count(*) from fanzeno_clubs_private.members m where m.club_id=c.id)+
     (select count(*) from fanzeno_clubs_private.invitations i where i.club_id=c.id and i.state='pending' and i.expires_at>now_at)>=16 then return jsonb_build_object('error','Club seats reserved or full');end if;
    if (select count(*) from fanzeno_clubs_private.invitations i join fanzeno_clubs_private.clubs z on z.id=i.club_id where z.owner=p_actor and i.created_at>now_at-interval '24 hours')>=20 then return jsonb_build_object('error','Daily invitation limit reached');end if;
