@@ -2,7 +2,7 @@ import { PrivateTacticalArena } from "@/components/game/PrivateTacticalArena";
 import { GroupRaceArena } from "@/components/game/GroupRaceArena";
 import { PrivateConnections } from "@/components/game/PrivateConnections";
 import { PrivateClubs } from "@/components/game/PrivateClubs";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -12,7 +12,7 @@ import { useQuizPrefs } from "@/lib/quizPrefs";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { isGridSport } from "@/lib/playerJourney";
+import { clubAnchor, isGridSport } from "@/lib/playerJourney";
 import { createActionGate } from "@/lib/resumePlay";
 import { gridChallengeCode, gridChallengePath } from "@/lib/competitiveHub";
 
@@ -55,6 +55,13 @@ function Compete() {
 function CompeteSession() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const destination = clubAnchor(hash);
+  useEffect(() => {
+    // The signed-in session can mount after the initial anchor navigation.
+    // Only scroll to named public sections, never an invitation fragment.
+    if (destination) document.getElementById(destination)?.scrollIntoView({ block: "start" });
+  }, [destination]);
   const { prefs, hydrated } = useQuizPrefs();
   const { sport: requestedSport, code: invitedCode } = Route.useSearch();
   const [chosenSport, setSport] = useState<string | null>(null);
@@ -148,7 +155,7 @@ function CompeteSession() {
       <GroupRaceArena />
       <PrivateTacticalArena />
       <PrivateConnections />
-      <PrivateClubs />
+      <PrivateClubs openOnArrival={destination === "private-clubs"} />
       <Link to="/arcade/rooms" className="play-lane mt-6">
         <Users />
         <span>
