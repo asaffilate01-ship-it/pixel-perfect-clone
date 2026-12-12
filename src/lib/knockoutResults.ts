@@ -11,9 +11,9 @@ function receipt(value: unknown): value is KnockoutReceipt {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const r = value as Record<string, unknown>;
   return Object.keys(r).length === 5 && ["fixtureId", "roomId", "home", "away", "winner"].every(k => Object.hasOwn(r, k)) &&
-    typeof r.fixtureId === "string" && /^k[1-4]-m[1-8]$/.test(r.fixtureId) &&
-    typeof r.roomId === "string" && r.roomId.length === 36 && roomPattern.test(r.roomId) &&
-    memberId(r.home) && memberId(r.away) && memberId(r.winner) && r.home !== r.away && (r.winner === r.home || r.winner === r.away);
+    typeof r["fixtureId"] === "string" && /^k[1-4]-m[1-8]$/.test(r["fixtureId"]) &&
+    typeof r["roomId"] === "string" && r["roomId"].length === 36 && roomPattern.test(r["roomId"]) &&
+    memberId(r["home"]) && memberId(r["away"]) && memberId(r["winner"]) && r["home"] !== r["away"] && (r["winner"] === r["home"] || r["winner"] === r["away"]);
 }
 
 /** Projection only, not authorisation or persistence. The caller must use a locked,

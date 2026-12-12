@@ -53,13 +53,13 @@ begin
  if p_action='list' then
   return jsonb_build_object('clubs',(select coalesce(jsonb_agg(fanzeno_clubs_private.view_club(z,p_actor,now_at) order by z.updated_at desc,z.id),'[]'::jsonb)
    from fanzeno_clubs_private.clubs z join fanzeno_clubs_private.members m on m.club_id=z.id where m.actor=p_actor and z.state='active'),
-   'invitations',(select coalesce(jsonb_agg(item order by at_time desc,iid),'[]'::jsonb) from (
+   'invitations',(select coalesce(jsonb_agg(q.item order by q.at_time desc,q.iid),'[]'::jsonb) from (
     select jsonb_build_object('id',i.id,'clubName',z.name,'hostNickname',m.nickname,'expiresAt',i.expires_at) item,i.created_at at_time,i.id iid
     from fanzeno_clubs_private.invitations i join fanzeno_clubs_private.clubs z on z.id=i.club_id
      join fanzeno_clubs_private.members m on m.club_id=z.id and m.actor=z.owner
-     join fanzeno_social_private.connections f on f.id=i.connection_id
+     join fanzeno_social_private.connections friend on friend.id=i.connection_id
     where i.recipient=p_actor and i.state='pending' and i.expires_at>now_at and z.state='active'
-     and f.state='connected' and not f.blocked_a and not f.blocked_b and i.created_at>=f.requested_at
+     and friend.state='connected' and not friend.blocked_a and not friend.blocked_b and i.created_at>=friend.requested_at
     order by i.created_at desc,i.id limit 50) q));
  end if;
  if p_action in ('create','accept','rename_self') then
