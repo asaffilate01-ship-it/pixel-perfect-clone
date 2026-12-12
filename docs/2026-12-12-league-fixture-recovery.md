@@ -1,0 +1,13 @@
+# FANZENO — consented league fixture recovery
+
+This increment follows the successful merge of PR #96. It keeps the existing friendly Snakes & Ladders league roster, fixture and server-result contract. No production data or feature flag is changed.
+
+## Fixture recovery
+- Each fixture has at most three room attempts, including the original. An attempt ledger keeps the original room ID, creation time and retirement reason; previously played rooms and receipts are not overwritten.
+- A server-owned classification distinguishes an unlinked fixture, ready lobby, playing room, eligible final result, replacement candidate, review-required room and settled result. A finished eligible win/forfeit can only be settled; never replayed to discard an unfavourable result. Missing or malformed rooms require review. Cancelled or turn-limited games and expired unfinished games are eligible for replacement without league points.
+- Both original fixture participants explicitly vote, with withdrawal allowed before replacement. Only the home participant may create the replacement, after the current season revision and authoritative room state are checked again under transaction locks. No client-supplied room ID, winner, score or participant identity is accepted. Old room references remain in the private attempt ledger; fresh rooms require both ready checks. Stale mutation retries fail closed and require refresh.
+- The UI shows authoritative fixture status, attempt number, explicit replacement consent, and a server-result confirmation control only when eligible. Standings still derive from immutable eligible final outcomes (three points for a win). No manual score, automatic draw award or independent room mutation.
+- The SQL candidate retains explicit service-role grants, RLS, invoker functions and the existing authenticated server gate. It is not an automatic production migration. Review actual installation history and privileges before activation; if an earlier candidate was installed, generate a reviewed additive migration rather than re-running create statements.
+
+## Tests and boundaries
+Disposable PostgreSQL fixtures cover unauthorized/stale votes, revocation, only-home creation, cancelled and expired replacement, retained old attempts, cap, rejection of replay while active or eligible final, and existing settlement. Contract tests verify the state/attempt/vote projection and reject injected room references. Full CI and authenticated multi-device testing are distinct. This release does not implement arbitrary dispute adjudication, draw points, protected ranked questions, persistent knockout progression, or live publication. No Lovable credits or DISHBEE modifications.

@@ -21,13 +21,22 @@ create table fanzeno_leagues_private.fixtures(
  id uuid primary key default gen_random_uuid(),season_id uuid not null references fanzeno_leagues_private.seasons(id),
  round_no int not null check(round_no between 1 and 30),match_no int not null check(match_no between 1 and 8),
  home_member uuid not null,away_member uuid not null,room_id uuid unique,
+ attempt int not null default 0 check(attempt between 0 and 3),home_retry boolean not null default false,away_retry boolean not null default false,
  outcome text check(outcome in ('home','away')),settled_at timestamptz,
  unique(season_id,round_no,match_no),unique(season_id,home_member,away_member),
  foreign key(season_id,home_member) references fanzeno_leagues_private.players(season_id,member_id),
  foreign key(season_id,away_member) references fanzeno_leagues_private.players(season_id,member_id),
  check(home_member<>away_member),check((outcome is null)=(settled_at is null)),
- check(outcome is null or room_id is not null)
+ check(outcome is null or room_id is not null),check((attempt=0)=(room_id is null)),
+ check(outcome is null or (not home_retry and not away_retry))
 );
+-- Preserve prior linked rooms even when a fixture receives a replacement.
+create table fanzeno_leagues_private.attempts(
+ fixture_id uuid not null references fanzeno_leagues_private.fixtures(id),attempt_no int not null check(attempt_no between 1 and 3),
+ room_id uuid not null unique,created_at timestamptz not null,retired_at timestamptz,retired_reason text check(retired_reason in ('cancelled','turn_limit','expired')),
+ primary key(fixture_id,attempt_no),check((retired_at is null)=(retired_reason is null))
+);
+alter table fanzeno_leagues_private.attempts enable row level security;
 alter table fanzeno_leagues_private.seasons enable row level security;
 alter table fanzeno_leagues_private.players enable row level security;
 alter table fanzeno_leagues_private.fixtures enable row level security;
@@ -40,8 +49,32 @@ language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
  where p.season_id=sid and not exists(select 1 from fanzeno_clubs_private.members m
  where m.club_id=cid and m.id=p.member_id and m.actor=p.actor))
 $$;
+-- Classify only the original authoritative, matching room. A malformed/missing
+-- result needs review and cannot be replaced by a player action.
+create function fanzeno_leagues_private.fixture_state(f fanzeno_leagues_private.fixtures,s fanzeno_leagues_private.seasons,
+ rm fanzeno_group_private.rooms,home_actor uuid,away_actor uuid,at_time timestamptz) returns text
+language sql immutable security invoker set search_path=pg_catalog,pg_temp as $$
+ select case when f.outcome is not null then 'settled'
+ when f.room_id is null then 'unlinked'
+ when rm.id is distinct from f.room_id or rm.mode is distinct from 'snakes-race' or rm.capacity is distinct from 2
+  or rm.locked_roster is distinct from true or rm.roster is distinct from array[home_actor,away_actor]
+  or rm.host_id is distinct from home_actor or rm.sport_id is distinct from s.sport_id or rm.difficulty is distinct from s.difficulty
+  or rm.created_at is null or s.activated_at is null or rm.created_at<s.activated_at then 'review'
+ when rm.status='finished' then case
+  when rm.finished_at is null or rm.finished_at<rm.created_at or rm.finished_at>at_time then 'review'
+  when rm.winner in (1,2) and rm.forfeited[rm.winner] is false and
+   coalesce((rm.reason='race_finish' and rm.board[rm.winner]=100) or
+    (rm.reason='last_player' and rm.forfeited[3-rm.winner]=true),false) then 'result_ready'
+  when rm.winner=0 and rm.reason in ('cancelled','turn_limit') then 'retryable'
+  else 'review' end
+ when rm.status in ('lobby','active') and rm.expires_at<=at_time then 'retryable'
+ when rm.status='lobby' then 'lobby'
+ when rm.status='active' then 'playing'
+ else 'review' end
+$$;
+
 create function fanzeno_leagues_private.snapshot(sid uuid,who uuid) returns jsonb
-language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
+language sql volatile security invoker set search_path=pg_catalog,pg_temp as $$
  select jsonb_build_object('id',s.id,'format',s.format,'sportId',s.sport_id,'difficulty',s.difficulty,
  'state',s.state,'revision',s.revision,'owner',c.owner=who,'rosterCurrent',fanzeno_leagues_private.roster_current(s.id,s.club_id),
  'players',(select jsonb_agg(jsonb_build_object('id',p.member_id,'nickname',coalesce(m.nickname,'Former member'),
@@ -49,7 +82,12 @@ language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
  from fanzeno_leagues_private.players p left join fanzeno_clubs_private.members m on m.id=p.member_id and m.club_id=s.club_id and m.actor=p.actor where p.season_id=s.id),
  'fixtures',(select coalesce(jsonb_agg(jsonb_build_object('id',f.id,'round',f.round_no,'home',f.home_member,'away',f.away_member,
  'linked',f.room_id is not null,'roomId',case when viewer.member_id in (f.home_member,f.away_member) then f.room_id else null end,
- 'outcome',f.outcome) order by f.round_no,f.match_no),'[]'::jsonb) from fanzeno_leagues_private.fixtures f where f.season_id=s.id))
+ 'outcome',f.outcome,'attempt',f.attempt,'roomState',fanzeno_leagues_private.fixture_state(f,s,rm,h.actor,a.actor,clock_timestamp()),
+ 'retryVotes',jsonb_build_array(f.home_retry,f.away_retry)) order by f.round_no,f.match_no),'[]'::jsonb)
+ from fanzeno_leagues_private.fixtures f
+ join fanzeno_leagues_private.players h on h.season_id=f.season_id and h.member_id=f.home_member
+ join fanzeno_leagues_private.players a on a.season_id=f.season_id and a.member_id=f.away_member
+ left join fanzeno_group_private.rooms rm on rm.id=f.room_id where f.season_id=s.id))
  from fanzeno_leagues_private.seasons s join fanzeno_clubs_private.clubs c on c.id=s.club_id and c.state='active'
  join fanzeno_leagues_private.players viewer on viewer.season_id=s.id and viewer.actor=who
  join fanzeno_clubs_private.members own on own.id=viewer.member_id and own.actor=who and own.club_id=c.id
@@ -62,7 +100,7 @@ declare cl fanzeno_clubs_private.clubs%rowtype; s fanzeno_leagues_private.season
  fx fanzeno_leagues_private.fixtures%rowtype; rm fanzeno_group_private.rooms%rowtype;
  cid uuid; sid uuid; req uuid; sport uuid; level_no int; fmt text; n int; cap int; total_rounds int; r int; j int; m_no int;
  seats uuid[]; home_id uuid; away_id uuid; swap_id uuid; home_actor uuid; away_actor uuid; my_member uuid; rid uuid;
- now_at timestamptz:=clock_timestamp(); result_side text;
+ now_at timestamptz:=clock_timestamp(); result_side text; room_state text; retire_reason text;
 begin
  if p_actor is null then return jsonb_build_object('error','Sign in required');end if;
  insert into fanzeno_tactical_private.requests as q(actor,window_at,attempts) values(p_actor,now_at,1)
@@ -105,11 +143,11 @@ begin
  select * into s from fanzeno_leagues_private.seasons z where z.id=sid and z.club_id=cid for update;
  if not found or not exists(select 1 from fanzeno_leagues_private.players p where p.season_id=s.id and p.actor=p_actor and p.member_id=my_member)
  then return jsonb_build_object('error','Season unavailable');end if;
- if p_action in ('launch','settle') then
+ if p_action in ('launch','settle','retry_vote','retry') then
   select * into fx from fanzeno_leagues_private.fixtures f where f.id=(p_args->>'fixtureId')::uuid and f.season_id=s.id for update;
   if not found or my_member not in (fx.home_member,fx.away_member) then return jsonb_build_object('error','Fixture unavailable');end if;
   if fx.outcome is not null and p_action='settle' then return jsonb_build_object('season',fanzeno_leagues_private.snapshot(s.id,p_actor),'duplicate',true);end if;
-  if p_action='launch' and my_member<>fx.home_member then return jsonb_build_object('error','Home player opens the fixture room');end if;
+  if p_action in ('launch','retry') and my_member<>fx.home_member then return jsonb_build_object('error','Home player opens the fixture room');end if;
   if p_action='launch' and fx.room_id is not null and s.state='active' and fanzeno_leagues_private.roster_current(s.id,cid) then
    return jsonb_build_object('season',fanzeno_leagues_private.snapshot(s.id,p_actor),'duplicate',true);
   end if;
@@ -145,29 +183,44 @@ begin
    seats:=array[seats[1],seats[cap]]||seats[2:cap-1];
   end loop;
   update fanzeno_leagues_private.seasons set state='active',activated_at=now_at where id=s.id;
- elsif p_action in ('launch','settle') and s.state='active' then
+ elsif p_action in ('launch','settle','retry_vote','retry') and s.state='active' then
   select p.actor into home_actor from fanzeno_leagues_private.players p where p.season_id=s.id and p.member_id=fx.home_member;
   select p.actor into away_actor from fanzeno_leagues_private.players p where p.season_id=s.id and p.member_id=fx.away_member;
-  if p_action='launch' then
+  if p_action<>'launch' then
+   if fx.room_id is null or fx.outcome is not null then return jsonb_build_object('error','No unresolved fixture room');end if;
+   select * into rm from fanzeno_group_private.rooms g where g.id=fx.room_id for update;
+   now_at:=clock_timestamp();
+   room_state:=fanzeno_leagues_private.fixture_state(fx,s,rm,home_actor,away_actor,now_at);
+  end if;
+  if p_action in ('retry_vote','retry') then
+   if room_state<>'retryable' or fx.attempt>=3 then return jsonb_build_object('error','Fixture replacement unavailable. Review or cancel the season');end if;
+   if p_action='retry_vote' then
+    if jsonb_typeof(p_args->'ready') is distinct from 'boolean' then return jsonb_build_object('error','Invalid replacement consent');end if;
+    update fanzeno_leagues_private.fixtures set home_retry=case when my_member=fx.home_member then (p_args->>'ready')::boolean else home_retry end,
+     away_retry=case when my_member=fx.away_member then (p_args->>'ready')::boolean else away_retry end where id=fx.id;
+    update fanzeno_leagues_private.seasons set revision=revision+1 where id=s.id;
+    return jsonb_build_object('season',fanzeno_leagues_private.snapshot(s.id,p_actor));
+   end if;
+   if not fx.home_retry or not fx.away_retry then return jsonb_build_object('error','Both players must consent to replace the room');end if;
+  end if;
+  if p_action in ('launch','retry') then
    if not exists(select 1 from public.sports t where t.id=s.sport_id and t.enabled) then return jsonb_build_object('error','Sport unavailable');end if;
    if (select count(*) from fanzeno_group_private.rooms g where g.host_id=p_actor and g.expires_at>now_at and g.status<>'finished')>=3 then return jsonb_build_object('error','Finish an existing group first');end if;
    insert into fanzeno_group_private.rooms(host_id,request_id,mode,sport_id,difficulty,capacity,roster,ready,forfeited,board,expires_at,locked_roster)
     values(home_actor,gen_random_uuid(),'snakes-race',s.sport_id,s.difficulty,2,array[home_actor,away_actor],
      array[false,false],array[false,false],array[0,0],now_at+interval '30 minutes',true) returning id into rid;
-   update fanzeno_leagues_private.fixtures set room_id=rid where id=fx.id;
+   if p_action='retry' then
+    retire_reason:=case when rm.status='finished' then rm.reason else 'expired' end;
+    update fanzeno_leagues_private.attempts set retired_at=now_at,retired_reason=retire_reason
+     where fixture_id=fx.id and attempt_no=fx.attempt and room_id=fx.room_id and retired_at is null;
+    if not found then raise exception 'Missing fixture attempt';end if;
+   end if;
+   insert into fanzeno_leagues_private.attempts(fixture_id,attempt_no,room_id,created_at) values(fx.id,fx.attempt+1,rid,now_at);
+   update fanzeno_leagues_private.fixtures set room_id=rid,attempt=attempt+1,home_retry=false,away_retry=false where id=fx.id;
   else
-   if fx.room_id is null then return jsonb_build_object('error','Open the fixture room first');end if;
-   select * into rm from fanzeno_group_private.rooms g where g.id=fx.room_id for update;
-   if not found or rm.status<>'finished' or rm.mode<>'snakes-race' or rm.capacity<>2 or not rm.locked_roster or
-    rm.roster is distinct from array[home_actor,away_actor] or rm.host_id<>home_actor or rm.sport_id<>s.sport_id or rm.difficulty<>s.difficulty or
-    rm.created_at<s.activated_at or rm.finished_at<rm.created_at or rm.finished_at is null or rm.finished_at>clock_timestamp() or rm.winner is null or rm.winner not in (1,2)
-   then return jsonb_build_object('error','No eligible final fixture result');end if;
-   if rm.forfeited[rm.winner] is distinct from false or
-    not coalesce((rm.reason='race_finish' and rm.board[rm.winner]=100) or
-     (rm.reason='last_player' and rm.forfeited[3-rm.winner]=true),false)
-   then return jsonb_build_object('error','Result needs review. No points awarded');end if;
+   if room_state is distinct from 'result_ready' then return jsonb_build_object('error','No eligible final fixture result. No points awarded');end if;
    result_side:=case when rm.winner=1 then 'home' else 'away' end;
-   update fanzeno_leagues_private.fixtures set outcome=result_side,settled_at=clock_timestamp() where id=fx.id;
+   update fanzeno_leagues_private.fixtures set outcome=result_side,settled_at=clock_timestamp(),home_retry=false,away_retry=false where id=fx.id;
    if not exists(select 1 from fanzeno_leagues_private.fixtures f where f.season_id=s.id and f.outcome is null) then
     update fanzeno_leagues_private.seasons set state='complete' where id=s.id;
    end if;

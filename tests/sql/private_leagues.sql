@@ -29,6 +29,7 @@ do $$ begin
  assert not has_schema_privilege('authenticated','fanzeno_leagues_private','USAGE');
  assert not has_table_privilege('anon','fanzeno_leagues_private.players','SELECT');
  assert not has_table_privilege('authenticated','fanzeno_leagues_private.fixtures','UPDATE');
+ assert not has_table_privilege('anon','fanzeno_leagues_private.attempts','SELECT');
  assert not has_function_privilege('authenticated','public.fz_private_league_action(uuid,text,jsonb)','EXECUTE');
 end $$;
 set local role service_role;
@@ -36,7 +37,7 @@ do $league$
 declare a uuid:='00000000-0000-4000-8000-000000000001'; b uuid:='00000000-0000-4000-8000-000000000002';
  c uuid:='00000000-0000-4000-8000-000000000003'; outsider uuid:='00000000-0000-4000-8000-000000000004';
  sport uuid:='00000000-0000-4000-8000-000000000010';
- cid uuid; sid uuid; aid uuid; bid uuid; did uuid; fid uuid; rid uuid; req uuid:=gen_random_uuid();
+ cid uuid; sid uuid; aid uuid; bid uuid; did uuid; fid uuid; rid uuid; original_room uuid; second_room uuid; req uuid:=gen_random_uuid();
  x jsonb; s jsonb; args jsonb; rv int; rrev int; f record; h uuid; aw uuid;
 begin
  insert into fanzeno_clubs_private.clubs(owner,request_id,name,created_at,updated_at) values(a,gen_random_uuid(),'Test Club',clock_timestamp(),clock_timestamp()) returning id into cid;
@@ -82,6 +83,7 @@ begin
   assert exists(select 1 from fanzeno_group_private.rooms g where g.id=rid and g.roster=array[h,aw] and g.locked_roster and g.ready=array[false,false] and g.mode='snakes-race');
   args:=args||jsonb_build_object('revision',rv);
   assert public.fz_private_league_action(h,'settle',args)?'error';
+  assert public.fz_private_league_action(h,'retry_vote',args||'{"ready":true}')?'error';
   -- Third club player cannot obtain private room ID or access the room.
   x:=public.fz_private_league_action(case when a not in (h,aw) then a when b not in (h,aw) then b else c end,'read',jsonb_build_object('clubId',cid));
   assert exists(select 1 from jsonb_array_elements(x->'season'->'fixtures') v where (v->>'id')::uuid=fid and v->>'roomId' is null and v->>'linked'='true');
@@ -93,6 +95,7 @@ begin
   assert x->'room'->>'status'='active';
   x:=public.fz_private_group_action(aw,'leave',jsonb_build_object('roomId',rid,'revision',rrev));
   assert x->'room'->>'status'='finished' and x->'room'->>'winner'='1';
+  assert public.fz_private_league_action(h,'retry_vote',args||'{"ready":true}')?'error';
   x:=public.fz_private_league_action(aw,'settle',args);s:=x->'season';rv:=(s->>'revision')::int;
   assert exists(select 1 from fanzeno_leagues_private.fixtures g where g.id=fid and g.outcome='home' and g.settled_at is not null);
   assert public.fz_private_league_action(h,'settle',args)->>'duplicate'='true';
@@ -128,7 +131,41 @@ begin
  assert x->'room'->>'reason'='cancelled';
  assert public.fz_private_league_action(h,'settle',args||'{"revision":4}')?'error';
  assert exists(select 1 from fanzeno_leagues_private.fixtures g where g.id=fid and g.outcome is null);
- x:=public.fz_private_league_action(b,'withdraw',args||'{"revision":4}');
+ original_room:=rid;
+ assert public.fz_private_league_action(h,'retry',args||'{"revision":4}')?'error';
+ assert public.fz_private_league_action(outsider,'retry_vote',args||'{"revision":4,"ready":true}')?'error';
+ x:=public.fz_private_league_action(h,'retry_vote',args||'{"revision":4,"ready":true}');s:=x->'season';
+ assert s->'fixtures'->0->>'roomState'='retryable' and s->'fixtures'->0->'retryVotes'='[true,false]'::jsonb;
+ assert public.fz_private_league_action(h,'retry',args||'{"revision":5}')?'error';
+ x:=public.fz_private_league_action(aw,'retry_vote',args||'{"revision":5,"ready":true}');s:=x->'season';
+ assert s->'fixtures'->0->'retryVotes'='[true,true]'::jsonb;
+ assert public.fz_private_league_action(aw,'retry',args||'{"revision":6}')?'error';
+ x:=public.fz_private_league_action(aw,'retry_vote',args||'{"revision":6,"ready":false}');
+ assert public.fz_private_league_action(h,'retry',args||'{"revision":7}')?'error';
+ x:=public.fz_private_league_action(aw,'retry_vote',args||'{"revision":7,"ready":true}');
+ x:=public.fz_private_league_action(h,'retry',args||'{"revision":8}');s:=x->'season';
+ assert s->'fixtures'->0->>'attempt'='2' and s->'fixtures'->0->>'roomState'='lobby';
+ assert s->'fixtures'->0->'retryVotes'='[false,false]'::jsonb;
+ select g.room_id into second_room from fanzeno_leagues_private.fixtures g where g.id=fid;
+ assert second_room<>original_room;
+ assert exists(select 1 from fanzeno_leagues_private.attempts t where t.fixture_id=fid and t.attempt_no=1 and t.room_id=original_room and t.retired_reason='cancelled');
+ assert exists(select 1 from fanzeno_group_private.rooms g where g.id=original_room and g.reason='cancelled');
+ assert public.fz_private_league_action(h,'retry',args||'{"revision":8}')?'error';
+ assert public.fz_private_league_action(h,'retry_vote',args||'{"revision":9,"ready":true}')?'error';
+ -- A legitimately expired unresolved room can be replaced once more.
+ update fanzeno_group_private.rooms set expires_at=clock_timestamp()-interval '1 second' where id=second_room;
+ x:=public.fz_private_league_action(h,'retry_vote',args||'{"revision":9,"ready":true}');
+ x:=public.fz_private_league_action(aw,'retry_vote',args||'{"revision":10,"ready":true}');
+ x:=public.fz_private_league_action(h,'retry',args||'{"revision":11}');s:=x->'season';
+ assert s->'fixtures'->0->>'attempt'='3' and s->'fixtures'->0->'retryVotes'='[false,false]'::jsonb;
+ assert exists(select 1 from fanzeno_leagues_private.attempts t where t.fixture_id=fid and t.attempt_no=2 and t.room_id=second_room and t.retired_reason='expired');
+ assert (select count(*) from fanzeno_leagues_private.attempts t where t.fixture_id=fid)=3;
+ select g.room_id into rid from fanzeno_leagues_private.fixtures g where g.id=fid;
+ x:=public.fz_private_group_action(h,'leave',jsonb_build_object('roomId',rid,'revision',0));
+ assert x->'room'->>'reason'='cancelled';
+ assert public.fz_private_league_action(h,'retry_vote',args||'{"revision":12,"ready":true}')?'error';
+ assert public.fz_private_league_action(h,'retry',args||'{"revision":12}')?'error';
+ x:=public.fz_private_league_action(b,'withdraw',args||'{"revision":12}');
  assert x->'season'->>'state'='cancelled';
 end $league$;
 -- Independently check fixture cardinality and pair uniqueness for every supported roster size.
