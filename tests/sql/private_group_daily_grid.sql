@@ -57,7 +57,7 @@ declare a uuid:='00000000-0000-4000-8000-000000000001';b uuid:='00000000-0000-40
  c uuid:='00000000-0000-4000-8000-000000000003';e uuid:='00000000-0000-4000-8000-000000000005';
  sport uuid:='00000000-0000-4000-8000-000000000010'; correct_id uuid:='20000000-0000-4000-8000-000000000001';
  wrong_id uuid:='20000000-0000-4000-8000-000000000002'; other_id uuid:='20000000-0000-4000-8000-000000000003'; pending_id uuid:='20000000-0000-4000-8000-000000000004';
- grid_id uuid:='30000000-0000-4000-8000-000000000001'; rid uuid; first_room uuid; x jsonb; state jsonb; token text; req uuid; player uuid; i int;
+ grid_id uuid:='30000000-0000-4000-8000-000000000001'; rid uuid; child uuid; first_room uuid; x jsonb; state jsonb; token text; req uuid; player uuid; i int;
 begin
  x:=public.fz_private_group_action(a,'create',jsonb_build_object('capacity',3,'mode','daily-grid','sportId',sport,'difficulty',1,'requestId',gen_random_uuid()));state:=x->'room';rid:=(state->>'id')::uuid;first_room:=rid;
  assert rid is not null and state->'grid'='null'::jsonb and jsonb_array_length(state->'board')=9;
@@ -122,5 +122,22 @@ begin
  assert public.fz_private_group_action(a,'grid_answer',jsonb_build_object('roomId',rid,'cell',1,'athleteId',correct_id,'requestId',gen_random_uuid()))?'error';
  x:=public.fz_private_group_action(b,'history','{}');assert jsonb_array_length(x->'history')=2 and x->'history'->0->>'outcome'='loss' and x->'history'->0->>'score'='8';
  assert not ((x->'history'->0)?'roster') and not ((x->'history'->0)?'grid_keys');
+ -- Same-roster rematches never carry over board cells or frozen answer keys.
+ x:=public.fz_private_group_action(a,'rematch_vote',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'ready',true));state:=x->'room';
+ x:=public.fz_private_group_action(b,'rematch_vote',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int,'ready',true));state:=x->'room';
+ x:=public.fz_private_group_action(a,'open_rematch',jsonb_build_object('roomId',rid,'revision',(state->>'revision')::int));state:=x->'room';child:=(state->>'rematchId')::uuid;
+ x:=public.fz_private_group_action(b,'read',jsonb_build_object('roomId',child));state:=x->'room';
+ assert state->'grid'='null'::jsonb and state->'board'=to_jsonb(array_fill(0,array[9]));
+ assert not exists(select 1 from fanzeno_group_private.grid_keys where room_id=child);
+ assert not exists(select 1 from fanzeno_group_private.grid_receipts where room_id=child);
+ x:=public.fz_private_group_action(b,'leave',jsonb_build_object('roomId',child,'revision',(state->>'revision')::int));state:=x->'room';
+ assert state->>'status'='finished' and state->>'reason'='cancelled' and state->>'lockedRoster'='true';
+ x:=public.fz_private_group_action(a,'read',jsonb_build_object('roomId',child));
+ assert x->'room'->>'reason'='cancelled';
+ assert (select count(*) from fanzeno_group_private.grid_receipts where room_id=rid)=18;
+ assert public.fz_private_group_action(b,'rematch_vote',jsonb_build_object('roomId',child,'revision',(state->>'revision')::int,'ready',true))?'error';
+ x:=public.fz_private_group_action(b,'history','{}');assert jsonb_array_length(x->'history')=2;
+ x:=public.fz_private_group_action(a,'rivalry',jsonb_build_object('roomId',rid));assert x->'rivalry'->>'matches'='1' and x->'rivalry'->'seats'->0->>'wins'='1';
+
 end $grid$;
 rollback;
