@@ -93,7 +93,7 @@ begin
  assert public.fz_private_club_action(b,'accept',jsonb_build_object('invitationId',iid,'nickname','Blue'))?'error';
  -- Full roster cannot admit another member or issue a reservation.
  insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at)
- select cid,('90000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,'Member '||i,clock_timestamp() from generate_series(1,15) s(i);
+ select cid,('90000000-0000-4000-8000-'||lpad(s.i::text,12,'0'))::uuid,'Member '||s.i,clock_timestamp() from generate_series(1,15) s(i);
  assert public.fz_private_club_action(a,'invite',jsonb_build_object('clubId',cid,'revision',(v->>'revision')::int,'connectionId',bc,'requestId',gen_random_uuid()))?'error';
  x:=public.fz_private_club_action(a,'archive',jsonb_build_object('clubId',cid,'revision',(v->>'revision')::int));assert x->>'removed'='true';
  assert jsonb_array_length(public.fz_private_club_action(a,'list','{}')->'clubs')=0;
