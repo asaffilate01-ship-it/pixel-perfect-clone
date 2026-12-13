@@ -10,8 +10,8 @@ import {fetchSports} from "@/lib/fanzeno";
 import {fetchClueBank} from "@/lib/arcadeQuiz";
 import {QuestionCard} from "@/components/game/QuestionCard";
 import {newLocalTactical,chooseLocalTarget,resolveLocalTarget,passLocalTurn,type LocalTacticalMode,type LocalTacticalState} from "@/lib/localTactical";
-export function LocalTacticalArena(){
- const [mode,setMode]=useState<LocalTacticalMode>("connect-four");
+export function LocalTacticalArena({initialMode="connect-four"}:{initialMode?:LocalTacticalMode}){
+ const [mode,setMode]=useState<LocalTacticalMode>(initialMode);
  const [names,setNames]=useState(["Player 1","Player 2"]);
  const [sport,setSport]=useState("");
  const [game,setGame]=useState<LocalTacticalState|null>(null);

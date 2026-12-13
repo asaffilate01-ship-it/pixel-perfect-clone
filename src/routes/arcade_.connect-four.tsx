@@ -42,7 +42,7 @@ import { Chip, Label } from "@/components/game/ArcadeSetup";
 import { practiceSecondsRemaining, canPracticeAct, type PracticeClock } from "@/lib/practiceSession";
 
 export const Route = createFileRoute("/arcade_/connect-four")({
-  validateSearch:(raw:Record<string,unknown>):{session?:"local"}=>raw["session"]==="local"?{session:"local"}:{},
+  validateSearch:(raw:Record<string,unknown>):{session?:"local";game?:"connect-four"|"tic-tac-toe"}=>raw["session"]==="local"?{session:"local",game:raw["game"]==="tic-tac-toe"?"tic-tac-toe":"connect-four"}:{},
   head: () => ({
     meta: [
       { title: "Connect Four — Fanzeno Arcade" },
@@ -98,8 +98,8 @@ function findWinningCells(board: (Side | null)[], cols = COLS, rows = ROWS): num
 }
 
 function ConnectFourPage() {
-  const {session}=Route.useSearch();
-  return session==="local"?<LocalTacticalArena/>:<ConnectFourCpu/>;
+  const {session,game}=Route.useSearch();
+  return session==="local"?<LocalTacticalArena key={game??"connect-four"} initialMode={game??"connect-four"}/>:<ConnectFourCpu/>;
 }
 
 function ConnectFourCpu() {
