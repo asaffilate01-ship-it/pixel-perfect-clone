@@ -7,6 +7,7 @@ import {groupRoomHash} from "@/lib/friendChallengePolicy";
 import {leagueStandings,canReplaceFixture,canOpenReplacement,type LeagueAction,type LeagueSeason} from "@/lib/privateLeagues";
 import {privateLeagueAction,privateLeagueAvailability} from "@/lib/privateLeagues.functions";
 import type {PrivateClub} from "@/lib/privateClubs";
+import {ConnectResultPanel} from "@/components/game/ConnectResultPanel";
 
 const field="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base";
 export function PrivateLeaguePanel({club,userId}:{club:PrivateClub;userId:string}){
@@ -79,6 +80,7 @@ function LeagueSession({club,userId}:{club:PrivateClub;userId:string}){
      const labels={unlinked:"Not started",lobby:"Waiting for ready checks",playing:"Match in progress",result_ready:"Result ready to confirm",retryable:f.attempt>=3?"Replacement limit reached":"Replacement available",review:"Result needs review",settled:"Result confirmed"};
      return <article key={f.id} className="rounded-xl border border-border p-3 space-y-2"><div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm"><strong className="break-words">{name(f.home)}</strong><span className="text-xs text-muted-foreground">vs</span><strong className="break-words text-right">{name(f.away)}</strong></div><p className="text-xs text-muted-foreground">{f.outcome?name(f.outcome==="home"?f.home:f.away)+" won · confirmed":labels[f.roomState]}</p>
       {f.attempt>0&&<p className="text-xs text-muted-foreground">Room attempt {f.attempt} of 3</p>}
+      {participant&&f.outcome&&(season.state==="active"||season.state==="complete")&&<ConnectResultPanel userId={userId} fixtureId={f.id}/> }
       {active&&participant&&!f.outcome&&<div className="flex flex-wrap gap-2">{!f.linked&&me?.id===f.home?<Button disabled={busy} onClick={()=>void run({action:"launch",...revision,fixtureId:f.id})}>Create fixture room</Button>:!f.linked?<span className="text-xs">The home player opens this room.</span>:<>{hash&&(f.roomState==="lobby"||f.roomState==="playing")&&<Button asChild variant="outline"><a href={hash}>Open match</a></Button>}{f.roomState==="result_ready"&&<Button disabled={busy} onClick={()=>void run({action:"settle",...revision,fixtureId:f.id})}>Confirm server result</Button>}{canReplaceFixture(season,f)&&<Button variant={myVote?"outline":"default"} disabled={busy} onClick={()=>void run({action:"retry_vote",...revision,fixtureId:f.id,ready:!myVote})}>{myVote?"Withdraw replacement consent":"Accept replacement"}</Button>}{canOpenReplacement(season,f)&&<Button disabled={busy} onClick={()=>void run({action:"retry",...revision,fixtureId:f.id})}>Create replacement room</Button>}</>}</div>}
       {active&&participant&&f.roomState==="retryable"&&f.attempt<3&&<p className="text-xs text-muted-foreground">{f.retryVotes.filter(Boolean).length}/2 consented. Both must agree; the home player creates the new room. Earlier attempts remain recorded.</p>}
      </article>;
