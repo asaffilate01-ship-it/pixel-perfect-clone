@@ -7,7 +7,7 @@ export function createComparisonGate(){
 }
 export function readPracticeBest(raw:string|null):number{
  if(raw===null||!/^(0|[1-9][0-9]{0,5})$/.test(raw))return 0;
- const n=Number(raw);return Number.isSafeInteger(n)&&n>=0?n:0;
+ const n=Number(raw);return Number.isSafeInteger(n)&&n>=0&&String(n)===raw?n:0;
 }
 /** Wall-clock local round, independent of render/updater invocation count. */
 export function createLocalRoundClock(key:string,now:number,durationSeconds:number){
