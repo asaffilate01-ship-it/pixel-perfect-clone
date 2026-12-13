@@ -244,7 +244,7 @@ export function QuestionCard({
       if (!loading && fallback && !roomId && !waitingForAccount) setClue(true);
       return;
     }
-    if (clue || cluePending.current || busy || reveal) return;
+    if (loadedFor.current!==loadKey||waitingForAccount||clue || cluePending.current || busy || reveal) return;
     const requestKey = loadKey;
     cluePending.current = true;
     setClueBusy(true);
@@ -380,7 +380,7 @@ export function QuestionCard({
     }
   };
 
-  const localReady = !waitingForAccount && !user && !roomId && !loading && !!fallback && canAnswer && loadedFor.current===loadKey;
+  const localReady = !waitingForAccount && !user && !roomId && !loading && practiceReady && !!fallback && canAnswer && loadedFor.current===loadKey;
   const resolveLocal=(correct:boolean,passed=false)=>{
     if(!localGate.current(loadKey,localReady))return;
     onResolved({correct,usedClue:clue,passed});

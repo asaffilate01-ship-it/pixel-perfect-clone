@@ -27,7 +27,7 @@ const guides:Record<ArcadeSlug,Guide>={
  "connect-four":{styles:["solo","board","local"],label:"CPU or two players",tags:"connect four 4 in a row token pass play"},
  "quiz-ludo":{styles:["board","local","live"],label:"Same device or online rooms",tags:"ludo race four tokens board multiplayer"},
  "quiz-snakes-ladders":{styles:["board","local","live"],label:"Same device or online rooms",tags:"snakes and ladders race multiplayer"},
- "sports-mastermind":{styles:["solo","local","live"],label:"Timed quiz · solo, local or online",tags:"mastermind hot seat trivia timed multiplayer"},
+ "sports-mastermind":{styles:["local","live"],label:"Timed quiz · local or online",tags:"mastermind hot seat trivia timed multiplayer"},
  territory:{styles:["solo","board"],label:"Solo · claim zones",tags:"territory hex capture"},
  "sports-501":{styles:["solo","board"],label:"Solo · darts checkout",tags:"sports 501 darts double checkout"},
  connections:{styles:["solo"],label:"Solo · group of four puzzle",tags:"connections groups puzzle"},

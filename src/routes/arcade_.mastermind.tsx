@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { fetchSports } from "@/lib/fanzeno";
 import {availablePracticeSports,practiceRosterReady} from "@/lib/practiceCriteria";
 import {QuickGameGuide} from "@/components/game/QuickGameGuide";
+import {createLocalRoundClock} from "@/lib/gameSessionSafety";
 import { fetchClueBank, fetchRoom, fetchRoomPlayers, SEAT_TEXT } from "@/lib/arcadeQuiz";
 import { useEntitlements } from "@/lib/entitlements";
 import { useAuth } from "@/hooks/useAuth";
@@ -112,6 +113,8 @@ function MastermindSession() {
   const [question, setQuestion] = useState(1);
   const [finished, setFinished] = useState(false);
   const nextTurnRef = useRef<() => void>(() => {});
+  const localClock=useRef<ReturnType<typeof createLocalRoundClock>|null>(null);
+  const localRoundKey=active+":"+phase;
 
   useEffect(() => {
     if (online || !setup || !practiceSports.length) return;
@@ -176,6 +179,7 @@ function MastermindSession() {
   }, [online, room?.active_seat, room?.round_no]);
 
   const nextTurn = () => {
+    if(online||setup||finished||localClock.current?.key!==localRoundKey||!localClock.current.close())return;
     setSeconds(ROUND_SECONDS);
     setQuestion(1);
     if (active + 1 < count) setActive(active + 1);
@@ -188,15 +192,13 @@ function MastermindSession() {
 
   useEffect(() => {
     if (online || setup || finished) return;
-    const t = setInterval(() => {
-      setSeconds((x) => {
-        if (x > 1) return x - 1;
-        nextTurnRef.current();
-        return ROUND_SECONDS;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, [online, setup, finished]);
+    const clock=createLocalRoundClock(localRoundKey,Date.now(),ROUND_SECONDS);
+    localClock.current=clock;
+    const tick=()=>{if(localClock.current!==clock)return;const left=clock.remaining(Date.now());setSeconds(left);if(left===0)nextTurnRef.current();};
+    tick();
+    const t=setInterval(tick,250);
+    return ()=>{clearInterval(t);if(localClock.current===clock)localClock.current=null;};
+  }, [online, setup, finished,localRoundKey]);
 
   // Online turns are authoritative. Host auto-handoff prevents a disconnected
   // active player from freezing the whole match. One request per turn is allowed
@@ -261,6 +263,7 @@ function MastermindSession() {
   }, [online, room?.turn_ends_at, isFinished, canAdvanceOnline, advanceOnlineTurn]);
 
   const markLocal = (correct: boolean, passed: boolean) => {
+    if(online||setup||finished||localClock.current?.key!==localRoundKey||!localClock.current.canAnswer(Date.now()))return;
     setPlayers((x) =>
       x.map((p, i) =>
         i === active
@@ -300,6 +303,7 @@ function MastermindSession() {
 
   const reset = () => {
     if (online) return void navigate({ to: "/arcade/rooms" });
+    localClock.current=null;
     setSetup(true);
     setQuestion(1);
     setFinished(false);
@@ -529,6 +533,7 @@ function MastermindSession() {
       </div>
 
       <QuestionCard
+        key={turnKey}
         modeSlug="sports-mastermind"
         turnKey={turnKey}
         sportId={questionSport}

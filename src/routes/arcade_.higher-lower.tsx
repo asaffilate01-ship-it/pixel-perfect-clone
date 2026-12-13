@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { QuickGameGuide } from "@/components/game/QuickGameGuide";
+import {createComparisonGate,readPracticeBest} from "@/lib/gameSessionSafety";
 import { ArrowDown, ArrowUp, ChevronLeft, Heart, RotateCcw, Trophy, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
@@ -160,17 +161,19 @@ function HigherLowerPage() {
   const [streak, setStreak] = useState(0);
   const [best, setBest] = useState(0);
   const [revealed, setRevealed] = useState(false);
+  const [storageUnavailable,setStorageUnavailable]=useState(false);
+  const gate=useRef(createComparisonGate());
 
   useEffect(() => {
-    const saved = Number(window.localStorage.getItem(`fanzeno:higher-lower:best:${difficulty}`) ?? 0);
-    setBest(Number.isFinite(saved) ? saved : 0);
+    try {setBest(readPracticeBest(window.localStorage.getItem(`fanzeno:higher-lower:best:${difficulty}`)));setStorageUnavailable(false);}
+    catch {setBest(0);setStorageUnavailable(true);}
   }, [difficulty]);
   const [lastCorrect, setLastCorrect] = useState<boolean | null>(null);
   const pair = run[round];
-  const finished = lives === 0 || round >= run.length;
+  const finished = (lives === 0 && !revealed) || round >= run.length;
 
   const choose = (guess: Guess) => {
-    if (!pair || revealed || loadingCards || finished) return;
+    if (!pair || revealed || loadingCards || finished || lives===0 || !gate.current.choose()) return;
     const comparison = Math.sign(pair.b.value - pair.a.value);
     const correct =
       (guess === "higher" && comparison > 0) ||
@@ -183,26 +186,23 @@ function HigherLowerPage() {
     if (correct) {
       const nextScore = score + scoreQuestion(difficulty, nextStreak);
       setScore(nextScore);
-      setBest((value) => {
-        const nextBest = Math.max(value, nextStreak);
-        window.localStorage.setItem(
-          `fanzeno:higher-lower:best:${difficulty}`,
-          String(nextBest),
-        );
-        return nextBest;
-      });
+      const nextBest=Math.max(best,nextStreak);
+      setBest(nextBest);
+      try{window.localStorage.setItem(`fanzeno:higher-lower:best:${difficulty}`,String(nextBest));setStorageUnavailable(false);}catch{setStorageUnavailable(true);}
     } else {
       setLives((value) => Math.max(0, value - 1));
     }
   };
 
   const next = () => {
+    if(!revealed||!gate.current.next())return;
     setRound((value) => value + 1);
     setRevealed(false);
     setLastCorrect(null);
   };
 
   const reset = () => {
+    gate.current.reset();
     setRound(0);
     setLives(3);
     setScore(0);
@@ -231,7 +231,8 @@ function HigherLowerPage() {
       </div>
       <TopAdBanner placement="arcade-higher-lower" />
 
-      {!finished && pair ? (
+      {storageUnavailable&&<p role="status" className="mt-3 text-xs text-muted-foreground">Best streak is kept for this session only because device storage is unavailable.</p>}
+      {loadingCards&&!pair?<p role="status" className="mt-6 text-sm">Loading comparable records…</p>:!run.length?<div className="panel mt-6 p-5"><p role="alert">No comparable records are available for this level.</p><Button className="mt-3" onClick={()=>{setDifficulty(difficulty===2?1:2);reset();}}>Try another difficulty</Button><Button asChild variant="outline" className="mt-3 ml-2"><Link to="/arcade">Back to games</Link></Button></div>:!finished && pair ? (
         <>
           <div className="mt-5 flex items-end justify-between gap-3">
             <div>
@@ -241,8 +242,9 @@ function HigherLowerPage() {
                   <Chip
                     key={d.level}
                     on={difficulty === d.level}
+                    disabled={round!==0||revealed||loadingCards}
                     onClick={() => {
-                      if (round === 0 && !loadingCards && difficulty !== d.level) {
+                      if (round === 0 && !revealed && !loadingCards && difficulty !== d.level) {
                         setDifficulty(d.level);
                         reset();
                       }
@@ -303,7 +305,7 @@ function HigherLowerPage() {
             >
               <p className="font-display text-3xl">{lastCorrect ? "Correct!" : "Not this time"}</p>
               <Button className="mt-3 w-full" onClick={next}>
-                Next comparison
+                {lives===0||round+1>=run.length?"See results":"Next comparison"}
               </Button>
             </div>
           )}
