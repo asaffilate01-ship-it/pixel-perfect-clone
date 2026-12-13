@@ -543,7 +543,7 @@ function QuizRaceSession() {
           <p className="text-[0.62rem] font-black uppercase tracking-[0.16em] text-muted-foreground">
             {active.name}
             {online && myTurn ? " · your turn" : ""} ·{" "}
-            {DIFFICULTIES.find((d) => d.level === onlineDifficulty)?.label}
+            {online ? DIFFICULTIES.find((d) => d.level === onlineDifficulty)?.label ?? "Room level" : "Human-checked practice"}
           </p>
           <p className="text-sm font-bold">
             {sports?.find((s) => s.id === active.sportId)?.name ?? "All sports"}
