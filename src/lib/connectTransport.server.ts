@@ -20,7 +20,7 @@ export function publicDeliveryIPv4(ip:string):boolean{
 }
 export type ApprovedEndpoint={url:string;ipv4:string};
 export function validateApprovedEndpoint(config:ApprovedEndpoint):URL|null{
- if(typeof config.url!=="string"||config.url.length>500||!publicDeliveryIPv4(config.ipv4)||/[\\s\\\\]/.test(config.url))return null;
+ if(typeof config.url!=="string"||config.url.length>500||!publicDeliveryIPv4(config.ipv4)||/[\s\\]/.test(config.url))return null;
  try{
   const u=new URL(config.url);
   if(u.protocol!=="https:"||u.username||u.password||u.port&&u.port!=="443"||u.search||u.hash||

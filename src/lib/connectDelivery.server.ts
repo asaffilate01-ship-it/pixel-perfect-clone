@@ -11,7 +11,7 @@ export type DeliveryStore={
 };
 export type DeliveryTransport=(signed:SignedPartnerWebhook,eventId:string,signal:AbortSignal)=>Promise<boolean>;
 export type DeliveryStatus="disabled"|"idle"|"invalid_lease"|"not_authorized"|"retry_recorded"|"acknowledged"|"uncertain";
-const validContext=(c:SigningContext)=>uuid.safeParse(c.tenantId).success&&uuid.safeParse(c.integrationId).success&&typeof c.keyId==="string"&&/^[A-Za-z0-9_-]{1,64}$/.test(c.keyId)&&!/[\\r\\n]/.test(c.keyId)&&c.secret instanceof Uint8Array&&c.secret.byteLength===32;
+const validContext=(c:SigningContext)=>uuid.safeParse(c.tenantId).success&&uuid.safeParse(c.integrationId).success&&typeof c.keyId==="string"&&/^[A-Za-z0-9_-]{1,64}$/.test(c.keyId)&&!/[\r\n]/.test(c.keyId)&&c.secret instanceof Uint8Array&&c.secret.byteLength===32;
 export const DELIVERY_TIMEOUT_MS=10000;
 export const DELIVERY_LEASE_MARGIN_MS=5000;
 
