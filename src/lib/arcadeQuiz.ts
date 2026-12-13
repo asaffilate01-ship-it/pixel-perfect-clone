@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import {createPracticePromptPicker} from "./practiceCriteria.ts";
 
 export type ClueBank = Record<string, string[]>;
 
@@ -18,27 +19,8 @@ export async function fetchClueBank(): Promise<ClueBank> {
   return bank;
 }
 
-const recentPrompts = new Map<string, string[]>();
-const OFFLINE_RECENT_LIMIT = 8;
-
-/**
- * Random offline/pass-and-play prompt with a small in-session cooldown.
- * This prevents the same criterion appearing on consecutive turns even when
- * a sport's local fallback pool is still small.
- */
-export function pickPrompt(bank: ClueBank, sportId: string | null): string {
-  const pool =
-    (sportId && bank[sportId]?.length ? bank[sportId] : Object.values(bank).flat()) ?? [];
-  if (!pool.length) return "Name an athlete who fits this verified fact.";
-
-  const scope = sportId ?? "all";
-  const recent = recentPrompts.get(scope) ?? [];
-  const fresh = pool.filter((prompt) => !recent.includes(prompt));
-  const candidates = fresh.length ? fresh : pool;
-  const selected = candidates[Math.floor(Math.random() * candidates.length)]!;
-  recentPrompts.set(scope, [...recent, selected].slice(-Math.min(OFFLINE_RECENT_LIMIT, pool.length - 1)));
-  return `Name an athlete: ${selected}`;
-}
+/** Exact-sport, human-checked practice prompt. Empty string means unavailable. */
+export const pickPrompt=createPracticePromptPicker();
 
 export const DIFFICULTY_RULES = {
   1: { label: "Easy", basePoints: 100, turnSeconds: 45 },

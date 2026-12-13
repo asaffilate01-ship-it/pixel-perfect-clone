@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Brain, ChevronLeft, Eye, Gem, Radio, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchSports } from "@/lib/fanzeno";
+import {availablePracticeSports,practiceRosterReady} from "@/lib/practiceCriteria";
+import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import { fetchClueBank, fetchRoom, fetchRoomPlayers, SEAT_TEXT } from "@/lib/arcadeQuiz";
 import { useEntitlements } from "@/lib/entitlements";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { Chip, FairnessNote, Label, PlayerCard } from "@/components/game/ArcadeSetup";
+import { Chip, Label, PlayerCard } from "@/components/game/ArcadeSetup";
 import { Avatar, AvatarPicker, AVATARS } from "@/components/game/AvatarPicker";
 import { QuestionCard } from "@/components/game/QuestionCard";
 import { isArcadeRoomComplete } from "@/lib/roomLifecycle";
@@ -64,8 +66,10 @@ function MastermindSession() {
   const { user, loading: authLoading } = useAuth();
   const presence = useArcadePresence(roomId, user?.id);
   const { pro, loading: entLoading } = useEntitlements();
-  const { data: sports } = useQuery({ queryKey: ["sports"], queryFn: fetchSports });
-  const { data: bank } = useQuery({ queryKey: ["clue-bank"], queryFn: fetchClueBank });
+  const sportsQuery=useQuery({ queryKey: ["sports"], queryFn: fetchSports });
+  const bankQuery=useQuery({ queryKey: ["clue-bank"], queryFn: fetchClueBank });
+  const sports=sportsQuery.data,bank=bankQuery.data;
+  const practiceSports=useMemo(()=>availablePracticeSports(sports,bank),[sports,bank]);
   const {
     data: room,
     isPending: roomPending,
@@ -110,11 +114,9 @@ function MastermindSession() {
   const nextTurnRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    if (online || !sports?.length) return;
-    setPlayers((x) =>
-      x.map((p, i) => (p.sportId ? p : { ...p, sportId: sports[i % sports.length]!.id })),
-    );
-  }, [sports, online]);
+    if (online || !setup || !practiceSports.length) return;
+    setPlayers(x=>x.map((p,i)=>practiceSports.some(s=>s.id===p.sportId)?p:{...p,sportId:practiceSports[i%practiceSports.length]!.id,categoryKey:null}));
+  }, [practiceSports, online,setup]);
 
   useEffect(() => {
     if (!online) return;
@@ -291,14 +293,15 @@ function MastermindSession() {
     : `${active}-${phase}-${question}`;
   // Round 2 is "all sports": pick a random sport per question, stable for the life of the turn key.
   const randomSport = useMemo(
-    () => sports?.[Math.floor(Math.random() * (sports.length || 1))]?.id ?? null,
+    () => {const pool=online?(sports??[]).filter(s=>s.enabled):practiceSports;return pool[Math.floor(Math.random()*pool.length)]?.id??null;},
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [turnKey, sports],
+    [turnKey, sports,practiceSports,online],
   );
 
   const reset = () => {
     if (online) return void navigate({ to: "/arcade/rooms" });
     setSetup(true);
+    setQuestion(1);
     setFinished(false);
     setPhase(1);
     setActive(0);
@@ -348,7 +351,7 @@ function MastermindSession() {
           questions. Correct answers score 100; passes count against you in a tie.
         </p>
         <Link
-          to="/arcade/rooms"
+          to="/arcade/rooms" search={{mode:"sports-mastermind",players:count}}
           className="mt-4 flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/8 p-3 text-xs hover:border-primary"
         >
           <Radio className="size-4 shrink-0 text-primary" />
@@ -360,6 +363,7 @@ function MastermindSession() {
             can answer.
           </span>
         </Link>
+        <QuickGameGuide game="sports-mastermind"/>
         <Label>Players</Label>
         <div className="flex flex-wrap gap-2">
           {[2, 3, 4].map((c) => (
@@ -375,13 +379,10 @@ function MastermindSession() {
               seat={i}
               player={p}
               avatar={p.avatar}
-              sports={sports ?? []}
+              sports={practiceSports}
               onName={(name) => setPlayers((x) => x.map((v, j) => (j === i ? { ...v, name } : v)))}
               onSport={(sportId) =>
                 setPlayers((x) => x.map((v, j) => (j === i ? { ...v, sportId } : v)))
-              }
-              onCategory={(categoryKey) =>
-                setPlayers((x) => x.map((v, j) => (j === i ? { ...v, categoryKey } : v)))
               }
             >
               <AvatarPicker
@@ -394,13 +395,15 @@ function MastermindSession() {
               />
             </PlayerCard>
           ))}
-          <FairnessNote />
+          <p className="text-xs text-muted-foreground">Local practice uses human-checked sport criteria. It does not independently calibrate difficulty or category.</p>
+          {(sportsQuery.isPending||bankQuery.isPending)&&<p role="status" className="text-sm">Loading practice questions…</p>}
+          {(sportsQuery.isError||bankQuery.isError||(!sportsQuery.isPending&&!bankQuery.isPending&&!practiceSports.length))&&<p role="alert" className="text-sm">Practice questions unavailable. <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry catalogue</button></p>}
         </div>
         <Button
           size="lg"
           className="mt-6 w-full font-bold uppercase tracking-[0.14em]"
-          onClick={() => setSetup(false)}
-          disabled={!sports?.length || players.slice(0, count).some((player) => !player.sportId)}
+          onClick={() => {if(practiceRosterReady(players,count,sports,bank)&&!sportsQuery.isError&&!bankQuery.isError)setSetup(false);}}
+          disabled={!practiceRosterReady(players,count,sports,bank)||sportsQuery.isError||bankQuery.isError}
         >
           Start Mastermind
         </Button>
@@ -483,7 +486,7 @@ function MastermindSession() {
       {roomId && user && room?.status === "active" && roomPlayers?.some(p => p.user_id === user.id && p.status !== "disconnected") && <RoomQuickChat key={roomId} roomId={roomId} userId={user.id} players={roomPlayers} />}
       <div className="mt-6 flex items-center justify-between text-[0.62rem] font-black uppercase tracking-[0.16em]">
         <span className="text-primary">
-          ● Live room{online && room ? ` ${room.code}` : ""} · {n - 1} watching
+          {online?`Live room${room?" "+room.code:""}`:"Same-device practice"} · {n - 1} watching
         </span>
         <span className="text-muted-foreground">Round {currentPhase}/2</span>
       </div>
@@ -532,8 +535,8 @@ function MastermindSession() {
         categoryKey={currentPhase === 1 ? p.categoryKey : null}
         difficulty={online ? (room?.difficulty ?? 2) : 2}
         roomId={roomId ?? null}
-        canAnswer={myTurn}
-        humanPractice={!online&&count>1}
+        canAnswer={myTurn && shown>0}
+        humanPractice={!online}
         bank={bank}
         accentClass={SEAT_TEXT[activeIdx % 4]!}
         rewardLabel={() => `Question ${question} · +100`}

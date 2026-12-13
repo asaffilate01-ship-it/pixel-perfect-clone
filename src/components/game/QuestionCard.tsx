@@ -23,6 +23,7 @@ import {
   type FairQuestion,
 } from "@/lib/arcadeRooms.functions";
 import { pickPrompt, type ClueBank } from "@/lib/arcadeQuiz";
+import {hasPracticeCriteria,createPracticeResolutionGate} from "@/lib/practiceCriteria";
 import { AnswerComposer, type AnswerInput } from "@/components/game/AnswerComposer";
 
 export type QuestionOutcome = {
@@ -65,8 +66,11 @@ export function QuestionCard({
   onResolved: (o: QuestionOutcome) => void;
   rewardLabel?: (clue: boolean) => string;
 }) {
-  const { user: account } = useAuth();
+  const { user: account, loading: authLoading } = useAuth();
   const user = humanPractice && !roomId ? null : account;
+  const waitingForAccount = authLoading && !humanPractice;
+  const practiceReady = !roomId && !user && hasPracticeCriteria(bank,sportId);
+  const localGate = useRef(createPracticeResolutionGate());
   const observing = Boolean(user && roomId && !canAnswer);
   const {
     data: observed,
@@ -119,7 +123,7 @@ export function QuestionCard({
   const loadKey = [
     turnKey,
     user?.id ?? "guest",
-    humanPractice && !roomId ? `human-practice:${sportId&&bank?.[sportId]?.length?"ready":"waiting"}` : "standard",
+    waitingForAccount ? "account-check" : !user&&!roomId ? `practice:${practiceReady?"ready":"waiting"}` : "standard",
     sportId ?? "all-sports",
     categoryKey ?? "all-categories",
     difficulty,
@@ -165,6 +169,7 @@ export function QuestionCard({
     // unrelated re-render where `user`/`bank` object identity changed.
     const isStale = () => !mounted.current || loadedFor.current !== myKey;
     (async () => {
+      if (waitingForAccount) return;
       if (roomId && (!user || !canAnswer || !sportId)) {
         // Online rooms never substitute a random local criterion for a verified
         // question. A missing active sport must pause rather than invent play.
@@ -223,20 +228,20 @@ export function QuestionCard({
         }
       }
       if (!isStale()) {
-        if (humanPractice && !roomId && (!sportId || !bank?.[sportId]?.length)) {
-          setLoadError("No practice criteria for this sport. Retry when the catalogue is available or choose another sport.");
+        if (!practiceReady) {
+          setLoadError("No practice criteria for this sport. Choose a sport with available criteria or retry after the catalogue loads.");
         } else {
           setFallback(pickPrompt(bank ?? {}, sportId));
         }
         setLoading(false);
       }
     })();
-  }, [loadKey, bank, canAnswer, categoryKey, difficulty, modeSlug, roomId, sportId, user, humanPractice]);
+  }, [loadKey, bank, canAnswer, categoryKey, difficulty, modeSlug, roomId, sportId, user, humanPractice, waitingForAccount, practiceReady]);
 
   const requestClue = async () => {
     // Pass-and-play guests are human-adjudicated; no ranked claim is recorded.
     if (!user || !question) {
-      setClue(true);
+      if (!loading && fallback && !roomId && !waitingForAccount) setClue(true);
       return;
     }
     if (clue || cluePending.current || busy || reveal) return;
@@ -373,6 +378,12 @@ export function QuestionCard({
         setBusy(false);
       }
     }
+  };
+
+  const localReady = !waitingForAccount && !user && !roomId && !loading && !!fallback && canAnswer && loadedFor.current===loadKey;
+  const resolveLocal=(correct:boolean,passed=false)=>{
+    if(!localGate.current(loadKey,localReady))return;
+    onResolved({correct,usedClue:clue,passed});
   };
 
   const prompt = observing
@@ -570,29 +581,30 @@ export function QuestionCard({
                 ? "Sign in to take a seat and see your room’s live questions."
                 : humanPractice
                   ? "Shared-device practice · players judge answers themselves. No account XP or ranked scores are recorded."
-                  : "Sign in for server-checked questions. In pass-and-play, type or say the answer and let the players confirm it."}
+                  : "Guest practice · say your answer and mark it yourself or with another player. Sign in for server-checked questions; no account points are recorded here."}
           </p>
-          {!user && !roomId && (
+          {!user && !roomId && !waitingForAccount && (
             <div className="mt-4 flex flex-wrap gap-2">
               {!clue && (
-                <Button variant="outline" onClick={() => setClue(true)} disabled={loading || (humanPractice && !fallback)}>
-                  <Lightbulb className="size-4" /> Get clue
+                <Button variant="outline" onClick={() => setClue(true)} disabled={!localReady}>
+                  <Lightbulb className="size-4" /> Ask table for a hint
                 </Button>
               )}
               <Button
                 variant="destructive"
-                disabled={loading || (humanPractice && !fallback)}
-                onClick={() => onResolved({ correct: false, usedClue: clue, passed: false })}
+                disabled={!localReady}
+                onClick={() => resolveLocal(false)}
               >
                 <X className="size-4" /> Wrong
               </Button>
               <Button
                 className="flex-1"
-                disabled={loading || (humanPractice && !fallback)}
-                onClick={() => onResolved({ correct: true, usedClue: clue, passed: false })}
+                disabled={!localReady}
+                onClick={() => resolveLocal(true)}
               >
                 <Check className="size-4" /> Correct
               </Button>
+              <Button variant="ghost" disabled={!localReady} onClick={()=>resolveLocal(false,true)}>Pass</Button>
             </div>
           )}
         </>
