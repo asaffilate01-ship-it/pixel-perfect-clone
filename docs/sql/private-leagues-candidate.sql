@@ -36,6 +36,8 @@ create table fanzeno_leagues_private.attempts(
  room_id uuid not null unique,created_at timestamptz not null,retired_at timestamptz,retired_reason text check(retired_reason in ('cancelled','turn_limit','expired')),
  primary key(fixture_id,attempt_no),check((retired_at is null)=(retired_reason is null))
 );
+create index league_history_member on fanzeno_leagues_private.players(actor,member_id,season_id);
+create index league_closed_history on fanzeno_leagues_private.seasons(club_id,created_at desc,id desc) where state in ('complete','cancelled');
 alter table fanzeno_leagues_private.attempts enable row level security;
 alter table fanzeno_leagues_private.seasons enable row level security;
 alter table fanzeno_leagues_private.players enable row level security;
@@ -113,6 +115,44 @@ begin
  if not found then return jsonb_build_object('error','Club unavailable');end if;
  select m.id into my_member from fanzeno_clubs_private.members m where m.club_id=cid and m.actor=p_actor;
  if not found then return jsonb_build_object('error','Club unavailable');end if;
+ -- Archive: only original members who still hold that exact club membership.
+ -- A cursor is itself a visible closed season, never a caller-supplied timestamp.
+ if p_action='history' then
+  if p_args?'beforeSeasonId' then
+   select z.* into s from fanzeno_leagues_private.seasons z
+   join fanzeno_leagues_private.players p on p.season_id=z.id
+   where z.id=(p_args->>'beforeSeasonId')::uuid and z.club_id=cid and z.state in ('complete','cancelled')
+   and p.actor=p_actor and p.member_id=my_member;
+   if not found then return jsonb_build_object('error','Season history unavailable');end if;
+  end if;
+  return (select jsonb_build_object(
+   'history',coalesce(jsonb_agg(jsonb_build_object('id',q.id,'format',q.format,'sportId',q.sport_id,
+    'difficulty',q.difficulty,'state',q.state,'createdAt',q.created_at,
+    'players',(select count(*) from fanzeno_leagues_private.players p where p.season_id=q.id),
+    'fixtures',(select count(*) from fanzeno_leagues_private.fixtures f where f.season_id=q.id),
+    'settled',(select count(*) from fanzeno_leagues_private.fixtures f where f.season_id=q.id and f.outcome is not null))
+    order by q.created_at desc,q.id desc) filter(where q.rn<=8),'[]'::jsonb),
+   'nextCursor',case when count(*)>8 then max(q.id::text) filter(where q.rn=8) else null end)
+  from (select page.*,row_number() over(order by page.created_at desc,page.id desc) rn from (
+   select z.* from fanzeno_leagues_private.seasons z join fanzeno_leagues_private.players p on p.season_id=z.id
+   where z.club_id=cid and z.state in ('complete','cancelled') and p.actor=p_actor and p.member_id=my_member
+   and (s.id is null or (z.created_at,z.id)<(s.created_at,s.id))
+   order by z.created_at desc,z.id desc limit 9
+  ) page) q);
+ end if;
+ if p_action='read_history' then
+  select z.* into s from fanzeno_leagues_private.seasons z join fanzeno_leagues_private.players p on p.season_id=z.id
+  where z.id=(p_args->>'seasonId')::uuid and z.club_id=cid and z.state in ('complete','cancelled')
+   and p.actor=p_actor and p.member_id=my_member;
+  if not found then return jsonb_build_object('error','Season history unavailable');end if;
+  return jsonb_build_object('historyDetail',jsonb_build_object(
+   'id',s.id,'format',s.format,'sportId',s.sport_id,'difficulty',s.difficulty,'state',s.state,'createdAt',s.created_at,
+   'players',(select jsonb_agg(jsonb_build_object('id',p.member_id,'nickname',coalesce(m.nickname,'Former member'),'you',p.actor=p_actor)
+    order by p.ordinal) from fanzeno_leagues_private.players p
+    left join fanzeno_clubs_private.members m on m.id=p.member_id and m.club_id=cid and m.actor=p.actor where p.season_id=s.id),
+   'fixtures',(select coalesce(jsonb_agg(jsonb_build_object('id',f.id,'round',f.round_no,'home',f.home_member,'away',f.away_member,'outcome',f.outcome)
+    order by f.round_no,f.match_no),'[]'::jsonb) from fanzeno_leagues_private.fixtures f where f.season_id=s.id)));
+ end if;
  if p_action='read' then
   select z.id into sid from fanzeno_leagues_private.seasons z join fanzeno_leagues_private.players p on p.season_id=z.id
    where z.club_id=cid and p.member_id=my_member and p.actor=p_actor order by z.created_at desc,z.id desc limit 1;

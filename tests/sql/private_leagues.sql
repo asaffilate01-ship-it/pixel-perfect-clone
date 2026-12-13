@@ -37,7 +37,7 @@ do $league$
 declare a uuid:='00000000-0000-4000-8000-000000000001'; b uuid:='00000000-0000-4000-8000-000000000002';
  c uuid:='00000000-0000-4000-8000-000000000003'; outsider uuid:='00000000-0000-4000-8000-000000000004';
  sport uuid:='00000000-0000-4000-8000-000000000010';
- cid uuid; sid uuid; aid uuid; bid uuid; did uuid; fid uuid; rid uuid; original_room uuid; second_room uuid; req uuid:=gen_random_uuid();
+ cid uuid; sid uuid; original_season uuid; aid uuid; bid uuid; did uuid; fid uuid; rid uuid; original_room uuid; second_room uuid; req uuid:=gen_random_uuid();
  x jsonb; s jsonb; args jsonb; rv int; rrev int; f record; h uuid; aw uuid;
 begin
  insert into fanzeno_clubs_private.clubs(owner,request_id,name,created_at,updated_at) values(a,gen_random_uuid(),'Test Club',clock_timestamp(),clock_timestamp()) returning id into cid;
@@ -101,6 +101,13 @@ begin
   assert public.fz_private_league_action(h,'settle',args)->>'duplicate'='true';
  end loop;
  assert s->>'state'='complete';
+ original_season:=sid;
+ x:=public.fz_private_league_action(a,'history',jsonb_build_object('clubId',cid));
+ assert jsonb_array_length(x->'history')=1 and x->'history'->0->>'id'=sid::text and x->'history'->0->>'settled'='6' and x->>'nextCursor' is null;
+ x:=public.fz_private_league_action(a,'read_history',jsonb_build_object('clubId',cid,'seasonId',sid));
+ assert x->'historyDetail'->>'state'='complete' and jsonb_array_length(x->'historyDetail'->'fixtures')=6;
+ assert not exists(select 1 from jsonb_array_elements(x->'historyDetail'->'fixtures') q where q?'roomId' or q?'roomState' or q?'retryVotes');
+ assert not exists(select 1 from jsonb_array_elements(x->'historyDetail'->'players') q where q?'actor');
  assert (select count(distinct g.room_id) from fanzeno_leagues_private.fixtures g where g.season_id=sid)=6;
  -- A new draft takes a new roster snapshot; removed members cannot read old season and stale roster cannot activate.
  x:=public.fz_private_league_action(a,'create',jsonb_build_object('clubId',cid,'requestId',gen_random_uuid(),'format','single','sportId',sport,'difficulty',2));
@@ -108,6 +115,8 @@ begin
  assert s->>'state'='draft';
  delete from fanzeno_clubs_private.members m where m.id=did;
  assert public.fz_private_league_action(c,'read',jsonb_build_object('clubId',cid))?'error';
+ assert public.fz_private_league_action(c,'read_history',jsonb_build_object('clubId',cid,'seasonId',original_season))?'error';
+ assert public.fz_private_league_action(c,'history',jsonb_build_object('clubId',cid))?'error';
  x:=public.fz_private_league_action(a,'read',jsonb_build_object('clubId',cid));assert x->'season'->>'rosterCurrent'='false';
  args:=jsonb_build_object('clubId',cid,'seasonId',sid,'revision',0);
  assert public.fz_private_league_action(a,'activate',args)?'error';
@@ -167,6 +176,14 @@ begin
  assert public.fz_private_league_action(h,'retry',args||'{"revision":12}')?'error';
  x:=public.fz_private_league_action(b,'withdraw',args||'{"revision":12}');
  assert x->'season'->>'state'='cancelled';
+ x:=public.fz_private_league_action(a,'history',jsonb_build_object('clubId',cid));
+ assert jsonb_array_length(x->'history')=3;
+ assert x->'history'->0->>'id'=sid::text;
+ assert public.fz_private_league_action(a,'read_history',jsonb_build_object('clubId',cid,'seasonId',gen_random_uuid()))?'error';
+ insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at) values(cid,c,'Returning',clock_timestamp());
+ x:=public.fz_private_league_action(c,'history',jsonb_build_object('clubId',cid));assert jsonb_array_length(x->'history')=0;
+ assert public.fz_private_league_action(c,'read_history',jsonb_build_object('clubId',cid,'seasonId',original_season))?'error';
+ assert public.fz_private_league_action(c,'history',jsonb_build_object('clubId',cid,'beforeSeasonId',original_season))?'error';
 end $league$;
 -- Independently check fixture cardinality and pair uniqueness for every supported roster size.
 do $sizes$
@@ -204,4 +221,42 @@ begin
   end loop;
  end loop;
 end $sizes$;
+-- Archive pagination: equal creation timestamps must still yield stable unique pages.
+do $archive$
+declare a uuid:=gen_random_uuid();b uuid:=gen_random_uuid();newcomer uuid:=gen_random_uuid();cid uuid;other_club uuid;
+ aid uuid;bid uuid;sid uuid;current_season uuid;foreign_season uuid;cursor_id uuid;first_ids text[];second_ids text[];x jsonb;when_at timestamptz:=clock_timestamp();i int;
+ sport uuid:='00000000-0000-4000-8000-000000000010';
+begin
+ insert into fanzeno_clubs_private.clubs(owner,request_id,name,created_at,updated_at) values(a,gen_random_uuid(),'Archive test',when_at,when_at) returning id into cid;
+ insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at) values(cid,a,'Host',when_at) returning id into aid;
+ insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at) values(cid,b,'Member',when_at) returning id into bid;
+ for i in 1..10 loop
+  insert into fanzeno_leagues_private.seasons(club_id,request_id,format,sport_id,difficulty,state,created_at)
+  values(cid,gen_random_uuid(),'single',sport,2,'cancelled',when_at) returning id into sid;
+  insert into fanzeno_leagues_private.players(season_id,member_id,actor,ordinal) values(sid,aid,a,1),(sid,bid,b,2);
+ end loop;
+ insert into fanzeno_leagues_private.seasons(club_id,request_id,format,sport_id,difficulty,created_at)
+ values(cid,gen_random_uuid(),'single',sport,2,when_at) returning id into current_season;
+ insert into fanzeno_leagues_private.players(season_id,member_id,actor,ordinal) values(current_season,aid,a,1),(current_season,bid,b,2);
+ x:=public.fz_private_league_action(a,'history',jsonb_build_object('clubId',cid));
+ assert jsonb_array_length(x->'history')=8;
+ cursor_id:=(x->>'nextCursor')::uuid;
+ assert cursor_id=(x->'history'->7->>'id')::uuid;
+ select array_agg(q->>'id') into first_ids from jsonb_array_elements(x->'history') q;
+ x:=public.fz_private_league_action(a,'history',jsonb_build_object('clubId',cid,'beforeSeasonId',cursor_id));
+ assert jsonb_array_length(x->'history')=2 and x->>'nextCursor' is null;
+ select array_agg(q->>'id') into second_ids from jsonb_array_elements(x->'history') q;
+ assert not(first_ids&&second_ids) and not(current_season::text=any(first_ids||second_ids));
+ assert public.fz_private_league_action(a,'history',jsonb_build_object('clubId',cid,'beforeSeasonId',current_season))?'error';
+ assert public.fz_private_league_action(a,'read_history',jsonb_build_object('clubId',cid,'seasonId',current_season))?'error';
+ insert into fanzeno_clubs_private.clubs(owner,request_id,name,created_at,updated_at) values(newcomer,gen_random_uuid(),'Other club',when_at,when_at) returning id into other_club;
+ insert into fanzeno_leagues_private.seasons(club_id,request_id,format,sport_id,difficulty,state,created_at)
+ values(other_club,gen_random_uuid(),'single',sport,2,'cancelled',when_at) returning id into foreign_season;
+ assert public.fz_private_league_action(a,'history',jsonb_build_object('clubId',cid,'beforeSeasonId',foreign_season))?'error';
+ assert public.fz_private_league_action(a,'read_history',jsonb_build_object('clubId',cid,'seasonId',foreign_season))?'error';
+ insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at) values(cid,newcomer,'New member',when_at);
+ x:=public.fz_private_league_action(newcomer,'history',jsonb_build_object('clubId',cid));
+ assert jsonb_array_length(x->'history')=0;
+ assert public.fz_private_league_action(newcomer,'read_history',jsonb_build_object('clubId',cid,'seasonId',cursor_id))?'error';
+end $archive$;
 rollback;

@@ -1,0 +1,9 @@
+# Private friendly league archive
+
+Source-only P2/P5 increment. The existing private league flags and authenticated server RPC remain authoritative. Current season controls are unchanged. Closed seasons (completed or cancelled) are now available in a separate responsive read-only archive. Page size eight; keyset cursor is an existing visible closed-season ID, ordered by creation timestamp and UUID. Every request requires the same current club membership ID and account as the original enrolled season. Removed/rejoined and newly added members cannot read earlier seasons. Club owner status does not override this restriction.
+
+Archive detail projects only member IDs, chosen nicknames, round/pairings and confirmed outcomes. No room IDs, account UUIDs, retry votes, current room state, invitation tokens, or mutation actions. Cancelled seasons count only previously settled fixtures; no winner, reward or rating is assigned. The new bounded schemas reject malformed pages, cursor mismatch, duplicate fixtures, invalid participant pairs and extra identity fields. Existing league standings arithmetic is reused without changing scoring.
+
+The candidate modifies the review-only private-leagues SQL and adds history indexes. If installed already, reconcile the actual schema and prepare reviewed forward index/function replacements, not rerunning the original schema creation. No hosted SQL, publication or flags enabled. CI adds synthetic archive pagination, equal timestamp ordering, rejoined-member/cross-club/cursor denial and response tests to existing league fixtures. Real browser/mobile/tablet and retention/erasure acceptance remain required. No Lovable credits, DISHBEE access, external calls or payments.
+
+Persistent knockout/multi-game seasons and schedule/notification/dispute workflows remain future work under P5. See the P0–P12 register and Connect delivery runbook.

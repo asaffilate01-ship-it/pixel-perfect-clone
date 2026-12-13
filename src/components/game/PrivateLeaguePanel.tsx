@@ -8,6 +8,7 @@ import {leagueStandings,canReplaceFixture,canOpenReplacement,type LeagueAction,t
 import {privateLeagueAction,privateLeagueAvailability} from "@/lib/privateLeagues.functions";
 import type {PrivateClub} from "@/lib/privateClubs";
 import {ConnectResultPanel} from "@/components/game/ConnectResultPanel";
+import {LeagueHistoryPanel} from "@/components/game/LeagueHistoryPanel";
 
 const field="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base";
 export function PrivateLeaguePanel({club,userId}:{club:PrivateClub;userId:string}){
@@ -40,6 +41,7 @@ function LeagueSession({club,userId}:{club:PrivateClub;userId:string}){
    const result=await privateLeagueAction({data:action});
    if(result.error||!result.season){setError(result.error??"No confirmed result. Refresh before retrying.");return false;}
    client.setQueryData(key,result.season);
+   void client.invalidateQueries({queryKey:["private-league-history",userId,club.id]});
    setNotice(result.duplicate?"Existing action recovered.":"Season updated.");
    return true;
   }catch{setError("Connection interrupted. Refresh before retrying.");return false;}
@@ -90,6 +92,7 @@ function LeagueSession({club,userId}:{club:PrivateClub;userId:string}){
    {(season.state==="draft"||season.state==="active")&&<><div className="flex flex-wrap gap-2">{season.owner?<Button variant="outline" disabled={busy} onClick={()=>setConfirm({action:"cancel",...revision})}>Cancel season</Button>:<Button variant="outline" disabled={busy} onClick={()=>setConfirm({action:"withdraw",...revision})}>Withdraw from season</Button>}</div>
    {confirm&&<div className="rounded-xl border border-destructive/40 p-3 space-y-2"><p className="text-sm">This closes the season for all participants. Existing independent game rooms are not cancelled and no additional league results will be settled.</p><div className="flex flex-wrap gap-2"><Button variant="destructive" disabled={busy} onClick={()=>void run(confirm).then(ok=>{if(ok)setConfirm(null);})}>Confirm closure</Button><Button variant="outline" onClick={()=>setConfirm(null)}>Keep season</Button></div></div>}</>}
   </>}
+  <LeagueHistoryPanel clubId={club.id} userId={userId}/>
   {canCreate&&<div className="space-y-3 rounded-xl border border-border p-3"><h5 className="font-semibold">Create a new season</h5><p className="text-xs text-muted-foreground">All {club.members.length} current club members form the draft roster. Nothing starts until every member consents. The initial service supports friendly Snakes &amp; Ladders only.</p><div className="grid gap-2 sm:grid-cols-3"><label className="text-sm">Format<select className={field} value={format} onChange={e=>setFormat(e.target.value==="double"?"double":"single")}><option value="single">Single league</option><option value="double">Home and away</option></select></label><label className="text-sm">Sport<select className={field} value={selected} onChange={e=>setSport(e.target.value)}>{enabledSports.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label className="text-sm">Difficulty<select className={field} value={difficulty} onChange={e=>setDifficulty(Number(e.target.value))}>{DIFFICULTIES.map(d=><option key={d.level} value={d.level}>{d.label}</option>)}</select></label></div>{sports.isError&&<Button variant="outline" onClick={()=>void sports.refetch()}>Retry sports</Button>}<Button disabled={busy||!selected||club.members.length<2} onClick={()=>void create()}>Create draft season</Button></div>}
  </div>;
 }

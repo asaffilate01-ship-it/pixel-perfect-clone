@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {leagueActionSchema,leagueSeasonSchema,leagueEnabled,leagueStandings,canReplaceFixture,canOpenReplacement} from "../src/lib/privateLeagues.ts";
+import {leagueActionSchema,leagueSeasonSchema,leagueEnabled,leagueStandings,canReplaceFixture,canOpenReplacement,leagueHistorySummarySchema,leagueHistoryDetailSchema,leagueHistoryPageSchema,leagueResponseSchema} from "../src/lib/privateLeagues.ts";
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const base={id:id(1),format:"single",sportId:id(10),difficulty:2,state:"active",revision:4,owner:true,rosterCurrent:true,players:[{id:id(2),nickname:"Alpha",you:true,consented:true},{id:id(3),nickname:"Bravo",you:false,consented:true}],fixtures:[{id:id(4),round:1,home:id(2),away:id(3),linked:true,roomId:id(5),outcome:null,attempt:1,roomState:"playing",retryVotes:[false,false]}]};
 test("all four server feature gates are required",()=>{
@@ -41,4 +41,32 @@ test("only fixture participants may consent and only home can open after mutual 
  const action={action:"retry_vote",clubId:id(1),seasonId:id(6),fixtureId:id(4),revision:4,ready:true};
  assert.equal(leagueActionSchema.safeParse(action).success,true);
  assert.equal(leagueActionSchema.safeParse({...action,roomId:id(5)}).success,false);
+});
+
+const history={id:id(20),format:"single",sportId:id(10),difficulty:2,state:"complete",createdAt:"2026-12-13T09:00:00+00:00",players:2,fixtures:1,settled:1};
+test("archive actions are read-only and reject client-supplied actor and cursor timestamps",()=>{
+ assert.equal(leagueActionSchema.safeParse({action:"history",clubId:id(1),beforeSeasonId:id(2)}).success,true);
+ assert.equal(leagueActionSchema.safeParse({action:"read_history",clubId:id(1),seasonId:id(20)}).success,true);
+ for(const extra of [{actor:id(5)},{before:"2026-12-13"},{state:"active"},{outcome:"home"}])assert.equal(leagueActionSchema.safeParse({action:"history",clubId:id(1),...extra}).success,false);
+});
+test("archive summary and cursor only represent bounded closed seasons",()=>{
+ assert.equal(leagueHistorySummarySchema.safeParse(history).success,true);
+ for(const altered of [{...history,state:"active"},{...history,players:17},{...history,settled:2},{...history,settled:0},{...history,createdAt:"bad"},{...history,actor:id(4)}])assert.equal(leagueHistorySummarySchema.safeParse(altered).success,false);
+ const page=Array.from({length:8},(_,i)=>({...history,id:id(20+i)}));
+ assert.equal(leagueHistoryPageSchema.safeParse({history:page,nextCursor:id(27)}).success,true);
+ assert.equal(leagueHistoryPageSchema.safeParse({history:page,nextCursor:id(25)}).success,false);
+ assert.equal(leagueHistoryPageSchema.safeParse({history:Array(8).fill(history),nextCursor:null}).success,false);
+ assert.equal(leagueHistoryPageSchema.safeParse({history:page.slice(0,2),nextCursor:id(21)}).success,false);
+ assert.equal(leagueResponseSchema.safeParse({history:[history]}).success,false);
+ assert.equal(leagueResponseSchema.safeParse({history:[history],nextCursor:null}).success,true);
+});
+test("archive details reveal confirmed results but no private room or actor identities",()=>{
+ const detail={id:history.id,format:history.format,sportId:history.sportId,difficulty:history.difficulty,state:history.state,createdAt:history.createdAt,
+ players:[{id:id(2),nickname:"Alpha",you:true},{id:id(3),nickname:"Bravo",you:false}],
+ fixtures:[{id:id(8),round:1,home:id(2),away:id(3),outcome:"home"}]};
+ const parsed=leagueHistoryDetailSchema.parse(detail);
+ assert.deepEqual(leagueStandings(parsed).map(p=>p.points),[3,0]);
+ for(const altered of [{...detail,state:"draft"},{...detail,players:detail.players.map(p=>({...p,actor:id(99)}))},{...detail,fixtures:[{...detail.fixtures[0],roomId:id(9)}]},{...detail,fixtures:[{...detail.fixtures[0],outcome:null}]},{...detail,fixtures:[{...detail.fixtures[0],away:id(99)}]}])assert.equal(leagueHistoryDetailSchema.safeParse(altered).success,false);
+ const cancelled=leagueHistoryDetailSchema.parse({...detail,state:"cancelled",fixtures:[{...detail.fixtures[0],outcome:null}]});
+ assert.deepEqual(leagueStandings(cancelled).map(p=>p.points),[0,0]);
 });
