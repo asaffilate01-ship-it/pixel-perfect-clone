@@ -1,3 +1,4 @@
+import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -258,6 +259,7 @@ function LadderGame({
         </div>
       </div>
 
+      <QuickGameGuide game="clue-ladder"/>
       <h2 className="mt-8 text-3xl">Who is the athlete?</h2>
       <p className="mt-2 text-sm text-muted-foreground">
         A miss or a reveal opens the next clue and costs 100 points.

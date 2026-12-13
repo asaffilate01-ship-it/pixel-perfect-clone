@@ -1,3 +1,4 @@
+import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import { DailyGridShare } from "@/components/game/DailyGridShare";
 import { DailyGridArchive } from "@/components/game/DailyGridArchive";
 import { gridSignInPath } from "@/lib/competitiveHub";
@@ -482,6 +483,7 @@ function PlayPage() {
         )}
       </div>
 
+      <QuickGameGuide game={battle?"tic-tac-toe":mode==="endless"?"endless-grid":"daily-nine"}/>
       {!user && !battle && (
         <div className="panel mt-5 flex flex-wrap items-center gap-3 p-4 text-sm">
           <span className="text-muted-foreground">
