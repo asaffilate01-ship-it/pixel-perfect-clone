@@ -13,7 +13,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { fetchSports } from "@/lib/fanzeno";
+import { fetchSports, DIFFICULTIES } from "@/lib/fanzeno";
 import {availablePracticeSports,practiceRosterReady} from "@/lib/practiceCriteria";
 import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import {
