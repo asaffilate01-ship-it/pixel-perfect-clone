@@ -34,6 +34,8 @@ import { DIFFICULTIES, fetchSports } from "@/lib/fanzeno";
 import { useQuizPrefs } from "@/lib/quizPrefs";
 import { useEntitlements } from "@/lib/entitlements";
 import { SideAdRail } from "@/components/site/AdSlots";
+import { QuickGameGuide } from "@/components/game/QuickGameGuide";
+import {useAuth} from "@/hooks/useAuth";
 import { Dartboard, type DartboardHighlight } from "@/components/arcade/Dartboard";
 
 type Mode = "territory" | "501" | "connections" | "draft" | "bingo" | "tower" | "cards";
@@ -129,7 +131,7 @@ const CONFIG: Record<
     icon: Layers,
     tone: "text-secondary bg-secondary/12",
     accent: "text-secondary",
-    rule: "Build an eight-answer streak to reach the top. Three wrong answers collapse the run.",
+    rule: "Answer eight questions correctly before losing all three lives.",
     pro: true,
   },
   cards: {
@@ -138,7 +140,7 @@ const CONFIG: Record<
     icon: BarChart3,
     tone: "text-secondary bg-secondary/12",
     accent: "text-secondary",
-    rule: "Win ten question cards before losing both lives. Harder questions earn stronger cards.",
+    rule: "Collect ten cards with correct answers before losing both lives.",
     pro: true,
   },
 };
@@ -232,6 +234,11 @@ function seeded(word: string, salt: number) {
 }
 
 function BoardPage() {
+  const {mode}=Route.useSearch();
+  const {user,loading}=useAuth();
+  return <BoardSession key={mode+":"+(loading?"checking":user?.id??"guest")}/>;
+}
+function BoardSession() {
   const { mode } = Route.useSearch();
   const c = CONFIG[mode];
   const Icon = c.icon;
@@ -422,6 +429,8 @@ function BoardPage() {
   );
 
   const reset = () => {
+    setLastBed(null);
+    setDartThrow(0);
     if (mode === "connections") setPuzzleIndex((index) => (index + 1) % CONNECTION_PUZZLES.length);
     setRound(0);
     setTarget(null);
@@ -495,6 +504,7 @@ function BoardPage() {
         </span>
       </div>
 
+      <QuickGameGuide game={c.slug}/>
       <div
         className={`game-panel relative mt-5 flex items-center justify-between gap-4 p-4 border-t-4 ${c.accent.replace("text-", "border-")}`}
       >

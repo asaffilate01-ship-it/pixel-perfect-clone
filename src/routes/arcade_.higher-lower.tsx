@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { QuickGameGuide } from "@/components/game/QuickGameGuide";
 import { ArrowDown, ArrowUp, ChevronLeft, Heart, RotateCcw, Trophy, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
@@ -214,6 +215,7 @@ function HigherLowerPage() {
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-8">
       <SideAdRail placement="arcade" />
+      <QuickGameGuide game="higher-lower"/>
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="icon" aria-label="Back" asChild>
           <Link to="/arcade">
