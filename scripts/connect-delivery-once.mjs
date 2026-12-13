@@ -1,4 +1,4 @@
-// One-shot operator command; NEVER called from the application or CI.
+// One-shot operator command; Never activated by the application or CI; CI checks only the disabled path.
 import {runConnectDeliveryOnce} from "../src/lib/connectDelivery.server.ts";
 import {createPinnedDeliveryTransport,validateApprovedEndpoint} from "../src/lib/connectTransport.server.ts";
 import postgres from "postgres";
