@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {runConnectDeliveryOnce} from "../src/lib/connectDelivery.server.ts";
 import {publicDeliveryIPv4,validateApprovedEndpoint,isDeliveryAck} from "../src/lib/connectTransport.server.ts";
 import {receiveConnectResult} from "../src/lib/connectReceiver.server.ts";
+import {createPostgresReceivingStore} from "../scripts/connect-receiver-store.mjs";
 import {signPartnerWebhook,verifyPartnerWebhook} from "../src/lib/partnerWebhook.server.ts";
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const ctx={tenantId:id(1),integrationId:id(2),keyId:"test-run",secret:new Uint8Array(32).fill(9)};
@@ -72,4 +73,17 @@ test("receiver verifies raw signature before storage; only durable accepted/dupl
  assert.deepEqual(calls,[[event,ctx.keyId]]);
  for(const [result,status] of [["duplicate",200],["conflict",409],["denied",401],["unknown",503]])assert.equal((await receiveConnectResult("enabled",signed,ctx,{accept:async()=>result},time)).status,status);
  assert.equal((await receiveConnectResult("enabled",signed,ctx,{accept:async()=>{throw Error("not committed");}},time)).status,503);
+});
+
+test("reference receiver parameterizes the verified event and waits for durable acknowledgement",async()=>{
+ const signed=signPartnerWebhook(event,ctx,time);
+ const calls=[];
+ const db=async(strings,...args)=>{calls.push({sql:strings.join("?"),args});return [{value:"accepted"}];};
+ const store=createPostgresReceivingStore(db);
+ const result=await receiveConnectResult("enabled",signed,ctx,store,time);
+ assert.equal(result.status,200);
+ assert.equal(calls.length,1);
+ assert.match(calls[0].sql,/fanzeno_receiver_private\.accept/);
+ assert.deepEqual(calls[0].args,[event.tenantId,event.integrationId,ctx.keyId,id(3),event.data.playerRef,event.data.matchRef,event.data.game,event.data.outcome,event.occurredAt]);
+ assert.equal((await receiveConnectResult("enabled",signed,ctx,createPostgresReceivingStore(async()=>[]),time)).status,503);
 });
