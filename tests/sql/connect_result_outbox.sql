@@ -84,6 +84,7 @@ begin
  assert fanzeno_connect_private.claim(tenant2,integration) is null;
  x:=fanzeno_connect_private.claim(tenant,integration);eid:=(x->>'id')::uuid;lease:=(x->>'leaseId')::uuid;
  assert eid is not null and lease is not null and x->>'attempt'='1' and not(x?'data');
+ assert (x->>'leaseUntil')::timestamptz>clock_timestamp()+interval '50 seconds' and (x->>'leaseUntil')::timestamptz<=clock_timestamp()+interval '60 seconds';
  assert fanzeno_connect_private.claim(tenant,integration) is null;
  assert not fanzeno_connect_private.finish(tenant,integration,eid,lease,true);
  assert fanzeno_connect_private.authorize(tenant2,integration,eid,lease) is null;

@@ -133,7 +133,7 @@ begin
    update fanzeno_connect_private.outbox set state='dead',lease_id=null,lease_until=null,authorized_at=null where id=o.id;
   else
    update fanzeno_connect_private.outbox set state='leased',attempts=attempts+1,lease_id=gen_random_uuid(),lease_until=at_time+interval '60 seconds',authorized_at=null where id=o.id returning * into o;
-   return jsonb_build_object('id',o.id,'leaseId',o.lease_id,'attempt',o.attempts);
+   return jsonb_build_object('id',o.id,'leaseId',o.lease_id,'attempt',o.attempts,'leaseUntil',to_char(o.lease_until at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'));
   end if;
  end loop;
  return null;
