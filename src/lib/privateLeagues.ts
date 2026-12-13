@@ -4,6 +4,8 @@ const format=z.enum(["single","double"]);
 const revision={clubId:uuid,seasonId:uuid,revision:z.number().int().nonnegative()};
 export const leagueActionSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("read"),clubId:uuid}).strict(),
+ z.object({action:z.literal("history"),clubId:uuid,beforeSeasonId:uuid.optional()}).strict(),
+ z.object({action:z.literal("read_history"),clubId:uuid,seasonId:uuid}).strict(),
  z.object({action:z.literal("create"),clubId:uuid,requestId:uuid,format,sportId:uuid,difficulty:z.number().int().min(1).max(4)}).strict(),
  z.object({action:z.literal("consent"),...revision,consented:z.boolean()}).strict(),
  z.object({action:z.literal("activate"),...revision}).strict(),
@@ -37,11 +39,37 @@ export const leagueSeasonSchema=z.object({id:uuid,format,sportId:uuid,difficulty
  ctx.addIssue({code:z.ZodIssueCode.custom,message:"Invalid league projection"});
 });
 export type LeagueSeason=z.infer<typeof leagueSeasonSchema>;
-export const leagueResponseSchema=z.object({season:leagueSeasonSchema.nullable().optional(),duplicate:z.boolean().optional(),error:z.string().max(200).optional()}).strict();
+const historyMeta={id:uuid,format,sportId:uuid,difficulty:z.number().int().min(1).max(4),state:z.enum(["complete","cancelled"]),createdAt:z.string().datetime({offset:true})};
+const fixtureCount=(n:number,f:"single"|"double")=>n*(n-1)/(f==="single"?2:1);
+export const leagueHistorySummarySchema=z.object({...historyMeta,players:z.number().int().min(2).max(16),fixtures:z.number().int().min(0).max(240),settled:z.number().int().min(0).max(240)}).strict().superRefine((v,ctx)=>{
+ const expected=fixtureCount(v.players,v.format);
+ if(v.settled>v.fixtures||(v.fixtures!==0&&v.fixtures!==expected)||(v.state==="complete"&&(v.fixtures!==expected||v.settled!==expected)))
+ ctx.addIssue({code:z.ZodIssueCode.custom,message:"Invalid season archive summary"});
+});
+export const leagueHistoryDetailSchema=z.object({...historyMeta,players:z.array(z.object({id:uuid,nickname:z.string().min(1).max(24),you:z.boolean()}).strict()).min(2).max(16),
+ fixtures:z.array(z.object({id:uuid,round:z.number().int().min(1).max(30),home:uuid,away:uuid,outcome:z.enum(["home","away"]).nullable()}).strict()).max(240)}).strict().superRefine((v,ctx)=>{
+ const ids=new Set(v.players.map(p=>p.id)),expected=fixtureCount(v.players.length,v.format);
+ const pairs=new Set(v.fixtures.map(f=>v.format==="single"?[f.home,f.away].sort().join(":"):f.home+":"+f.away));
+ const slots=v.fixtures.flatMap(f=>[f.round+":"+f.home,f.round+":"+f.away]);
+ if(ids.size!==v.players.length||v.players.filter(p=>p.you).length!==1||new Set(v.fixtures.map(f=>f.id)).size!==v.fixtures.length||
+ pairs.size!==v.fixtures.length||new Set(slots).size!==slots.length||(v.fixtures.length!==0&&v.fixtures.length!==expected)||
+ (v.state==="complete"&&(v.fixtures.length!==expected||v.fixtures.some(f=>!f.outcome)))||
+ v.fixtures.some(f=>f.home===f.away||!ids.has(f.home)||!ids.has(f.away)))
+ ctx.addIssue({code:z.ZodIssueCode.custom,message:"Invalid archived fixtures"});
+});
+export type LeagueHistorySummary=z.infer<typeof leagueHistorySummarySchema>;
+export type LeagueHistoryDetail=z.infer<typeof leagueHistoryDetailSchema>;
+export const leagueHistoryPageSchema=z.object({history:z.array(leagueHistorySummarySchema).max(8),nextCursor:uuid.nullable()}).strict().superRefine((v,ctx)=>{
+ if(new Set(v.history.map(s=>s.id)).size!==v.history.length||(v.nextCursor!==null&&(v.history.length!==8||v.nextCursor!==v.history.at(-1)?.id)))
+ ctx.addIssue({code:z.ZodIssueCode.custom,message:"Invalid season archive cursor"});
+});
+export const leagueResponseSchema=z.object({season:leagueSeasonSchema.nullable().optional(),history:z.array(leagueHistorySummarySchema).max(8).optional(),nextCursor:uuid.nullable().optional(),historyDetail:leagueHistoryDetailSchema.optional(),duplicate:z.boolean().optional(),error:z.string().max(200).optional()}).strict().superRefine((v,ctx)=>{
+ if((v.history===undefined)!==(v.nextCursor===undefined)||(v.history!==undefined&&!leagueHistoryPageSchema.safeParse({history:v.history,nextCursor:v.nextCursor}).success))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Invalid history page"});
+});
 export type LeagueResponse=z.infer<typeof leagueResponseSchema>;
 export function leagueEnabled(...flags:(string|undefined)[]){return flags.length===4&&flags.every(f=>f==="enabled");}
 /** Friendly table only; scores originate exclusively from persisted final room receipts. */
-export function leagueStandings(s:LeagueSeason){
+export function leagueStandings(s:{players:readonly {id:string;nickname:string}[];fixtures:readonly {home:string;away:string;outcome:"home"|"away"|null}[]}){
  return s.players.map(p=>{
   const played=s.fixtures.filter(f=>f.outcome!==null&&(f.home===p.id||f.away===p.id));
   const wins=played.filter(f=>f.outcome==="home"?f.home===p.id:f.away===p.id).length;
