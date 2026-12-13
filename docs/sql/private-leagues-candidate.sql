@@ -36,6 +36,8 @@ create table fanzeno_leagues_private.attempts(
  room_id uuid not null unique,created_at timestamptz not null,retired_at timestamptz,retired_reason text check(retired_reason in ('cancelled','turn_limit','expired')),
  primary key(fixture_id,attempt_no),check((retired_at is null)=(retired_reason is null))
 );
+create index league_history_member on fanzeno_leagues_private.players(actor,member_id,season_id);
+create index league_closed_history on fanzeno_leagues_private.seasons(club_id,created_at desc,id desc) where state in ('complete','cancelled');
 alter table fanzeno_leagues_private.attempts enable row level security;
 alter table fanzeno_leagues_private.seasons enable row level security;
 alter table fanzeno_leagues_private.players enable row level security;
