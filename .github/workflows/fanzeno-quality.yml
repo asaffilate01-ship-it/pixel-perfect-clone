@@ -29,6 +29,11 @@ jobs:
         run: bun run build
       - name: Verify both offline games are packaged intact
         run: diff -r public/practice .output/public/practice
+      - name: Exercise packaged practice games in Chromium at phone, tablet and desktop sizes
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$CHROME_BIN"
+          node scripts/smoke-practice-browser.mjs .output/public
       - name: Verify PWA assets are packaged intact
         run: |
           for f in manifest.webmanifest fanzeno-icon.svg fanzeno-maskable.svg fanzeno-offline.html fanzeno-sw.js; do
