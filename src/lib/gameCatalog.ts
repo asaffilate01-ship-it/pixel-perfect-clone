@@ -181,7 +181,7 @@ export const TONE_GRADIENT: Record<GameTone, string> = {
   destructive: "from-destructive/15 to-surface-strong",
 };
 
-export const GAME_FILTERS: { key: "all" | "free" | "pro" | GameKind | "new" | "offline" | "saved"; label: string }[] = [
+export const GAME_FILTERS: { key: "all" | "free" | "pro" | GameKind | "local" | "new" | "offline" | "saved"; label: string }[] = [
   { key: "all", label: "All games" },
   { key: "saved", label: "Saved games" },
   { key: "offline", label: "Offline practice" },
@@ -190,5 +190,6 @@ export const GAME_FILTERS: { key: "all" | "free" | "pro" | GameKind | "new" | "o
   { key: "pro", label: "Pro" },
   { key: "solo", label: "Solo puzzles" },
   { key: "board", label: "Board battles" },
-  { key: "live", label: "Live online" },
+  { key: "local", label: "Same device" },
+  { key: "live", label: "Online rooms" },
 ];

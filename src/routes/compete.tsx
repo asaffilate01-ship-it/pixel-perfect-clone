@@ -1,3 +1,4 @@
+import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import { PrivateTacticalArena } from "@/components/game/PrivateTacticalArena";
 import { GroupRaceArena } from "@/components/game/GroupRaceArena";
 import { PrivateConnections } from "@/components/game/PrivateConnections";
@@ -147,11 +148,12 @@ function CompeteSession() {
       </p>
 
       <div className="mt-5 grid gap-3 lg:grid-cols-3">
-       <section className="game-card p-4 sm:p-5"><Users className="mb-3 size-6 text-primary" aria-hidden/><p className="eyebrow">Pass &amp; play</p><h2 className="mt-1 text-xl">Same device</h2><p className="mt-2 text-sm text-muted-foreground">Share one screen, take turns and track your local results.</p><div className="mt-4 grid gap-2"><Button asChild variant="outline"><Link to="/arcade/connect-four" search={{session:"local"}}>Connect Four / Tic-Tac-Toe</Link></Button><Button asChild variant="outline"><Link to="/arcade/quiz-race" search={{game:"ludo"}}>Quiz Ludo</Link></Button><Button asChild variant="outline"><Link to="/arcade/quiz-race" search={{game:"snakes"}}>Snakes &amp; Ladders</Link></Button></div></section>
+       <section className="game-card p-4 sm:p-5"><Users className="mb-3 size-6 text-primary" aria-hidden/><p className="eyebrow">Pass &amp; play</p><h2 className="mt-1 text-xl">Same device</h2><p className="mt-2 text-sm text-muted-foreground">Share one screen, take turns and track your local results.</p><div className="mt-4 grid gap-2"><Button asChild variant="outline"><Link to="/arcade/connect-four" search={{session:"local",game:"connect-four"}}>Connect Four</Link></Button><Button asChild variant="outline"><Link to="/arcade/connect-four" search={{session:"local",game:"tic-tac-toe"}}>Tic-Tac-Toe</Link></Button><Button asChild variant="outline"><Link to="/arcade/quiz-race" search={{game:"ludo"}}>Quiz Ludo</Link></Button><Button asChild variant="outline"><Link to="/arcade/quiz-race" search={{game:"snakes"}}>Snakes &amp; Ladders</Link></Button></div></section>
        <a href="#private-tactical" className="game-card p-4 sm:p-5"><Swords className="mb-3 size-6 text-gold" aria-hidden/><p className="eyebrow">Head-to-head</p><h2 className="mt-1 text-xl">Two devices</h2><p className="mt-2 text-sm text-muted-foreground">Private invitations, verified questions, tactical boards and mutual rematches when enabled.</p><span className="mt-4 inline-flex min-h-11 items-center font-semibold text-primary">Explore private duels</span></a>
        <a href="#group-race" className="game-card p-4 sm:p-5"><Users className="mb-3 size-6 text-gold" aria-hidden/><p className="eyebrow">Two to four seats</p><h2 className="mt-1 text-xl">Group arena</h2><p className="mt-2 text-sm text-muted-foreground">Daily 9 battles, full-token races, group history and consented rematches when enabled.</p><span className="mt-4 inline-flex min-h-11 items-center font-semibold text-primary">Explore group games</span></a>
       </div>
       <div className="mt-3 flex flex-wrap gap-2"><a href="#group-race" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Group games</a><a href="#private-tactical" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Head-to-head</a><a href="#private-connections" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Friends &amp; rivals</a><a href="#private-clubs" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Clubs &amp; leagues</a></div>
+      <QuickGameGuide game="private-arena"/>
       <GroupRaceArena />
       <PrivateTacticalArena />
       <PrivateConnections />

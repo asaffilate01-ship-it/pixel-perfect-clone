@@ -1,3 +1,4 @@
+import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { ChevronRight, Cpu, Infinity as InfinityIcon, Shuffle, Smartphone, UserPlus } from "lucide-react";
@@ -36,6 +37,7 @@ function ModesPage() {
       <p className="eyebrow">{name} grid battle</p>
       <h1 className="mt-2 text-4xl">Choose how to play</h1>
 
+      <QuickGameGuide game="tic-tac-toe"/>
       <section className="panel mt-6 p-5">
         <p className="text-[0.62rem] font-bold uppercase tracking-[0.16em] text-muted-foreground">
           Question difficulty
@@ -101,6 +103,7 @@ function ModesPage() {
         />
       </div>
 
+      <Button asChild variant="outline" className="mt-6 min-h-11"><Link to="/arcade/connect-four" search={{session:"local",game:"tic-tac-toe"}}>Play same-device Tic-Tac-Toe instead</Link></Button>
       <Button asChild variant="ghost" className="mt-6">
         <Link to="/play/$sport" params={{ sport }}>
           Just play today&apos;s Daily 9

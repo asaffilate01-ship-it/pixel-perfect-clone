@@ -8,78 +8,77 @@ export type GameRule = {
 
 export const GAME_RULES: Record<string, GameRule> = {
   "tic-tac-toe": {
-    name: "Tic-Tac-Toe",
-    players: "Solo vs CPU or same-device two-player practice",
-    goal: "Claim three squares in a row.",
-    steps: [
-      "Choose a square.",
-      "Answer its two-part sports criterion.",
-      "A correct answer claims it; a wrong answer leaves it available for the other player.",
-      "Pass to surrender the turn without claiming a square.",
+    "name": "Sports grid battle (Tic-Tac-Toe)",
+    "players": "Solo vs CPU or two players on one device",
+    "goal": "Claim three grid squares in a row.",
+    "steps": [
+      "Choose Football, Cricket or NBA and a difficulty.",
+      "Choose a square and name an athlete who meets both criteria.",
+      "A correct answer claims that square. A wrong answer or pass gives the opponent the turn.",
+      "A full board without a line is a draw."
     ],
-    scoring:
-      "Harder valid answers earn more points. The line wins; a full board without a line is a draw.",
+    "scoring": "Board line wins. Difficulty affects question points; practice matches are not global ranked results."
   },
   "connect-four": {
-    name: "Connect Four",
-    players: "Solo versus CPU or two-player same-device practice",
-    goal: "Connect four tokens horizontally, vertically or diagonally.",
-    steps: [
-      "Select an open column.",
-      "Answer the sports question.",
-      "A correct answer drops your token; a wrong answer or pass gives the rival the turn.",
-      "The first line of four wins.",
+    "name": "Connect Four",
+    "players": "Solo vs CPU or two players on one device",
+    "goal": "Connect four tokens horizontally, vertically or diagonally.",
+    "steps": [
+      "Choose CPU strength and timed or untimed practice, or select same-device play.",
+      "Select an open column and answer the sports prompt.",
+      "A correct answer drops your token; a miss or pass gives the rival the turn.",
+      "The first line of four wins. A full board without a line is a draw."
     ],
-    scoring: "Board position decides the match. Same-device questions are human-checked and grant no account points.",
+    "scoring": "Board position decides the match. Same-device criteria are human-checked; no ranked or account XP is granted."
   },
   "quiz-ludo": {
-    name: "Quiz Ludo",
-    players: "2–4 local or online players",
-    goal: "Race four tokens home in local practice, or one counter home in the existing live room variant.",
-    steps: [
-      "Choose a sport, category and difficulty.",
-      "Answer without a clue to earn six (not a random dice roll). In local practice a six may enter a token at its starting square.",
-      "Use the clue and answer correctly to move five.",
-      "In four-token local practice, choose a legal token, finish when earned movement covers the remaining spaces, and capture on unprotected shared-track squares only.",
-      "A wrong answer or pass scores zero movement.",
+    "name": "Quiz Ludo",
+    "players": "2–4 on one device; online rooms with host entitlement",
+    "goal": "Race four tokens home in shared-device practice.",
+    "steps": [
+      "Choose each player's sport. Local prompts are human-checked, not difficulty-calibrated.",
+      "A correct first attempt earns 6 and an extra turn after a legal move; with a hint it earns 5.",
+      "A 6 can enter a token. Choose a legal token; movement may finish at home.",
+      "Capture rival tokens only on unprotected shared-track squares. Misses and passes earn zero movement.",
+      "Existing online arcade rooms use a single-counter variant. The gated private race arena supports full-token cross-device play."
     ],
-    scoring: "First home wins. Shared-device practice is human-checked and grants no account XP; supported online verified answers may contribute to progression.",
+    "scoring": "First to bring all four local tokens home wins. Local play earns no account XP. Existing Pro membership is required to host Ludo."
   },
   "quiz-snakes-ladders": {
-    name: "Quiz Snakes & Ladders",
-    players: "2–4 local or online players",
-    goal: "Reach square 100 first.",
-    steps: [
-      "Answer to move six, or reveal the clue and move five.",
-      "Wrong answers and passes do not move.",
-      "Ladders take you up and snakes bring you down.",
-      "Turns rotate automatically.",
+    "name": "Quiz Snakes & Ladders",
+    "players": "2–4 same-device or online players",
+    "goal": "Reach square 100 first.",
+    "steps": [
+      "Choose each player's sport. Local prompts are human-checked.",
+      "Correct first attempt moves 6; correct after a hint moves 5.",
+      "Ladders lift you up; snakes take you down. Misses and passes move zero.",
+      "In local practice, a first-attempt six grants another turn unless the game ends."
     ],
-    scoring: "First to 100 wins. Shared-device practice is human-checked and grants no account XP; online verified answers may contribute to progression.",
+    "scoring": "First to 100 wins. Local play earns no account XP; online questions are server-checked when available."
   },
   "sports-mastermind": {
-    name: "Sports Mastermind",
-    players: "1–4 local or online players",
-    goal: "Score the most correct answers under timed pressure.",
-    steps: [
-      "Play three minutes on your chosen subject.",
-      "Then play three minutes of mixed sport.",
-      "Answer or pass as quickly as possible.",
-      "Online rivals can watch but cannot answer your questions.",
+    "name": "Sports Mastermind",
+    "players": "2–4 same-device or online players; existing Pro host",
+    "goal": "Score the most points across two timed rounds.",
+    "steps": [
+      "Each player picks a sport for the first three-minute round.",
+      "The second round uses mixed sports.",
+      "Answer, have the table mark the answer in local play, or pass.",
+      "In online rooms only the active player can submit."
     ],
-    scoring: "Most points wins. If tied, the player with fewer passes wins.",
+    "scoring": "100 local points per correct answer. Fewer passes break ties; same-device results do not award account XP."
   },
   "higher-lower": {
-    name: "Higher or Lower",
-    players: "Solo",
-    goal: "Build the longest correct comparison streak.",
-    steps: [
-      "Read the shared statistic.",
-      "Decide whether the second athlete's value is higher or lower.",
-      "The value is revealed after your choice.",
-      "Three mistakes end the run.",
+    "name": "Higher, Same or Lower",
+    "players": "Solo",
+    "goal": "Build your best comparison streak.",
+    "steps": [
+      "Read the common statistic and the first athlete's value.",
+      "Choose Higher, Same or Lower for the second athlete.",
+      "The value is revealed; continue to the next comparison.",
+      "Three mistakes or the end of the comparison set finishes the run."
     ],
-    scoring: "Difficulty and consecutive correct choices multiply the score.",
+    "scoring": "Correct choices build a streak; question difficulty and consecutive correct choices affect local points."
   },
   "crossword-quiz": {
     name: "Sports Crossword",
@@ -94,16 +93,16 @@ export const GAME_RULES: Record<string, GameRule> = {
     scoring: "Each correct letter earns 100 points; each hint costs 150 points.",
   },
   territory: {
-    name: "Territory",
-    players: "Solo versus the computer",
-    goal: "Capture the required number of connected hexes.",
-    steps: [
-      "Choose a neighbouring hex.",
-      "Answer correctly to capture it.",
-      "A miss lets the rival respond.",
-      "Protect routes and block rival chains.",
+    "name": "Territory",
+    "players": "Solo versus rival zones",
+    "goal": "Claim ten of the nineteen zones before the rival.",
+    "steps": [
+      "Choose any unclaimed zone.",
+      "Answer correctly to claim it.",
+      "A miss or pass gives that zone to the rival.",
+      "The first side to hold ten zones wins."
     ],
-    scoring: "Win by reaching the territory target before the rival.",
+    "scoring": "The captured zone count decides the match."
   },
   "sports-501": {
     name: "Sports 501",
@@ -130,16 +129,16 @@ export const GAME_RULES: Record<string, GameRule> = {
     scoring: "Solve all four groups with as few mistakes as possible.",
   },
   "draft-xi": {
-    name: "Draft XI",
-    players: "Solo",
-    goal: "Build a valid squad by answering recruitment questions.",
-    steps: [
-      "Choose the next squad slot.",
-      "Answer its sports criterion.",
-      "Correct answers sign the player.",
-      "Complete the required squad before running out of chances.",
+    "name": "Draft XI · Five-player challenge",
+    "players": "Solo",
+    "goal": "Sign all five displayed athletes.",
+    "steps": [
+      "Choose an unsigned athlete.",
+      "Answer the sports question.",
+      "Correct answers sign the athlete; incorrect answers leave the slot available.",
+      "Repeat until all five are signed."
     ],
-    scoring: "Harder selections and fewer misses earn more points.",
+    "scoring": "Five signed athletes completes this practice challenge. No transfer fee or actual team draft is involved."
   },
   bingo: {
     name: "Sports Bingo",
@@ -154,27 +153,109 @@ export const GAME_RULES: Record<string, GameRule> = {
     scoring: "Complete a line quickly with the fewest misses.",
   },
   "category-tower": {
-    name: "Category Tower",
-    players: "Solo",
-    goal: "Climb all eight levels without losing every life.",
-    steps: [
-      "Answer the current category question.",
-      "Correct answers move you up.",
-      "Questions become harder higher in the tower.",
-      "A wrong answer costs a life.",
+    "name": "Category Tower",
+    "players": "Solo",
+    "goal": "Reach level eight before losing all three lives.",
+    "steps": [
+      "Choose a question difficulty.",
+      "Answer a question to climb one level.",
+      "A miss or pass costs one life.",
+      "Eight correct answers wins; zero lives ends the run."
     ],
-    scoring: "Height, remaining lives and difficulty determine the score.",
+    "scoring": "The number of completed levels is the match result."
   },
   "stat-cards": {
-    name: "Stat Cards",
-    players: "Solo",
-    goal: "Win ten comparisons before losing all lives.",
-    steps: [
-      "Review your card and the chosen statistic.",
-      "Select the strongest comparison.",
-      "The rival card is revealed.",
-      "A losing comparison costs a life.",
+    "name": "Stat Cards",
+    "players": "Solo",
+    "goal": "Collect ten question cards before losing both lives.",
+    "steps": [
+      "Choose a question difficulty.",
+      "Select Challenge next card.",
+      "A correct answer earns a card; a wrong answer costs one life.",
+      "Collect ten cards to win."
     ],
-    scoring: "Ten card wins completes the deck; streaks raise the score.",
+    "scoring": "Ten cards wins. Two misses end the deck; this is a quiz-card challenge, not the Higher or Lower comparison game."
+  },
+  "daily-nine": {
+    "name": "Daily 9",
+    "players": "Solo · guest practice or signed-in saved attempts",
+    "goal": "Fill nine squares with athletes matching both clues.",
+    "steps": [
+      "Choose a supported sport: Football, Cricket or NBA.",
+      "Open a square and read the row and column criteria.",
+      "Submit an athlete name; the server checks the match.",
+      "Complete the grid and review your result."
+    ],
+    "scoring": "Saved signed-in daily attempts use server scoring; guest practice is not a saved ranked result."
+  },
+  "endless-grid": {
+    "name": "Endless grids",
+    "players": "Solo · sign-in required",
+    "goal": "Solve additional verified grids.",
+    "steps": [
+      "Choose a supported sport and difficulty.",
+      "Generate or open an available grid.",
+      "Match both criteria for each square.",
+      "Finish before generating another."
+    ],
+    "scoring": "Server-checked saved attempts; actual availability depends on the verified grid pool."
+  },
+  "clue-ladder": {
+    "name": "Clue Ladder",
+    "players": "Solo",
+    "goal": "Identify the athlete from progressively revealed clues.",
+    "steps": [
+      "Choose a sport and open the available puzzle.",
+      "Read the first clue and make a guess.",
+      "Reveal another clue if necessary.",
+      "Check the result after guessing."
+    ],
+    "scoring": "Earlier correct guesses earn more points when a verified puzzle is available."
+  },
+  "local-tic-tac-toe": {
+    "name": "Same-device Tic-Tac-Toe",
+    "players": "Two players · one device",
+    "goal": "Claim three squares in a row.",
+    "steps": [
+      "Choose Tic-Tac-Toe, a sport and two player names.",
+      "Choose an empty square and answer the displayed sport criterion.",
+      "The other player judges the answer. Correct claims the square; miss or pass ends the turn.",
+      "Three in a row wins; use Rematch for another round."
+    ],
+    "scoring": "Human-checked local board only; no account XP or rating."
+  },
+  "kit-pairs": {
+    "name": "Kit Pairs",
+    "players": "Solo or two on one device",
+    "goal": "Match the football kit pairs.",
+    "steps": [
+      "Open the practice game.",
+      "Turn over two cards and look for a pair.",
+      "Keep matching pairs until the board is complete."
+    ],
+    "scoring": "Local practice only. Offline use requires the practice assets to be cached first."
+  },
+  "score-school": {
+    "name": "Score School",
+    "players": "Solo",
+    "goal": "Practise sport-specific scoring drills.",
+    "steps": [
+      "Open the practice game.",
+      "Choose cricket, basketball or darts.",
+      "Complete the three drills in the pack and review feedback."
+    ],
+    "scoring": "Local practice only. Offline use requires the practice assets to be cached first."
+  },
+  "private-arena": {
+    "name": "Private arena",
+    "players": "2–4 · account and enabled backend required",
+    "goal": "Play a private, unranked match with friends.",
+    "steps": [
+      "Check the private arena's availability.",
+      "Choose a supported game and create or join a private room.",
+      "Confirm every seat is ready before starting.",
+      "Follow the server's turn, board or grid timer and final result."
+    ],
+    "scoring": "Server-confirmed private results only; no global rating, prizes or automatic partner rewards."
   },
 };

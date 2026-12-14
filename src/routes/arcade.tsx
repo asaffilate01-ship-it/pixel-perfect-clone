@@ -26,6 +26,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { ArcadeProgress } from "@/components/game/ArcadeProgress";
 import { useQuizPrefs } from "@/lib/quizPrefs";
 import { gridSportOrDefault } from "@/lib/playerJourney";
+import { arcadeGuide, arcadeLaunch, gameMatchesSearch } from "@/lib/gameGuide";
 import { Button } from "@/components/ui/button";
 import { savedGameKey, parseSavedGames, toggleSavedGame } from "@/lib/savedGames";
 import { GAME_ART, GAME_FILTERS, TONE_GRADIENT, TONE_TEXT, type GameArt } from "@/lib/gameCatalog";
@@ -75,38 +76,6 @@ async function fetchGameModes() {
   return data ?? [];
 }
 
-type ModeRoute =
-  | { to: "/arcade/connect-four" }
-  | { to: "/arcade/higher-lower" }
-  | { to: "/arcade/crossword" }
-  | { to: "/modes/$sport"; params: { sport: string } }
-  | { to: "/arcade/mastermind" }
-  | { to: "/arcade/rooms" }
-  | { to: "/arcade/quiz-race"; search: { game: "ludo" | "snakes" } }
-  | {
-      to: "/arcade/board";
-      search: {
-        mode: "territory" | "501" | "connections" | "draft" | "bingo" | "tower" | "cards";
-      };
-    };
-
-const ROUTES: Record<string, ModeRoute> = {
-  "higher-lower": { to: "/arcade/higher-lower" },
-  "crossword-quiz": { to: "/arcade/crossword" },
-  "tic-tac-toe": { to: "/modes/$sport", params: { sport: "football" } },
-  "connect-four": { to: "/arcade/connect-four" },
-  "quiz-ludo": { to: "/arcade/quiz-race", search: { game: "ludo" } },
-  "quiz-snakes-ladders": { to: "/arcade/quiz-race", search: { game: "snakes" } },
-  "sports-mastermind": { to: "/arcade/mastermind" },
-  territory: { to: "/arcade/board", search: { mode: "territory" } },
-  "sports-501": { to: "/arcade/board", search: { mode: "501" } },
-  connections: { to: "/arcade/board", search: { mode: "connections" } },
-  "draft-xi": { to: "/arcade/board", search: { mode: "draft" } },
-  bingo: { to: "/arcade/board", search: { mode: "bingo" } },
-  "category-tower": { to: "/arcade/board", search: { mode: "tower" } },
-  "stat-cards": { to: "/arcade/board", search: { mode: "cards" } },
-};
-
 const FALLBACK_ART: GameArt = {
   art: statCards,
   icon: Gamepad2,
@@ -154,34 +123,32 @@ function ArcadeCatalogue() {
   const setFilter = (category: ArcadeFilter) => void navigate({search: q ? {category, q} : {category}, resetScroll: false});
   const setQ = (value: string) => void navigate({search: {category: filter, q: value}, replace: true, resetScroll: false});
   const offlineOnly = filter === "offline";
-  const needle = q.trim().toLowerCase();
   const practice = practiceGames.filter(game =>
-    (["all","free","solo","offline"].includes(filter) || (filter === "board" && game.board)) &&
-    `${game.title} ${game.description} ${game.tags} offline practice free`.toLowerCase().includes(needle)
+    (["all","free","solo","offline"].includes(filter) || ((filter === "board" || filter === "local") && game.board)) &&
+    gameMatchesSearch(q,game.title,game.description,game.tags,"offline practice free")
   );
 
   const modes = useMemo(() => {
-    const needle = q.trim().toLowerCase();
+    if (offlineOnly) return [];
     return (data ?? []).filter((m) => {
-      const art = GAME_ART[m.slug] ?? FALLBACK_ART;
+      const art = (Object.hasOwn(GAME_ART,m.slug) ? GAME_ART[m.slug] : undefined) ?? FALLBACK_ART;
       const isPro = m.access_tier === "pro";
+      const guide = arcadeGuide(m.slug);
       const passes =
         filter === "all" ||
-        (filter === "saved" && saved.includes(m.slug) && !!ROUTES[m.slug]) ||
+        (filter === "saved" && saved.includes(m.slug) && !!arcadeLaunch(m.slug,gridSport)) ||
         (filter === "new" && !!art.isNew) ||
         (filter === "free" && !isPro) ||
         (filter === "pro" && isPro) ||
-        filter === art.kind;
+        ((filter === "solo" || filter === "board" || filter === "local" || filter === "live") && !!guide?.styles.includes(filter));
       return (
         passes &&
-        (!needle ||
-          m.name.toLowerCase().includes(needle) ||
-          (m.description ?? "").toLowerCase().includes(needle))
+        gameMatchesSearch(q,m.name,m.description,m.slug,guide?.tags,guide?.label)
       );
     });
-  }, [data, filter, q, saved]);
+  }, [data, filter, q, saved, gridSport, offlineOnly]);
 
-  const liveCount = (data ?? []).filter((m) => ROUTES[m.slug]).length;
+  const liveCount = (data ?? []).filter((m) => arcadeLaunch(m.slug,gridSport)).length;
   const filtersActive = filter !== "all" || q.trim().length > 0;
   const catalogueFailed = isError && !data;
   const clearFilters = () => void navigate({search: {}, resetScroll: false});
@@ -206,6 +173,8 @@ function ArcadeCatalogue() {
       </div>
 
       <nav className="play-lanes" aria-label="Play options">
+        <Link to="/play/$sport" params={{sport:gridSport}} className="play-lane"><Gamepad2 aria-hidden/><span><strong>Daily 9</strong><small>One puzzle · solo sports grid</small></span><ArrowRight aria-hidden/></Link>
+        <Link to="/modes/$sport" params={{sport:gridSport}} className="play-lane"><Gamepad2 aria-hidden/><span><strong>Grid battles</strong><small>Solo vs CPU or pass &amp; play</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/arcade/connect-four" search={{session:"local"}} className="play-lane"><Users/><span><strong>Same-device games</strong><small>Connect Four · Tic-Tac-Toe</small></span><ArrowRight/></Link>
         <Link to="/compete" className="play-lane"><Users/><span><strong>Private tactical arena</strong><small>Check secure-room availability</small></span><ArrowRight/></Link>
         <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
@@ -279,7 +248,7 @@ function ArcadeCatalogue() {
       {(offlineOnly || (!catalogueFailed && !isLoading)) && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <p role="status" aria-live="polite" className="text-xs font-semibold text-muted-foreground">
-            Showing {modes.length + practice.length} of {filter === "saved" ? (data ?? []).filter(m => saved.includes(m.slug) && !!ROUTES[m.slug]).length : practiceGames.length + (offlineOnly ? 0 : (data?.length ?? 0))} {filter === "saved" ? "saved games" : offlineOnly ? "offline games" : "games"}
+            Showing {modes.length + practice.length} of {filter === "saved" ? (data ?? []).filter(m => saved.includes(m.slug) && !!arcadeLaunch(m.slug,gridSport)).length : practiceGames.length + (offlineOnly ? 0 : (data?.length ?? 0))} {filter === "saved" ? "saved games" : offlineOnly ? "offline games" : "games"}
           </p>
           {filtersActive && (
             <button
@@ -325,12 +294,11 @@ function ArcadeCatalogue() {
             <div key={i} className="panel h-72 motion-safe:animate-pulse" aria-hidden />
           ))}
         {modes.map((mode) => {
-          const art = GAME_ART[mode.slug] ?? FALLBACK_ART;
+          const art = (Object.hasOwn(GAME_ART,mode.slug) ? GAME_ART[mode.slug] : undefined) ?? FALLBACK_ART;
           const isPro = mode.access_tier === "pro";
           const locked = isPro && !pro;
-          const route: ModeRoute | undefined = mode.slug === "tic-tac-toe"
-            ? { to: "/modes/$sport", params: { sport: gridSport } }
-            : ROUTES[mode.slug];
+          const route = arcadeLaunch(mode.slug,gridSport);
+          const guide = arcadeGuide(mode.slug);
           const playable = !!route;
           const players =
             mode.min_players === mode.max_players
@@ -389,7 +357,7 @@ function ArcadeCatalogue() {
                   <span className="inline-flex items-center gap-1">
                     <Clock className="size-3" /> {art.time}
                   </span>
-                  <span>{mode.slug === "tic-tac-toe" ? `${art.kindLabel} · ${gridSport.toUpperCase()}` : art.kindLabel}</span>
+                  <span>{guide?.label ?? art.kindLabel}</span>
                 </span>
                 <span
                   className={`mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-xl text-xs font-black uppercase tracking-[0.16em] transition-colors ${
@@ -440,6 +408,7 @@ function ArcadeCatalogue() {
           const favourite = saved.includes(mode.slug);
           return <div key={mode.slug} className="flex min-w-0 flex-col gap-1">
             {card}
+            {guide&&<Link to="/arcade/rules" hash={mode.slug} className="inline-flex min-h-11 items-center gap-2 px-3 text-sm font-medium text-primary hover:underline"><BookOpen className="size-4" aria-hidden/> How to play {mode.name}</Link>}
             <Button type="button" variant="ghost" disabled={!savedReady || authLoading} aria-pressed={favourite} aria-label={(favourite ? "Remove " : "Save ") + mode.name} className="min-h-11 justify-start text-muted-foreground hover:text-primary" onClick={()=>toggleFavourite(mode.slug)}>
               <Heart className={favourite ? "size-4 fill-primary text-primary" : "size-4"} aria-hidden /> {favourite ? "Saved" : "Save game"}
             </Button>

@@ -1,4 +1,7 @@
+import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import {LocalTacticalArena} from "@/components/game/LocalTacticalArena";
+import {useAuth} from "@/hooks/useAuth";
+import {hasPracticeCriteria} from "@/lib/practiceCriteria";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -42,7 +45,7 @@ import { Chip, Label } from "@/components/game/ArcadeSetup";
 import { practiceSecondsRemaining, canPracticeAct, type PracticeClock } from "@/lib/practiceSession";
 
 export const Route = createFileRoute("/arcade_/connect-four")({
-  validateSearch:(raw:Record<string,unknown>):{session?:"local"}=>raw["session"]==="local"?{session:"local"}:{},
+  validateSearch:(raw:Record<string,unknown>):{session?:"local";game?:"connect-four"|"tic-tac-toe"}=>raw["session"]==="local"?{session:"local",game:raw["game"]==="tic-tac-toe"?"tic-tac-toe":"connect-four"}:{},
   head: () => ({
     meta: [
       { title: "Connect Four — Fanzeno Arcade" },
@@ -98,11 +101,13 @@ function findWinningCells(board: (Side | null)[], cols = COLS, rows = ROWS): num
 }
 
 function ConnectFourPage() {
-  const {session}=Route.useSearch();
-  return session==="local"?<LocalTacticalArena/>:<ConnectFourCpu/>;
+  const {session,game}=Route.useSearch();
+  const {user,loading}=useAuth();
+  return session==="local"?<LocalTacticalArena key={game??"connect-four"} initialMode={game??"connect-four"}/>:<ConnectFourCpu key={loading?"checking":user?.id??"guest"}/>;
 }
 
 function ConnectFourCpu() {
+  const {user,loading:authLoading}=useAuth();
   const navigate = useNavigate();
   const [board, setBoard] = useState<(Side | null)[]>(() => Array(COLS * ROWS).fill(null));
   const [turn, setTurn] = useState<Side>("me");
@@ -127,15 +132,17 @@ function ConnectFourCpu() {
     isError: sportsError,
     refetch: retrySports,
   } = useQuery({ queryKey: ["sports"], queryFn: fetchSports, staleTime: 5 * 60_000 });
-  const { data: bank } = useQuery({
+  const { data: bank, isPending:bankPending,isError:bankError,refetch:retryBank } = useQuery({
     queryKey: ["clue-bank"],
     queryFn: fetchClueBank,
     staleTime: 5 * 60_000,
   });
 
+  const availableSports=(sports??[]).filter(s=>s.enabled&&(!!user||hasPracticeCriteria(bank,s.id)));
+  const questionReady=!authLoading&&!!sportId&&!sportsLoading&&!sportsError&&(!!user||(!bankError&&hasPracticeCriteria(bank,sportId)));
   useEffect(() => {
-    if (!started && !sports?.some(s => s.id === sportId && s.enabled)) setSportId(sports?.find(s => s.enabled)?.id ?? null);
-  }, [sportId, sports, started]);
+    if (!started && !availableSports.some(s=>s.id===sportId)) setSportId(availableSports[0]?.id??null);
+  }, [sportId,sports,bank,user,started]);
 
   const reset = () => {
     if (botTimer.current) clearTimeout(botTimer.current);
@@ -316,7 +323,7 @@ function ConnectFourCpu() {
       <div className="game-card mt-4 p-3 sm:p-4">
         <Label>Question difficulty and sport</Label>
         <div className="flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none]">
-          {(sports ?? []).filter(sport => sport.enabled).map((sport) => (
+          {availableSports.map((sport) => (
             <Chip key={sport.id} on={sportId === sport.id} disabled={started} onClick={() => setSportId(sport.id)}>
               {sport.name}
             </Chip>
@@ -331,8 +338,10 @@ function ConnectFourCpu() {
         </div>
       </div>
 
+      {!started&&<QuickGameGuide game="connect-four"/>}
       {!started && <div className="mt-4 grid gap-2 sm:grid-cols-2"><Button asChild variant="outline"><Link to="/arcade/connect-four" search={{session:"local"}}>Play on the same device</Link></Button><Button asChild variant="outline"><Link to="/compete">Play in a private room</Link></Button></div>}
-      {!started && <div className="panel mt-4 p-4"><p className="text-sm font-bold">Solo vs CPU · Practice match</p><p className="mt-1 text-xs text-muted-foreground">Choose timed or untimed practice. Match results do not change grid ratings; signed-in verified answers may contribute to arcade progression.</p><Label>CPU strength (separate from question difficulty)</Label><div role="group" aria-label="CPU strength" className="mt-2 flex flex-wrap gap-2">{CPU_LEVELS.map(level => <Chip key={level.key} on={cpuLevel===level.key} onClick={()=>setCpuLevel(level.key)}>{level.label}</Chip>)}</div><p role="status" className="mt-2 text-xs text-muted-foreground">{CPU_LEVELS.find(level=>level.key===cpuLevel)?.description}</p><div role="group" aria-label="Practice clock" className="mt-3 flex flex-wrap gap-2"><Chip on={clock==="timed"} onClick={()=>setClock("timed")}>30-second turns</Chip><Chip on={clock==="untimed"} onClick={()=>setClock("untimed")}>Untimed</Chip></div><Button className="mt-3 w-full min-h-11" disabled={!sportId || sportsLoading || sportsError} onClick={()=>{actionPending.current=false;setSeconds(TURN_SECONDS);setStarted(true);}}>Start practice match</Button></div>}
+      {!started && <div className="panel mt-4 p-4"><p className="text-sm font-bold">Solo vs CPU · Practice match</p><p className="mt-1 text-xs text-muted-foreground">Choose timed or untimed practice. Match results do not change grid ratings; signed-in verified answers may contribute to arcade progression.</p><Label>CPU strength (separate from question difficulty)</Label><div role="group" aria-label="CPU strength" className="mt-2 flex flex-wrap gap-2">{CPU_LEVELS.map(level => <Chip key={level.key} on={cpuLevel===level.key} onClick={()=>setCpuLevel(level.key)}>{level.label}</Chip>)}</div><p role="status" className="mt-2 text-xs text-muted-foreground">{CPU_LEVELS.find(level=>level.key===cpuLevel)?.description}</p><div role="group" aria-label="Practice clock" className="mt-3 flex flex-wrap gap-2"><Chip on={clock==="timed"} onClick={()=>setClock("timed")}>30-second turns</Chip><Chip on={clock==="untimed"} onClick={()=>setClock("untimed")}>Untimed</Chip></div><Button className="mt-3 w-full min-h-11" disabled={!questionReady} onClick={()=>{if(!questionReady)return;actionPending.current=false;setSeconds(TURN_SECONDS);setStarted(true);}}>Start practice match</Button></div>}
+      {!started&&!user&&!authLoading&&(bankPending||bankError||!availableSports.length)&&<p role="status" className="mt-3 text-sm text-muted-foreground">{bankPending?"Loading practice criteria…":"No sport-specific practice criteria available."} <button className="min-h-11 text-primary underline" onClick={()=>void retryBank()}>Retry questions</button></p>}
       {sportsError && (
         <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-100">
           <span>Sports could not load. Check your connection and try again.</span>

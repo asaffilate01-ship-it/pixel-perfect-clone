@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchSports, DIFFICULTIES } from "@/lib/fanzeno";
+import {availablePracticeSports,practiceRosterReady} from "@/lib/practiceCriteria";
+import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import {
   fetchClueBank,
   fetchRoom,
@@ -23,7 +25,7 @@ import {
   LUDO_SAFE,
   SEAT_TEXT,
 } from "@/lib/arcadeQuiz";
-import { Chip, FairnessNote, Label, PlayerCard } from "@/components/game/ArcadeSetup";
+import { Chip, Label, PlayerCard } from "@/components/game/ArcadeSetup";
 import { Avatar, AvatarPicker, AVATARS } from "@/components/game/AvatarPicker";
 import { QuestionCard, type QuestionOutcome } from "@/components/game/QuestionCard";
 import { isArcadeRoomComplete, QUIZ_RACE_TIMEOUT_GRACE_MS } from "@/lib/roomLifecycle";
@@ -109,8 +111,10 @@ function QuizRaceSession() {
   const isPro = game === "ludo";
   const online = !!roomId;
   const presence = useArcadePresence(roomId, user?.id);
-  const { data: sports } = useQuery({ queryKey: ["sports"], queryFn: fetchSports });
-  const { data: bank } = useQuery({ queryKey: ["clue-bank"], queryFn: fetchClueBank });
+  const sportsQuery=useQuery({ queryKey: ["sports"], queryFn: fetchSports });
+  const bankQuery=useQuery({ queryKey: ["clue-bank"], queryFn: fetchClueBank });
+  const sports=sportsQuery.data,bank=bankQuery.data;
+  const practiceSports=useMemo(()=>availablePracticeSports(sports,bank),[sports,bank]);
   const {
     data: room,
     isPending: roomPending,
@@ -136,7 +140,7 @@ function QuizRaceSession() {
 
   const [setup, setSetup] = useState(true);
   const [count, setCount] = useState(2);
-  const [difficulty, setDifficulty] = useState(2);
+  const difficulty=2;
   const [turn, setTurn] = useState(0);
   const [turnKey, setTurnKey] = useState(0);
   const [pendingMove, setPendingMove] = useState<RaceMove | null>(null);
@@ -160,11 +164,9 @@ function QuizRaceSession() {
   );
 
   useEffect(() => {
-    if (online || !sports?.length) return;
-    setPlayers((x) =>
-      x.map((p, i) => (p.sportId ? p : { ...p, sportId: sports[i % sports.length]!.id })),
-    );
-  }, [sports, online]);
+    if (online || !setup || !practiceSports.length) return;
+    setPlayers(x=>x.map((p,i)=>practiceSports.some(s=>s.id===p.sportId)?p:{...p,sportId:practiceSports[i%practiceSports.length]!.id,categoryKey:null}));
+  }, [practiceSports, online,setup]);
 
   // Online: the room is the source of truth for seats, positions and whose turn it is.
   useEffect(() => {
@@ -291,7 +293,7 @@ function QuizRaceSession() {
         );
 
   const start = () => {
-    if (players.slice(0, count).some((player) => !player.sportId)) return;
+    if (!practiceRosterReady(players,count,sports,bank)||sportsQuery.isError||bankQuery.isError) return;
     setSetup(false);
     setTurn(0);
     setTurnKey((k) => k + 1);
@@ -391,7 +393,7 @@ function QuizRaceSession() {
         </p>
         <Link to="/compete" className="mt-3 block min-h-11 rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm font-semibold text-primary">Explore secure two-to-four-player private races</Link><p className="mt-3 text-sm text-muted-foreground">Shared-device practice uses sport-specific, human-checked criteria; category and difficulty are not independently calibrated in this mode. No account XP, rank points or competitive results are recorded. Existing online arcade rooms use server-checked questions and the single-counter Ludo variant. For the full-token cross-device variant, check Private Race Arena availability.</p>
         <Link
-          to="/arcade/rooms"
+          to="/arcade/rooms" search={{mode:game==="ludo"?"quiz-ludo":"quiz-snakes-ladders",players:count}}
           className="mt-4 flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/8 p-3 text-xs hover:border-primary"
         >
           <Radio className="size-4 shrink-0 text-primary" />
@@ -400,14 +402,8 @@ function QuizRaceSession() {
             — host a private room and friends join on their own devices with server-checked answers.
           </span>
         </Link>
-        <Label>Game difficulty</Label>
-        <div className="flex flex-wrap gap-2">
-          {DIFFICULTIES.map((d) => (
-            <Chip key={d.level} on={difficulty === d.level} onClick={() => setDifficulty(d.level)}>
-              {d.label}
-            </Chip>
-          ))}
-        </div>
+        <QuickGameGuide game={game==="ludo"?"quiz-ludo":"quiz-snakes-ladders"}/>
+        <p className="mt-3 text-xs text-muted-foreground">Local practice uses sport criteria, not independently calibrated question levels. Choose difficulty in an online room.</p>
         <Label>Players</Label>
         <div className="flex flex-wrap gap-2">
           {[2, 3, 4].map((c) => (
@@ -423,13 +419,10 @@ function QuizRaceSession() {
               seat={i}
               player={p}
               avatar={p.avatar}
-              sports={sports ?? []}
+              sports={practiceSports}
               onName={(name) => setPlayers((x) => x.map((v, j) => (j === i ? { ...v, name } : v)))}
               onSport={(sportId) =>
                 setPlayers((x) => x.map((v, j) => (j === i ? { ...v, sportId } : v)))
-              }
-              onCategory={(categoryKey) =>
-                setPlayers((x) => x.map((v, j) => (j === i ? { ...v, categoryKey } : v)))
               }
             >
               <AvatarPicker
@@ -452,13 +445,14 @@ function QuizRaceSession() {
               />
             </PlayerCard>
           ))}
-          <FairnessNote />
+          {(sportsQuery.isPending||bankQuery.isPending)&&<p role="status" className="text-sm">Loading practice questions…</p>}
+          {(sportsQuery.isError||bankQuery.isError||(!sportsQuery.isPending&&!bankQuery.isPending&&!practiceSports.length))&&<p role="alert" className="text-sm">Sport-specific practice questions unavailable. <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry catalogue</button></p>}
         </div>
         <Button
           size="lg"
           className="mt-8 w-full font-bold uppercase tracking-[0.14em]"
           onClick={start}
-          disabled={!sports?.length || players.slice(0, count).some((player) => !player.sportId)}
+          disabled={!practiceRosterReady(players,count,sports,bank)||sportsQuery.isError||bankQuery.isError}
         >
           <Play className="size-4" /> Start {title}
         </Button>
@@ -549,7 +543,7 @@ function QuizRaceSession() {
           <p className="text-[0.62rem] font-black uppercase tracking-[0.16em] text-muted-foreground">
             {active.name}
             {online && myTurn ? " · your turn" : ""} ·{" "}
-            {DIFFICULTIES.find((d) => d.level === onlineDifficulty)?.label}
+            {online ? DIFFICULTIES.find((d) => d.level === onlineDifficulty)?.label ?? "Room level" : "Human-checked practice"}
           </p>
           <p className="text-sm font-bold">
             {sports?.find((s) => s.id === active.sportId)?.name ?? "All sports"}

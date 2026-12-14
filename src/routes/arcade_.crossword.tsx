@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { QuickGameGuide } from "@/components/game/QuickGameGuide";
 import {
   Check,
   ChevronLeft,
@@ -197,6 +198,7 @@ function CrosswordPage() {
         </div>
         <Puzzle className="size-8 text-primary" />
       </div>
+      <QuickGameGuide game="crossword-quiz"/>
       <TopAdBanner placement="arcade-crossword" />
 
       <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">

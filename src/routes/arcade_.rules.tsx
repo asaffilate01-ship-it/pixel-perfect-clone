@@ -3,6 +3,9 @@ import { ArrowDown, ArrowRight, BookOpen, ChevronLeft, Users } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { GAME_ART, TONE_TEXT } from "@/lib/gameCatalog";
 import { GAME_RULES } from "@/lib/gameRules";
+import { guideLaunchHref, gameMatchesSearch } from "@/lib/gameGuide";
+import { useQuizPrefs } from "@/lib/quizPrefs";
+import { useState } from "react";
 
 export const Route = createFileRoute("/arcade_/rules")({
   head: () => ({ meta: [{ title: "How to Play — Fanzeno Arcade" }] }),
@@ -10,6 +13,9 @@ export const Route = createFileRoute("/arcade_/rules")({
 });
 
 function RulesPage() {
+  const {prefs}=useQuizPrefs();
+  const [query,setQuery]=useState("");
+  const entries=Object.entries(GAME_RULES).filter(([slug,r])=>gameMatchesSearch(query,slug,r.name,r.players,r.goal,...r.steps,r.scoring));
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8">
       <div className="flex items-center gap-3">
@@ -22,21 +28,22 @@ function RulesPage() {
           <p className="eyebrow">Player guide</p>
           <h1 className="mt-1 text-4xl sm:text-5xl">How to play</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Every live Fanzeno game, explained before your first move.
+            Find instructions for each existing game route, including practice and gated online modes. Launch links open setup; availability and membership are checked there.
           </p>
         </div>
         <BookOpen className="size-9 text-primary" />
       </div>
 
+      <label className="mt-5 block text-sm font-semibold">Find a game guide<input value={query} maxLength={120} onChange={e=>setQuery(e.target.value)} type="search" className="mt-2 min-h-11 w-full rounded-xl border border-border bg-background px-3" placeholder="Search game, goal or play style"/></label>
       <nav
         className="mt-6 flex gap-2 overflow-x-auto pb-2 [scrollbar-width:none]"
         aria-label="Game rules"
       >
-        {Object.entries(GAME_RULES).map(([slug, rule]) => (
+        {entries.map(([slug, rule]) => (
           <a
             key={slug}
             href={`#${slug}`}
-            className="shrink-0 rounded-full border border-border bg-surface px-3 py-2 text-xs font-bold hover:border-primary"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-border bg-surface px-3 py-2 text-xs font-bold hover:border-primary"
           >
             {rule.name}
           </a>
@@ -44,8 +51,9 @@ function RulesPage() {
       </nav>
 
       <div className="mt-5 grid gap-4 md:grid-cols-2">
-        {Object.entries(GAME_RULES).map(([slug, rule]) => {
-          const art = GAME_ART[slug];
+        {entries.map(([slug, rule]) => {
+          const art = Object.hasOwn(GAME_ART,slug)?GAME_ART[slug]:undefined;
+          const href=guideLaunchHref(slug,prefs.sport);
           const Icon = art?.icon ?? BookOpen;
           return (
             <article
@@ -83,11 +91,13 @@ function RulesPage() {
                   <strong className="text-foreground">Scoring:</strong> {rule.scoring}
                 </span>
               </div>
+              {href&&<Button asChild variant="outline" className="mt-4 min-h-11 w-full"><a href={href}>Open game setup <ArrowRight className="size-4" aria-hidden/></a></Button>}
             </article>
           );
         })}
       </div>
 
+      {entries.length===0&&<p role="status" className="mt-6 text-sm text-muted-foreground">No matching game guides. Clear your search to see all games.</p>}
       <Button asChild size="lg" className="mt-7 w-full">
         <Link to="/arcade">
           Choose a game <ArrowRight className="size-4" />

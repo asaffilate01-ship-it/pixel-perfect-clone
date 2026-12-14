@@ -1,3 +1,4 @@
+import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -73,6 +74,7 @@ function EndlessPage() {
         <ShieldCheck className="size-3.5 text-primary" /> Verified answers only · no repeated grid
       </p>
 
+      <QuickGameGuide game="endless-grid"/>
       {!loading && !user && (
         <div className="panel mt-8 p-5">
           <p className="text-sm text-muted-foreground">

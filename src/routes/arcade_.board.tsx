@@ -34,6 +34,9 @@ import { DIFFICULTIES, fetchSports } from "@/lib/fanzeno";
 import { useQuizPrefs } from "@/lib/quizPrefs";
 import { useEntitlements } from "@/lib/entitlements";
 import { SideAdRail } from "@/components/site/AdSlots";
+import { QuickGameGuide } from "@/components/game/QuickGameGuide";
+import {useAuth} from "@/hooks/useAuth";
+import {hasPracticeCriteria} from "@/lib/practiceCriteria";
 import { Dartboard, type DartboardHighlight } from "@/components/arcade/Dartboard";
 
 type Mode = "territory" | "501" | "connections" | "draft" | "bingo" | "tower" | "cards";
@@ -129,7 +132,7 @@ const CONFIG: Record<
     icon: Layers,
     tone: "text-secondary bg-secondary/12",
     accent: "text-secondary",
-    rule: "Build an eight-answer streak to reach the top. Three wrong answers collapse the run.",
+    rule: "Answer eight questions correctly before losing all three lives.",
     pro: true,
   },
   cards: {
@@ -138,7 +141,7 @@ const CONFIG: Record<
     icon: BarChart3,
     tone: "text-secondary bg-secondary/12",
     accent: "text-secondary",
-    rule: "Win ten question cards before losing both lives. Harder questions earn stronger cards.",
+    rule: "Collect ten cards with correct answers before losing both lives.",
     pro: true,
   },
 };
@@ -232,18 +235,30 @@ function seeded(word: string, salt: number) {
 }
 
 function BoardPage() {
+  const {mode}=Route.useSearch();
+  const {user,loading}=useAuth();
+  return <BoardSession key={mode+":"+(loading?"checking":user?.id??"guest")}/>;
+}
+function BoardSession() {
   const { mode } = Route.useSearch();
   const c = CONFIG[mode];
   const Icon = c.icon;
-  const { pro } = useEntitlements();
+  const { pro,loading:membershipLoading,error:membershipError,retry:retryMembership } = useEntitlements();
+  const {user,loading:authLoading}=useAuth();
   const { prefs } = useQuizPrefs();
-  const { data: sports } = useQuery({ queryKey: ["sports"], queryFn: fetchSports });
-  const { data: bank } = useQuery({
+  const sportsQuery=useQuery({ queryKey: ["sports"], queryFn: fetchSports });
+  const bankQuery=useQuery({
     queryKey: ["clue-bank"],
     queryFn: fetchClueBank,
     staleTime: 5 * 60_000,
   });
-  const sportId = sports?.find((s) => s.slug === prefs.sport)?.id ?? sports?.[0]?.id ?? null;
+  const sports=sportsQuery.data,bank=bankQuery.data;
+  const [chosenSport,setChosenSport]=useState("");
+  const playableSports=(sports??[]).filter(s=>s.enabled&&(!!user||hasPracticeCriteria(bank,s.id)));
+  const sportId=playableSports.find(s=>s.id===chosenSport)?.id??playableSports.find(s=>s.slug===prefs.sport)?.id??playableSports[0]?.id??null;
+  const questionReady=!authLoading&&!!sportId&&!sportsQuery.isError&&(!!user||!bankQuery.isError);
+  const [gameEpoch,setGameEpoch]=useState(0);
+  const [confirmReset,setConfirmReset]=useState(false);
   const [difficulty, setDifficulty] = useState(2);
   const [lastBed, setLastBed] = useState<DartboardHighlight | null>(null);
   const [dartThrow, setDartThrow] = useState(0);
@@ -422,6 +437,10 @@ function BoardPage() {
   );
 
   const reset = () => {
+    setGameEpoch(v=>v+1);
+    setConfirmReset(false);
+    setLastBed(null);
+    setDartThrow(0);
     if (mode === "connections") setPuzzleIndex((index) => (index + 1) % CONNECTION_PUZZLES.length);
     setRound(0);
     setTarget(null);
@@ -443,6 +462,7 @@ function BoardPage() {
     setLives(mode === "tower" ? 3 : 2);
   };
 
+  if(c.pro&&(membershipLoading||membershipError))return <main className="mx-auto max-w-2xl p-5"><h1 className="text-3xl">{c.title}</h1><p role="status" className="mt-4 text-sm">{membershipLoading?"Checking membership…":"Membership could not be verified."}</p>{membershipError&&<Button variant="outline" className="mt-3" onClick={retryMembership}>Retry membership</Button>}<Button asChild variant="ghost" className="mt-3"><Link to="/arcade">Back to games</Link></Button></main>;
   if (c.pro && !pro) {
     return (
       <div className="mx-auto w-full max-w-2xl px-4 py-10">
@@ -495,6 +515,8 @@ function BoardPage() {
         </span>
       </div>
 
+      <QuickGameGuide game={c.slug}/>
+      {mode!=="connections"&&<div className="panel mt-4 p-4 space-y-2"><label className="block text-sm font-semibold">Question sport<select className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3" value={sportId??""} disabled={target!==null} onChange={e=>setChosenSport(e.target.value)}>{playableSports.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><p className="text-xs text-muted-foreground">{user?"Signed-in questions use the exact sport and difficulty.":"Guest practice uses human-checked sport criteria; difficulty is not independently calibrated."}</p>{!questionReady&&<p role="status" className="text-sm">{sportsQuery.isPending||bankQuery.isPending||authLoading?"Loading available questions…":"No eligible sport questions loaded."} <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry catalogue</button></p>}{confirmReset?<div className="flex flex-wrap gap-2"><Button variant="destructive" onClick={reset}>Confirm reset</Button><Button variant="outline" onClick={()=>setConfirmReset(false)}>Keep playing</Button></div>:<Button variant="outline" onClick={()=>target!==null?setConfirmReset(true):reset()}>Reset practice</Button>}</div>}
       <div
         className={`game-panel relative mt-5 flex items-center justify-between gap-4 p-4 border-t-4 ${c.accent.replace("text-", "border-")}`}
       >
@@ -596,7 +618,7 @@ function BoardPage() {
                       <button
                         key={i}
                         type="button"
-                        disabled={own || theirs || target !== null}
+                        disabled={own || theirs || target !== null || !questionReady}
                         onClick={() => setTarget(i)}
                         aria-label={`Zone ${i + 1}${own ? ", yours" : theirs ? ", rival" : ""}`}
                         className={`game-tile !bg-transparent !border-white/10 ${
@@ -696,7 +718,7 @@ function BoardPage() {
                 <div className="mt-4 grid gap-2 sm:grid-cols-2">
                   <Button
                     variant="outline"
-                    disabled={target !== null}
+                    disabled={target !== null || !questionReady}
                     onClick={() => {
                       setCheckout(false);
                       setSetupDart(false);
@@ -706,7 +728,7 @@ function BoardPage() {
                     Score {DART_SCORES[difficulty - 1]}
                   </Button>
                   <Button
-                    disabled={target !== null}
+                    disabled={target !== null || !questionReady}
                     onClick={() => {
                       setCheckout(true);
                       setSetupDart(false);
@@ -720,7 +742,7 @@ function BoardPage() {
               ) : remaining < 25 && remaining % 2 === 1 ? (
                 <Button
                   className="mt-4 w-full font-bold uppercase tracking-[0.14em]"
-                  disabled={target !== null}
+                  disabled={target !== null || !questionReady}
                   onClick={() => {
                     setCheckout(false);
                     setSetupDart(true);
@@ -732,7 +754,7 @@ function BoardPage() {
               ) : (
                 <Button
                   className="mt-4 w-full font-bold uppercase tracking-[0.14em]"
-                  disabled={target !== null}
+                  disabled={target !== null || !questionReady}
                   onClick={() => {
                     setCheckout(false);
                     setSetupDart(false);
@@ -817,7 +839,7 @@ function BoardPage() {
                       <button
                         key={x.name}
                         type="button"
-                        disabled={signed || target !== null}
+                        disabled={signed || target !== null || !questionReady}
                         onClick={() => setTarget(i)}
                         className={`card-holder flex w-full items-center gap-3 p-3 text-left transition-all ${signed ? "card-slide-in border-gold/60 bg-gold/10" : target === i ? "border-gold shadow-gold/20 shadow-lg" : "hover:border-gold/60"}`}
                       >
@@ -884,7 +906,7 @@ function BoardPage() {
                           <button
                             key={label}
                             type="button"
-                            disabled={own || target !== null}
+                            disabled={own || target !== null || !questionReady}
                             onClick={() => setTarget(i)}
                             aria-pressed={target === i}
                             className={`bingo-cell flex aspect-square flex-col items-center justify-center gap-1.5 px-1 text-center text-[0.6rem] font-bold uppercase leading-tight tracking-wide transition-transform enabled:hover:-translate-y-0.5 disabled:cursor-default ${
@@ -950,7 +972,7 @@ function BoardPage() {
               </div>
               <Button
                 className="relative mt-5 w-full font-bold uppercase tracking-[0.14em]"
-                disabled={target !== null}
+                disabled={target !== null || !questionReady}
                 onClick={() => setTarget(round)}
               >
                 <Zap className="size-4" /> Answer for level {towerLevel + 1}
@@ -1001,7 +1023,7 @@ function BoardPage() {
               </div>
               <Button
                 className="relative mt-5 w-full font-bold uppercase tracking-[0.14em]"
-                disabled={target !== null}
+                disabled={target !== null || !questionReady}
                 onClick={() => setTarget(round)}
               >
                 <Target className="size-4" /> Challenge next card
@@ -1028,7 +1050,8 @@ function BoardPage() {
                         ? "stat-cards"
                         : mode
               }
-              turnKey={`${mode}-${round}-${target}`}
+              key={`${gameEpoch}-${mode}-${round}-${target}`}
+              turnKey={`${gameEpoch}-${mode}-${round}-${target}`}
               sportId={sportId}
               categoryKey={null}
               difficulty={mode === "501" ? target + 1 : difficulty}
