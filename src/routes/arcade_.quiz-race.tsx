@@ -99,8 +99,8 @@ const TOKEN_COLORS = [
 
 function QuizRacePage() {
   const { game, room, invalidRoom } = Route.useSearch();
-  const {user, loading} = useAuth();
-  if(invalidRoom)return <Shell title={game==="ludo"?"Quiz Ludo":"Snakes & Ladders"} onBack={()=>window.location.assign("/arcade/rooms")}><p role="alert" className="panel mt-6 p-4">This room link is invalid. Open a room from the lobby.</p><Button asChild className="mt-4"><Link to="/arcade/rooms">Open rooms</Link></Button></Shell>;
+  const {user, loading} = useAuth();const navigate=useNavigate();
+  if(invalidRoom)return <Shell title={game==="ludo"?"Quiz Ludo":"Snakes & Ladders"} onBack={()=>void navigate({to:"/arcade/rooms"})}><p role="alert" className="panel mt-6 p-4">This room link is invalid. Open a room from the lobby.</p><Button asChild className="mt-4"><Link to="/arcade/rooms">Open rooms</Link></Button></Shell>;
   return <QuizRaceSession key={`${game}:${room??"local"}:${loading?"checking":user?.id??"guest"}`} />;
 }
 

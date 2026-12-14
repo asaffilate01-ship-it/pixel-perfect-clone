@@ -56,8 +56,8 @@ type P = {
 };
 
 function MastermindPage() {
-  const {room,invalidRoom}=Route.useSearch();const {user,loading}=useAuth();
-  if(invalidRoom)return <Shell onBack={()=>window.location.assign("/arcade/rooms")}><p role="alert" className="panel mt-6 p-4">This room link is invalid. Open a room from the lobby.</p><Button asChild className="mt-4"><Link to="/arcade/rooms">Open rooms</Link></Button></Shell>;
+  const {room,invalidRoom}=Route.useSearch();const {user,loading}=useAuth();const navigate=useNavigate();
+  if(invalidRoom)return <Shell onBack={()=>void navigate({to:"/arcade/rooms"})}><p role="alert" className="panel mt-6 p-4">This room link is invalid. Open a room from the lobby.</p><Button asChild className="mt-4"><Link to="/arcade/rooms">Open rooms</Link></Button></Shell>;
   return <MastermindSession key={`${room??"local"}:${loading?"checking":user?.id??"guest"}`}/>;
 }
 function MastermindSession() {
