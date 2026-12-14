@@ -1004,7 +1004,7 @@ function BoardSession() {
           )}
 
           {target !== null && mode !== "connections" && (
-            <><QuestionCard
+            <QuestionCard
               modeSlug={
                 mode === "501"
                   ? "sports-501"
@@ -1024,6 +1024,7 @@ function BoardSession() {
               bank={bank}
               accentClass={c.accent}
               onResolved={resolve}
+              onUnavailableCancel={cancelQuestion}
               rewardLabel={() =>
                 mode === "territory"
                   ? `Zone ${target + 1} · answer to capture`
@@ -1040,7 +1041,7 @@ function BoardSession() {
                           : `Square · ${BINGO[target]}`
               }
             />
-            <Button variant="outline" className="mt-3 min-h-11 w-full" onClick={cancelQuestion}>Cancel selection · choose another question</Button></>
+
           )}
         </>
       )}

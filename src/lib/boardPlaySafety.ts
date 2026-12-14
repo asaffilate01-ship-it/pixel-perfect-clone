@@ -27,9 +27,9 @@ export function resolveDartVisit(state:DartVisit,choice:DartChoice,correct:boole
 /** Local only, one resolution per selection. Every reset invalidates old results. */
 export function createBoardActionGate(){
  let selection:{key:string;target:number}|null=null;let resolution:string|null=null;
- return {select(key:string,target:number){if(selection)return false;selection={key,target};return true;},
+ return {select(key:string,target:number){if(selection||resolution===key)return false;selection={key,target};return true;},
  resolve(key:string,target:number){if(selection?.key!==key||selection.target!==target||resolution===key)return false;resolution=key;selection=null;return true;},
- cancel(key:string){if(selection?.key!==key)return false;selection=null;return true;},
+ cancel(key:string){if(selection?.key!==key)return false;resolution=key;selection=null;return true;},
  reset(){selection=null;resolution=null;}};
 }
 export type ConnectionGroup={label:string;items:readonly string[]};
