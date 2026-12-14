@@ -92,7 +92,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "Tap a clue to select its word. Type letters, use arrows to move, or press Enter at a crossing to switch direction.",
       "Use at most one hint per clue, then check the grid.",
     ],
-    scoring: "Each correct letter earns 100 points; each hint costs 150 points.",
+    scoring: "Each correct letter earns 100 points; each hint costs 150 points. Optional device checkpoints preserve the exact practice puzzle and hint deductions.",
   },
   territory: {
     "name": "Territory",

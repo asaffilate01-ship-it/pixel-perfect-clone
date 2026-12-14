@@ -40,8 +40,9 @@ async function visit(path,selector){
  await waitFor("location.href==="+JSON.stringify(url)+" && document.readyState==='complete' && !!document.querySelector("+JSON.stringify(selector)+")","load "+path);
 }
 async function reload(selector){
+ await evaluate("window.__fanzenoOldDocument=true");
  await command("Page.reload");
- await waitFor("document.readyState==='complete' && !!document.querySelector("+JSON.stringify(selector)+")","reload page");
+ await waitFor("!window.__fanzenoOldDocument && document.readyState==='complete' && !!document.querySelector("+JSON.stringify(selector)+")","reload page");
 }
 let touch=false,origin;
 async function click(selector){
@@ -122,6 +123,12 @@ try{
   for(const [a,b] of [[2,4],[5,6],[7,8],[9,10],[11,12]]){await click("#board button:nth-child("+a+")");await click("#board button:nth-child("+b+")");}
   assert.match(await evaluate("document.querySelector('#feedback').textContent"),/Player 2 wins/);
   await click("#restart");assert.equal(await evaluate("document.querySelectorAll('#board [data-face=down]').length"),12);
+  if(!config.mobile){
+   await evaluate("document.querySelector('#board button').focus()");
+   await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+   await command("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
+   await waitFor("document.querySelectorAll('#board [data-face=up]').length===1","keyboard card flip");
+  }
   console.log("PASS Kit Pairs",config.width,"two players, mismatch, match, refresh, win, restart");
   await visit("training.html","#prompt");
   const seed=42;
