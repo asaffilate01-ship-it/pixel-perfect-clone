@@ -65,7 +65,7 @@ export const Route = createFileRoute("/play/$sport")({
     if (MODES.includes(raw["mode"] as PlayMode)) out.mode = raw["mode"] as PlayMode;
     const grid=gridIdOrUndefined(raw["grid"]);
     if(grid){out.grid=grid;out.square=reportSquare(raw["square"]);}
-    else if(raw["grid"]!==undefined)out.invalidGrid=true;
+    else if(raw["grid"]!==undefined||raw["invalidGrid"]===true)out.invalidGrid=true;
     const d=gridDifficulty(raw["difficulty"]);
     if(d!==undefined)out.difficulty=d;
     return out;
@@ -495,7 +495,7 @@ function PlaySession() {
                   ? "The CPU got three in a row."
                   : "Player 2 takes the line!"}
           </p>
-          <Button className="ml-auto" disabled={generating||revealBusy} onClick={resetLocal}>
+          <Button className="ml-auto" disabled={generating||revealBusy||pending} onClick={resetLocal}>
             <RotateCcw className="size-4" /> Rematch
           </Button>
         </div>

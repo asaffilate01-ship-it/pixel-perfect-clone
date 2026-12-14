@@ -29,3 +29,12 @@ export function createGameOperationGate(){
   pending(){return active!==null;}
  };
 }
+
+/** Invalid room parameters must never quietly open local practice or reach a
+ * realtime filter. UUIDs are identifiers, not invitation credentials. */
+export function parseGameRoomSearch(raw:Record<string,unknown>):{room?:string;invalidRoom?:true}{
+ if(raw["invalidRoom"]===true)return {invalidRoom:true};
+ if(raw["room"]===undefined)return {};
+ const room=gridIdOrUndefined(raw["room"]);
+ return room?{room}:{invalidRoom:true};
+}

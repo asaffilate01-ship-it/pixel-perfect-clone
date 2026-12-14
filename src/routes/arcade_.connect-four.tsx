@@ -115,6 +115,7 @@ function ConnectFourCpu() {
   const [started, setStarted] = useState(false);
   const [clock, setClock] = useState<PracticeClock>("timed");
   const actionPending = useRef(false);
+  const selectionPending=useRef(false);
   const deadline = useRef<number | null>(null);
   const [drawOffered, setDrawOffered] = useState(false);
   const [confirmResign, setConfirmResign] = useState(false);
@@ -148,6 +149,7 @@ function ConnectFourCpu() {
     if (botTimer.current) clearTimeout(botTimer.current);
     botTimer.current = null;
     actionPending.current = false;
+    selectionPending.current=false;
     deadline.current = null;
     setStarted(false);
     setConfirmResign(false);
@@ -200,6 +202,7 @@ function ConnectFourCpu() {
     botTimer.current = setTimeout(() => {
       botTimer.current = null;
       actionPending.current = false;
+      selectionPending.current=false;
       const col = chooseConnectFourMove(from, cpuLevel);
       if (col === null) {
         setResult({ outcome: "draw", reason: "board_full" });
@@ -215,12 +218,13 @@ function ConnectFourCpu() {
   };
 
   const chooseColumn = (col: number) => {
-    if (!canAct() || selectedCol !== null) return;
+    if (!canAct() || selectedCol !== null || selectionPending.current) return;
     const move = dropToken(board, col, "me");
     if (!move) {
       toast("That column is full.");
       return;
     }
+    selectionPending.current=true;
     setSelectedCol(col);
   };
 
@@ -257,14 +261,14 @@ function ConnectFourCpu() {
   };
 
   const pass = () => {
-    if (!canAct() || selectedCol !== null) return;
+    if (!canAct() || selectedCol !== null || selectionPending.current) return;
     setSelectedCol(null);
     toast("Turn passed — the CPU will play.");
     botReply(board);
   };
 
   const offerDraw = () => {
-    if (!canAct() || drawOffered || selectedCol !== null) return;
+    if (!canAct() || drawOffered || selectedCol !== null || selectionPending.current) return;
     setDrawOffered(true);
     // Resolve immediately to avoid a stale draw callback overtaking another move.
     const mine = board.filter(v => v === "me").length;
