@@ -11,7 +11,7 @@ import {availablePracticeSports} from "@/lib/practiceCriteria";
 import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import {QuestionCard} from "@/components/game/QuestionCard";
 import type {LocalTacticalMode} from "@/lib/localTactical";
-import {createLocalSeries,localTurnStamp,selectLocalSeries,answerLocalSeries,passLocalSeries,rematchLocalSeries,localSaveKey,encodeLocalSave,decodeLocalSave,updateLocalSave,LOCAL_SERIES_MAX_ROUNDS,type LocalSeries} from "@/lib/localTacticalSeries";
+import {createLocalSeries,localTurnStamp,selectLocalSeries,answerLocalSeries,passLocalSeries,rematchLocalSeries,localSaveKey,encodeLocalSave,decodeLocalSave,updateLocalSave,LOCAL_SERIES_MAX_ROUNDS,LOCAL_SAVE_TTL_MS,type LocalSeries} from "@/lib/localTacticalSeries";
 
 type SavedOffer=NonNullable<ReturnType<typeof decodeLocalSave>>;
 const modeLabel=(mode:LocalTacticalMode)=>mode==="connect-four"?"Connect Four":"Tic-Tac-Toe";
@@ -49,7 +49,7 @@ export function LocalTacticalArena({initialMode:mode="connect-four",accountId}:{
   }catch{setStorageAvailable(false);setNotice("Device storage is unavailable. You can still play without saving.");}
   setStorageReady(true);
   const changed=(event:StorageEvent)=>{
-   if((event.key===key||event.key===null)&&event.newValue!==expected.current){
+   if(event.storageArea===window.localStorage&&(event.key===key||event.key===null)&&event.newValue!==expected.current){
     setSave(false);setStorageAvailable(false);setOffer(null);
     setNotice("A different tab changed this saved match. Your current game can continue, but saving is paused. Reopen this game to review the latest saved match.");
    }
@@ -64,7 +64,8 @@ export function LocalTacticalArena({initialMode:mode="connect-four",accountId}:{
  useEffect(()=>{
   if(!save||!storageReady||!storageAvailable||!session)return;
   const now=Date.now(),raw=encodeLocalSave(session,now);
-  const result=updateLocalSave(window.localStorage,key,expected.current,raw);
+  let result:ReturnType<typeof updateLocalSave>;
+  try{result=updateLocalSave(window.localStorage,key,expected.current,raw);}catch{result="unavailable";}
   if(result==="saved"){expected.current=raw;setSavedAt(now);setNotice("");}
   else{setSave(false);setStorageAvailable(false);setNotice(result==="conflict"?"The saved match changed in another tab. Keep playing without overwriting it.":"Could not save this match. Your current board is still available here.");}
  // snapshot changes only on a completed move/round, never a pending selection.
@@ -73,7 +74,8 @@ export function LocalTacticalArena({initialMode:mode="connect-four",accountId}:{
 
  const discardSave=()=>{
   if(!storageAvailable)return false;
-  const result=updateLocalSave(window.localStorage,key,expected.current,null);
+  let result:ReturnType<typeof updateLocalSave>;
+  try{result=updateLocalSave(window.localStorage,key,expected.current,null);}catch{result="unavailable";}
   if(result==="saved"){expected.current=null;setOffer(null);setSavedAt(null);return true;}
   setStorageAvailable(false);setNotice(result==="conflict"?"Another tab changed the saved match. It has not been deleted.":"Could not delete the saved match. Check device storage settings.");
   return false;
@@ -92,7 +94,7 @@ export function LocalTacticalArena({initialMode:mode="connect-four",accountId}:{
   try{
    if(window.localStorage.getItem(key)!==expected.current){setOffer(null);setStorageAvailable(false);setNotice("The saved match has changed. Reopen this game to view the latest checkpoint.");return;}
   }catch{setStorageAvailable(false);setNotice("The saved match could not be read.");return;}
-  if(Date.now()-offer.savedAt>=7*24*60*60*1000){setOffer(null);setNotice("The saved match expired. Start a new match.");return;}
+  if(Date.now()-offer.savedAt>=LOCAL_SAVE_TTL_MS){setOffer(null);setNotice("The saved match expired. Start a new match.");return;}
   setSession(offer.session);setNames([...offer.session.snapshot.names]);setSport(offer.session.snapshot.sportId);setOffer(null);setSave(true);setConfirm(null);
  };
  const end=()=>{
@@ -117,7 +119,7 @@ export function LocalTacticalArena({initialMode:mode="connect-four",accountId}:{
    else if(session&&expected.current!==null)setConfirm("disable");
    else setSave(false);
   }}/><Save className="size-4 shrink-0 text-primary" aria-hidden/>Save this match on this device</label>
-  <p className="text-xs text-muted-foreground">Optional. Player names, completed moves and series results stay in this browser for up to seven days of inactivity. No answer text, account XP or online result is stored. A selected but unanswered question is not restored.</p>
+  <p className="text-xs text-muted-foreground">Optional. Player names, completed moves and series results are saved in this browser only. You can resume for seven days after the last checkpoint; delete the save or clear browser storage to remove the data. No answer text, account XP or online result is stored. An unanswered question is not restored.</p>
   {save&&savedAt!==null&&session&&<p role="status" className="text-xs text-primary">Checkpoint saved · {new Date(savedAt).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</p>}
  </div>;
 
@@ -163,7 +165,7 @@ export function LocalTacticalArena({initialMode:mode="connect-four",accountId}:{
    <div className="flex flex-wrap gap-2"><Button variant="destructive" onClick={()=>{
     if(confirm==="end"){end();return;}
     if(confirm==="discard"){if(discardSave()){setOffer(null);setSave(false);}}
-    else if(confirm==="disable"){if(discardSave())setSave(false);}
+    else if(confirm==="disable"){discardSave();setSave(false);}
     setConfirm(null);
    }}>Confirm</Button><Button variant="outline" onClick={()=>setConfirm(null)}>Keep match</Button></div>
   </div>}
