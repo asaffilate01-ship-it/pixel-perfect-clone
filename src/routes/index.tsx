@@ -1,3 +1,4 @@
+import {LocalPracticeResume} from "@/components/game/LocalPracticeResume";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -122,6 +123,7 @@ function Home() {
         <GridDisplay />
       </section>
 
+      {!authLoading&&<LocalPracticeResume key={user?.id??"guest"} accountId={user?.id}/>}
       {user && !authLoading && <><ResumePlay key={user.id} userId={user.id} /><ArcadeProgress key={"mission-"+user.id} userId={user.id} compact /></>}
 
       <nav aria-label="Choose how to play" className="play-lanes">

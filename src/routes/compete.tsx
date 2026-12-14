@@ -1,3 +1,4 @@
+import {LocalPracticeResume} from "@/components/game/LocalPracticeResume";
 import {QuickGameGuide} from "@/components/game/QuickGameGuide";
 import { PrivateTacticalArena } from "@/components/game/PrivateTacticalArena";
 import { GroupRaceArena } from "@/components/game/GroupRaceArena";
@@ -154,6 +155,7 @@ function CompeteSession() {
       </div>
       <div className="mt-3 flex flex-wrap gap-2"><a href="#group-race" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Group games</a><a href="#private-tactical" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Head-to-head</a><a href="#private-connections" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Friends &amp; rivals</a><a href="#private-clubs" className="min-h-11 inline-flex items-center rounded-full border border-border px-4 text-sm font-semibold">Clubs &amp; leagues</a></div>
       <QuickGameGuide game="private-arena"/>
+      {!authLoading&&<LocalPracticeResume key={user?.id??"guest"} accountId={user?.id}/>}
       <GroupRaceArena />
       <PrivateTacticalArena />
       <PrivateConnections />

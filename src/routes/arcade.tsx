@@ -1,3 +1,4 @@
+import {LocalPracticeResume} from "@/components/game/LocalPracticeResume";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -177,6 +178,7 @@ function ArcadeCatalogue() {
         <Link to="/compete" className="play-lane"><Users/><span><strong>Private tactical arena</strong><small>Check secure-room availability</small></span><ArrowRight/></Link>
         <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
       </nav>
+      {!authLoading&&!offlineOnly&&<LocalPracticeResume key={user?.id??"guest"} accountId={user?.id}/>}
       {user && !authLoading && !offlineOnly && <ArcadeProgress key={user.id} userId={user.id} compact />}
       <TopAdBanner placement="arcade" />
       <SideAdRail placement="arcade" />
