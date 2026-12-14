@@ -65,10 +65,11 @@ export function advanceComparison(s:ComparisonSession,t:ComparisonStamp):Compari
 export function replayComparison(raw:unknown):ComparisonSession|null{
  if(!record(raw)||!exact(raw,["version","id","difficulty","source","pairs","events"])||raw["version"]!==1||!idOk(raw["id"])||!Array.isArray(raw["events"])||raw["events"].length>30||
  typeof raw["difficulty"]!=="number"||(raw["source"]!=="bundled"&&raw["source"]!=="catalogue"))return null;
- let s=createComparisonSession(raw["id"],raw["difficulty"],raw["source"],raw["pairs"]);if(!s)return null;
+ const initial=createComparisonSession(raw["id"],raw["difficulty"],raw["source"],raw["pairs"]);if(!initial)return null;
+ let s:ComparisonSession=initial;
  for(const v of raw["events"]){
   if(!record(v))return null;
-  let next=s;
+  let next:ComparisonSession=s;
   if(v["kind"]==="guess"&&exact(v,["kind","guess"])&&guessOk(v["guess"]))next=chooseComparison(s,comparisonStamp(s),v["guess"]);
   else if(v["kind"]==="next"&&exact(v,["kind"]))next=advanceComparison(s,comparisonStamp(s));
   if(next===s)return null;s=next;
