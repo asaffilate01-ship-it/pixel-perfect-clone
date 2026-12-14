@@ -19,8 +19,10 @@ export function pickCpuAnswer(
   answers: Record<number, string[]>,
   tactical: boolean,
 ): { cell: number; athlete: string } | null {
+  if(owners.length!==9||owners.some(owner=>owner!==undefined&&owner!=="p1"&&owner!=="p2"))return null;
   const candidates = owners.flatMap((owner, cell) => {
-    const athlete = answers[cell]?.find((name) => name.trim().length > 0);
+    const pool=answers[cell];
+    const athlete=Array.isArray(pool)?pool.find(name=>typeof name==="string"&&name.trim().length>0&&name.length<=120):undefined;
     return !owner && athlete ? [{ cell, athlete }] : [];
   });
   if (!candidates.length) return null;

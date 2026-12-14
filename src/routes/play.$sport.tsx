@@ -422,7 +422,7 @@ function PlaySession() {
             {mode === "endless" && <InfinityIcon className="size-3" />}
             {mode === "cpu" && <Cpu className="size-3" />}
             {mode === "pass" && <Smartphone className="size-3" />}
-            {modeLabel} · {difficulty.multiplier}× points
+            {modeLabel}{battle?" · friendly match":` · ${difficulty.multiplier}× points`}
           </p>
           <h1 className="mt-2 text-4xl">{grid.sport.name} grid</h1>
           <Link
@@ -539,7 +539,7 @@ function PlaySession() {
                     <button
                       key={index}
                       type="button"
-                      aria-label={`Square ${index + 1}: ${rowLabel} × ${grid.cols[c]}. ${cell.status === "empty" ? "Open" : cell.athlete ?? cell.guess}`}
+                      aria-label={`Square ${index + 1}: ${rowLabel} × ${grid.cols[c]}. ${cell.status === "empty" ? "Open" : cell.athlete ?? cell.guess}${owner?owner==="p1"?" · Player 1 claimed":" · Player 2 claimed":""}`}
                       aria-describedby={search.square === index + 1 && search.grid === grid.id ? "reported-square" : undefined}
                       disabled={locked}
                       onClick={() => {
@@ -570,6 +570,7 @@ function PlaySession() {
                                   } as React.CSSProperties)
                             }
                           />
+                          {battle&&owner&&<span className="text-[0.62rem] font-bold text-white">{owner==="p1"?"P1":"P2"}</span>}
                           <span className="mt-0.5 line-clamp-2 rounded-sm bg-black/40 px-1.5 py-0.5 text-xs font-semibold text-white">
                             {cell.athlete ?? cell.guess}
                           </span>

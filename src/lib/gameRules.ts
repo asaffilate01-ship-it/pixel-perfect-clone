@@ -15,9 +15,9 @@ export const GAME_RULES: Record<string, GameRule> = {
       "Choose Football, Cricket or NBA and a difficulty.",
       "Choose a square and name an athlete who meets both criteria.",
       "A correct answer claims that square. A wrong answer or pass gives the opponent the turn.",
-      "A full board without a line is a draw."
+      "A full board without a line, or twelve consecutive turns without a claimed square, is a draw."
     ],
-    "scoring": "Board line wins. Difficulty affects question points; practice matches are not global ranked results."
+    "scoring": "Board line wins. The starting grid uses its published questions; the selected level changes CPU tactics and fresh-grid generation. Practice battles are not global ranked results."
   },
   "connect-four": {
     "name": "Connect Four",
