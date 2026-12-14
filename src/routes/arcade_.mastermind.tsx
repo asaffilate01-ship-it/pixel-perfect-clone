@@ -1,3 +1,4 @@
+import {parseGameRoomSearch} from "@/lib/gridSessionSafety";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,11 +22,10 @@ import { RoomQuickChat } from "@/components/game/RoomQuickChat";
 import { ConnectionBanner, PresenceDot } from "@/components/game/RoomPresence";
 import { useArcadePresence } from "@/hooks/useArcadePresence";
 
-type Search = { room?: string };
+type Search = { room?: string; invalidRoom?: true };
 
 export const Route = createFileRoute("/arcade_/mastermind")({
-  validateSearch: (raw: Record<string, unknown>): Search =>
-    typeof raw["room"] === "string" && raw["room"] ? { room: raw["room"] } : {},
+  validateSearch: (raw: Record<string, unknown>): Search => parseGameRoomSearch(raw),
   head: () => ({
     meta: [
       { title: "Sports Mastermind — Fanzeno Arcade" },
@@ -56,7 +56,8 @@ type P = {
 };
 
 function MastermindPage() {
-  const {room}=Route.useSearch();const {user,loading}=useAuth();
+  const {room,invalidRoom}=Route.useSearch();const {user,loading}=useAuth();const navigate=useNavigate();
+  if(invalidRoom)return <Shell onBack={()=>void navigate({to:"/arcade/rooms"})}><p role="alert" className="panel mt-6 p-4">This room link is invalid. Open a room from the lobby.</p><Button asChild className="mt-4"><Link to="/arcade/rooms">Open rooms</Link></Button></Shell>;
   return <MastermindSession key={`${room??"local"}:${loading?"checking":user?.id??"guest"}`}/>;
 }
 function MastermindSession() {

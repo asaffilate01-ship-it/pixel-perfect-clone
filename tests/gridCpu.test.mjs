@@ -29,3 +29,10 @@ test("all difficulties require a real answer on an unclaimed square", () => {
     });
   }
 });
+
+test("malformed answer pools and board shapes cannot produce a CPU move",()=>{
+ assert.equal(pickCpuAnswer([], {0:["Valid"]},true),null);
+ const board=Array(9).fill(undefined);
+ assert.equal(pickCpuAnswer(board,{0:[null,42," ","x".repeat(121)],1:"not a list"},true),null);
+ assert.deepEqual(pickCpuAnswer(board,{3:[null," Valid athlete "]},true),{cell:3,athlete:" Valid athlete "});
+});

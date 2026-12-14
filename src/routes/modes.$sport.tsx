@@ -1,4 +1,6 @@
 import {QuickGameGuide} from "@/components/game/QuickGameGuide";
+import {isGridSport} from "@/lib/playerJourney";
+import {useAuth} from "@/hooks/useAuth";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { ChevronRight, Cpu, Infinity as InfinityIcon, Shuffle, Smartphone, UserPlus } from "lucide-react";
@@ -28,6 +30,8 @@ function ModesPage() {
   const [level, setLevel] = useState<DifficultyLevel>(2);
   const name = sport.charAt(0).toUpperCase() + sport.slice(1);
   const chosen = DIFFICULTIES.find((d) => d.level === level)!;
+  const {user}=useAuth();
+  if(!isGridSport(sport))return <main className="mx-auto max-w-xl p-5"><h1 className="text-3xl">Grid battle unavailable for this sport</h1><p className="mt-3 text-sm">Choose Football, Cricket or NBA for grid battles, or browse other arcade games.</p><Button asChild className="mt-4"><Link to="/">Choose sport</Link></Button><Button asChild variant="outline" className="ml-2 mt-4"><Link to="/arcade">Other games</Link></Button></main>;
 
   const local = (mode: "pass" | "cpu") =>
     navigate({ to: "/play/$sport", params: { sport }, search: { mode, difficulty: level } });
@@ -57,14 +61,13 @@ function ModesPage() {
             >
               <span className="block font-display text-lg tracking-wide">{d.label}</span>
               <span className="block text-[0.6rem] font-bold uppercase tracking-[0.12em] opacity-80">
-                {d.multiplier}× points
+                {d.range} question band
               </span>
             </button>
           ))}
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
-          Correct answers earn 100 base points × {chosen.multiplier} on {chosen.label}. Difficulty changes the
-          grid pool; against the CPU it also changes its speed and tactical strength.
+          Grid battles start on the published daily grid. The selected level controls CPU speed and tactics. {user?"You can generate a fresh verified question grid at this level from the match screen.":"Sign in if you want to generate a fresh question grid."} Battle results are decided by the claimed line, not ranked points.
         </p>
       </section>
 
@@ -78,7 +81,7 @@ function ModesPage() {
         <ModeRow
           icon={<Cpu className="size-5 text-primary" />}
           title="Solo vs Computer"
-          sub={`Play the Fanzeno CPU at ${chosen.label} level.`}
+          sub={`Play the Fanzeno CPU at ${chosen.label} strength.`}
           onClick={() => void local("cpu")}
         />
         <ModeRow

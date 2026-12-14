@@ -1,3 +1,4 @@
+import {parseGameRoomSearch} from "@/lib/gridSessionSafety";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -39,12 +40,12 @@ import { ConnectionBanner, PresenceDot } from "@/components/game/RoomPresence";
 import { useArcadePresence } from "@/hooks/useArcadePresence";
 
 type Game = "ludo" | "snakes";
-type Search = { game: Game; room?: string };
+type Search = { game: Game; room?: string; invalidRoom?: true };
 
 export const Route = createFileRoute("/arcade_/quiz-race")({
   validateSearch: (raw: Record<string, unknown>): Search => ({
     game: raw["game"] === "snakes" ? "snakes" : "ludo",
-    ...(typeof raw["room"] === "string" && raw["room"] ? { room: raw["room"] } : {}),
+    ...parseGameRoomSearch(raw),
   }),
   head: ({ match }) => {
     const snakes = match.search.game === "snakes";
@@ -97,8 +98,9 @@ const TOKEN_COLORS = [
 ];
 
 function QuizRacePage() {
-  const { game, room } = Route.useSearch();
-  const {user, loading} = useAuth();
+  const { game, room, invalidRoom } = Route.useSearch();
+  const {user, loading} = useAuth();const navigate=useNavigate();
+  if(invalidRoom)return <Shell title={game==="ludo"?"Quiz Ludo":"Snakes & Ladders"} onBack={()=>void navigate({to:"/arcade/rooms"})}><p role="alert" className="panel mt-6 p-4">This room link is invalid. Open a room from the lobby.</p><Button asChild className="mt-4"><Link to="/arcade/rooms">Open rooms</Link></Button></Shell>;
   return <QuizRaceSession key={`${game}:${room??"local"}:${loading?"checking":user?.id??"guest"}`} />;
 }
 
