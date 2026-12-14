@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {canSetupDart,legalDoubleCheckout,resolveDartVisit,createBoardActionGate,resolveConnection,type DartChoice} from "@/lib/boardPlaySafety";
 import {
   Award,
   BarChart3,
@@ -259,6 +260,8 @@ function BoardSession() {
   const questionReady=!authLoading&&!!sportId&&!sportsQuery.isError&&(!!user||!bankQuery.isError);
   const [gameEpoch,setGameEpoch]=useState(0);
   const [confirmReset,setConfirmReset]=useState(false);
+  const actionGate=useRef(createBoardActionGate());
+  const connectionGate=useRef<string|null>(null);
   const [difficulty, setDifficulty] = useState(2);
   const [lastBed, setLastBed] = useState<DartboardHighlight | null>(null);
   const [dartThrow, setDartThrow] = useState(0);
@@ -342,8 +345,17 @@ function BoardSession() {
                 ? `${cardWins}/10 cards`
                 : `${mine.length}/16`;
 
+  const questionKey=gameEpoch+":"+round;
+  const selectTarget=(next:number)=>{
+    if(finished||!questionReady||target!==null||!actionGate.current.select(questionKey,next))return false;
+    setTarget(next);return true;
+  };
+  const cancelQuestion=()=>{
+    if(target===null||!actionGate.current.cancel(questionKey))return;
+    setTarget(null);setCheckout(false);setSetupDart(false);setGameEpoch(v=>v+1);setFeedback("Question selection cancelled. No local move was awarded.");
+  };
   const resolve = (o: QuestionOutcome) => {
-    if (target === null) return;
+    if (target === null || finished || !actionGate.current.resolve(questionKey,target)) return;
     const correct = o.correct;
     if (mode === "territory") (correct ? setMine : setRival)((v) => [...v, target]);
     if (mode === "bingo" && correct) setMine((v) => [...v, target]);
@@ -356,51 +368,21 @@ function BoardSession() {
       if (correct) setCardWins((value) => Math.min(10, value + 1));
       else setLives((value) => Math.max(0, value - 1));
     }
-    if (mode === "501") {
-      const value = checkout ? remaining : setupDart ? 1 : (DART_SCORES[target] ?? 25);
-      if (correct) {
-        const hit = checkout
-          ? ({ segment: remaining === 50 ? 50 : remaining / 2, ring: remaining === 50 ? "bull" : "double" } as DartboardHighlight)
-          : setupDart ? ({ segment: 1, ring: "single" } as DartboardHighlight) : (DART_BEDS[target] ?? null);
-        setLastBed(hit);
-        setDartThrow((value) => value + 1);
-      } else {
-        setLastBed(null);
-      }
-      const projected = remaining - (correct ? value : 0);
-      const bust = correct && (projected < 0 || projected === 1 || (projected === 0 && !checkout));
-      const lastQuestion = visitQuestion === 2;
-
-      if (correct && checkout) {
-        setRemaining(0);
-        setVisitScore((score) => score + value);
-        setFeedback(value === 50 ? "Checkout! Bullseye — game won." : `Checkout! Double ${value / 2} — game won.`);
-      } else if (bust) {
-        setRemaining(visitStart);
-        setVisitScore(0);
-        setVisitQuestion(0);
-        setFeedback(
-          `Bust — the visit returns to ${visitStart}. You must leave zero and finish on a double.`,
-        );
-      } else {
-        const nextRemaining = correct ? projected : remaining;
-        const nextVisitScore = visitScore + (correct ? value : 0);
-        setRemaining(nextRemaining);
-        if (lastQuestion) {
-          setFeedback(`Visit complete · ${nextVisitScore} scored · ${nextRemaining} remaining.`);
-          setVisitStart(nextRemaining);
-          setVisitScore(0);
-          setVisitQuestion(0);
-        } else {
-          setVisitScore(nextVisitScore);
-          setVisitQuestion((question) => question + 1);
-          setFeedback(
-            correct ? `Correct · ${value} scored.` : "Miss · no score for this question.",
-          );
-        }
-      }
-      setCheckout(false);
-      setSetupDart(false);
+    if(mode==="501"){
+      const choice:DartChoice=checkout?{kind:"checkout"}:setupDart?{kind:"setup"}:{kind:"score",value:DART_SCORES[target]??25};
+      const result=resolveDartVisit({remaining,visitStart,visitQuestion,visitScore},choice,correct);
+      if(result){
+        const next=result.state;setRemaining(next.remaining);setVisitStart(next.visitStart);setVisitQuestion(next.visitQuestion);setVisitScore(next.visitScore);
+        if(correct){
+          const hit=checkout?({segment:remaining===50?50:remaining/2,ring:remaining===50?"bull":"double"} as DartboardHighlight):setupDart?({segment:1,ring:"single"} as DartboardHighlight):DART_BEDS[target]??null;
+          setLastBed(hit);setDartThrow(v=>v+1);
+        }else setLastBed(null);
+        setFeedback(result.kind==="checkout"?remaining===50?"Checkout! Bullseye — game won.":"Checkout! Double "+remaining/2+" — game won.":
+         result.kind==="bust"?"Bust — the visit returns to "+visitStart+". Finish exactly on a double.":
+         result.visitEnded?"Visit complete · "+(visitScore+result.value)+" scored · "+next.remaining+" remaining.":
+         result.kind==="miss"?"Miss · no score for this question.":"Correct · "+result.value+" scored.");
+      }else setFeedback("This dart could not be resolved. Choose a valid dart.");
+      setCheckout(false);setSetupDart(false);
     }
     if (!correct) setMisses((m) => m + 1);
     if (mode !== "501") {
@@ -414,18 +396,15 @@ function BoardSession() {
     setRound((r) => r + 1);
   };
 
-  const checkConnection = () => {
-    if (selected.length !== 4) return;
-    if (misses >= 4 || solved.length === 4) return;
-    const group = connectionGroups.find((g) => g.items.every((x) => selected.includes(x)));
-    if (group && !solved.includes(group.label)) {
-      setSolved((v) => [...v, group.label]);
-      setFeedback(`Connected: ${group.label}`);
-    } else {
-      setMisses((m) => m + 1);
-      const oneAway = connectionGroups.some((g) => g.items.filter((item) => selected.includes(item)).length === 3);
-      setFeedback(oneAway ? "One away! Three of those terms share a connection." : "Those four do not form a complete group.");
-    }
+  const checkConnection=()=>{
+    if(finished)return;
+    const key=gameEpoch+":"+solved.length+":"+misses+":"+[...selected].sort().join("|");
+    if(connectionGate.current===key)return;
+    const outcome=resolveConnection(connectionGroups,selected,solved);
+    if(!outcome)return;
+    connectionGate.current=key;
+    if(outcome.kind==="correct"){setSolved(v=>[...v,outcome.label]);setFeedback("Connected: "+outcome.label);}
+    else{setMisses(v=>v+1);setFeedback(outcome.kind==="one-away"?"One away! Three terms share a connection.":"Those four do not form a complete group.");}
     setSelected([]);
   };
   const allConnections = useMemo(
@@ -437,6 +416,7 @@ function BoardSession() {
   );
 
   const reset = () => {
+    actionGate.current.reset();connectionGate.current=null;
     setGameEpoch(v=>v+1);
     setConfirmReset(false);
     setLastBed(null);
@@ -516,7 +496,7 @@ function BoardSession() {
       </div>
 
       <QuickGameGuide game={c.slug}/>
-      {mode!=="connections"&&<div className="panel mt-4 p-4 space-y-2"><label className="block text-sm font-semibold">Question sport<select className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3" value={sportId??""} disabled={target!==null} onChange={e=>setChosenSport(e.target.value)}>{playableSports.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><p className="text-xs text-muted-foreground">{user?"Signed-in questions use the exact sport and difficulty.":"Guest practice uses human-checked sport criteria; difficulty is not independently calibrated."}</p>{!questionReady&&<p role="status" className="text-sm">{sportsQuery.isPending||bankQuery.isPending||authLoading?"Loading available questions…":"No eligible sport questions loaded."} <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry catalogue</button></p>}{confirmReset?<div className="flex flex-wrap gap-2"><Button variant="destructive" onClick={reset}>Confirm reset</Button><Button variant="outline" onClick={()=>setConfirmReset(false)}>Keep playing</Button></div>:<Button variant="outline" onClick={()=>target!==null?setConfirmReset(true):reset()}>Reset practice</Button>}</div>}
+      {mode!=="connections"&&<div className="panel mt-4 p-4 space-y-2"><label className="block text-sm font-semibold">Question sport<select className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3" value={sportId??""} disabled={target!==null} onChange={e=>setChosenSport(e.target.value)}>{playableSports.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><p className="text-xs text-muted-foreground">{user?"Signed-in questions use the exact sport and difficulty.":"Guest practice uses human-checked sport criteria; difficulty is not independently calibrated."}</p>{!questionReady&&<p role="status" className="text-sm">{sportsQuery.isPending||bankQuery.isPending||authLoading?"Loading available questions…":"No eligible sport questions loaded."} <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry catalogue</button></p>}{confirmReset?<div className="flex flex-wrap gap-2"><Button variant="destructive" onClick={reset}>Confirm reset</Button><Button variant="outline" onClick={()=>setConfirmReset(false)}>Keep playing</Button></div>:<Button variant="outline" onClick={()=>target!==null||round>0?setConfirmReset(true):reset()}>Reset practice</Button>}</div>}
       <div
         className={`game-panel relative mt-5 flex items-center justify-between gap-4 p-4 border-t-4 ${c.accent.replace("text-", "border-")}`}
       >
@@ -548,6 +528,7 @@ function BoardSession() {
               <Chip
                 key={d.level}
                 on={difficulty === d.level}
+                disabled={target!==null||finished}
                 onClick={() => target === null && setDifficulty(d.level)}
               >
                 {d.label}
@@ -586,9 +567,8 @@ function BoardSession() {
                           : "Out of lives"
                         : won ? "All four connected" : "Four misses · try another puzzle"}
           </p>
-          <p className="mt-2 text-xs text-muted-foreground">
-            {round} question{round === 1 ? "" : "s"} · {misses} miss{misses === 1 ? "" : "es"}
-          </p>
+          <p className="mt-2 text-xs text-muted-foreground">{mode==="connections"?`${solved.length}/4 groups solved`:`${round} question${round===1?"":"s"}`} · {misses} miss{misses===1?"":"es"}</p>
+          {mode==="connections"&&<div className="mt-4 grid gap-2 text-left">{connectionGroups.map(g=><div key={g.label} className="rounded-lg border border-border p-3"><p className="text-sm font-semibold">{g.label}</p><p className="mt-1 text-xs text-muted-foreground">{g.items.join(" · ")}</p></div>)}</div>}
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <Button onClick={reset} className="font-bold uppercase tracking-[0.14em]">
               <RotateCcw className="size-4" /> Play again
@@ -619,7 +599,7 @@ function BoardSession() {
                         key={i}
                         type="button"
                         disabled={own || theirs || target !== null || !questionReady}
-                        onClick={() => setTarget(i)}
+                        onClick={() => selectTarget(i)}
                         aria-label={`Zone ${i + 1}${own ? ", yours" : theirs ? ", rival" : ""}`}
                         className={`game-tile !bg-transparent !border-white/10 ${
                           target === i && !own && !theirs
@@ -714,15 +694,14 @@ function BoardSession() {
                   </span>
                 </div>
               </div>
-              {((remaining <= 40 && remaining % 2 === 0) || remaining === 50) ? (
+              {legalDoubleCheckout(remaining) ? (
                 <div className="mt-4 grid gap-2 sm:grid-cols-2">
                   <Button
                     variant="outline"
                     disabled={target !== null || !questionReady}
                     onClick={() => {
-                      setCheckout(false);
-                      setSetupDart(false);
-                      setTarget(difficulty - 1);
+                      if(!selectTarget(difficulty-1))return;
+                      setCheckout(false);setSetupDart(false);
                     }}
                   >
                     Score {DART_SCORES[difficulty - 1]}
@@ -730,41 +709,28 @@ function BoardSession() {
                   <Button
                     disabled={target !== null || !questionReady}
                     onClick={() => {
-                      setCheckout(true);
-                      setSetupDart(false);
-                      setTarget(difficulty - 1);
+                      if(!selectTarget(difficulty-1))return;
+                      setCheckout(true);setSetupDart(false);
                     }}
                     className="bg-gold text-background hover:bg-gold/90"
                   >
                     {remaining === 50 ? "Checkout · Bullseye 50" : `Checkout · Double ${remaining / 2}`}
                   </Button>
                 </div>
-              ) : remaining < 25 && remaining % 2 === 1 ? (
-                <Button
-                  className="mt-4 w-full font-bold uppercase tracking-[0.14em]"
-                  disabled={target !== null || !questionReady}
-                  onClick={() => {
-                    setCheckout(false);
-                    setSetupDart(true);
-                    setTarget(difficulty - 1);
-                  }}
-                >
-                  Setup dart · Single 1 · leave {remaining - 1} for a double
-                </Button>
               ) : (
                 <Button
                   className="mt-4 w-full font-bold uppercase tracking-[0.14em]"
                   disabled={target !== null || !questionReady}
                   onClick={() => {
-                    setCheckout(false);
-                    setSetupDart(false);
-                    setTarget(difficulty - 1);
+                    if(!selectTarget(difficulty-1))return;
+                    setCheckout(false);setSetupDart(false);
                   }}
                 >
                   Start {DIFFICULTIES[difficulty - 1]?.label} question ·{" "}
                   {DART_SCORES[difficulty - 1]} points
                 </Button>
               )}
+              {canSetupDart(remaining)&&<Button variant="outline" className="mt-3 min-h-11 w-full" disabled={target!==null||!questionReady} onClick={()=>{if(selectTarget(difficulty-1)){setCheckout(false);setSetupDart(true);}}}>Setup dart · Single 1 · leave {remaining-1}</Button>}
               <p className="mt-3 text-xs text-muted-foreground">
                 A visit is three questions. A bust restores the score at the start of the visit.
                 Exact zero must be checked out on a double.
@@ -840,7 +806,7 @@ function BoardSession() {
                         key={x.name}
                         type="button"
                         disabled={signed || target !== null || !questionReady}
-                        onClick={() => setTarget(i)}
+                        onClick={() => selectTarget(i)}
                         className={`card-holder flex w-full items-center gap-3 p-3 text-left transition-all ${signed ? "card-slide-in border-gold/60 bg-gold/10" : target === i ? "border-gold shadow-gold/20 shadow-lg" : "hover:border-gold/60"}`}
                       >
                         <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-gold/12">
@@ -907,7 +873,7 @@ function BoardSession() {
                             key={label}
                             type="button"
                             disabled={own || target !== null || !questionReady}
-                            onClick={() => setTarget(i)}
+                            onClick={() => selectTarget(i)}
                             aria-pressed={target === i}
                             className={`bingo-cell flex aspect-square flex-col items-center justify-center gap-1.5 px-1 text-center text-[0.6rem] font-bold uppercase leading-tight tracking-wide transition-transform enabled:hover:-translate-y-0.5 disabled:cursor-default ${
                               target === i ? "ring-2 ring-gold" : ""
@@ -973,7 +939,7 @@ function BoardSession() {
               <Button
                 className="relative mt-5 w-full font-bold uppercase tracking-[0.14em]"
                 disabled={target !== null || !questionReady}
-                onClick={() => setTarget(round)}
+                onClick={() => selectTarget(round)}
               >
                 <Zap className="size-4" /> Answer for level {towerLevel + 1}
               </Button>
@@ -1024,7 +990,7 @@ function BoardSession() {
               <Button
                 className="relative mt-5 w-full font-bold uppercase tracking-[0.14em]"
                 disabled={target !== null || !questionReady}
-                onClick={() => setTarget(round)}
+                onClick={() => selectTarget(round)}
               >
                 <Target className="size-4" /> Challenge next card
               </Button>
@@ -1038,7 +1004,7 @@ function BoardSession() {
           )}
 
           {target !== null && mode !== "connections" && (
-            <QuestionCard
+            <><QuestionCard
               modeSlug={
                 mode === "501"
                   ? "sports-501"
@@ -1074,6 +1040,7 @@ function BoardSession() {
                           : `Square · ${BINGO[target]}`
               }
             />
+            <Button variant="outline" className="mt-3 min-h-11 w-full" onClick={cancelQuestion}>Cancel selection · choose another question</Button></>
           )}
         </>
       )}
