@@ -42,7 +42,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "Capture rival tokens only on unprotected shared-track squares. Misses and passes earn zero movement.",
       "Existing online arcade rooms use a single-counter variant. The gated private race arena supports full-token cross-device play."
     ],
-    "scoring": "First to bring all four local tokens home wins. Local play earns no account XP. Existing Pro membership is required to host Ludo."
+    "scoring": "First to bring all four local tokens home wins. A local race draws at 600 completed turns; optional device saves retain earned token moves. Local play earns no account XP. Existing Pro membership is required to host Ludo."
   },
   "quiz-snakes-ladders": {
     "name": "Quiz Snakes & Ladders",
@@ -54,7 +54,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "Ladders lift you up; snakes take you down. Misses and passes move zero.",
       "In local practice, a first-attempt six grants another turn unless the game ends."
     ],
-    "scoring": "First to 100 wins. Local play earns no account XP; online questions are server-checked when available."
+    "scoring": "First to 100 wins. A local race draws at 600 completed turns; optional device saves retain the board. Local play earns no account XP; online questions are server-checked when available."
   },
   "sports-mastermind": {
     "name": "Sports Mastermind",

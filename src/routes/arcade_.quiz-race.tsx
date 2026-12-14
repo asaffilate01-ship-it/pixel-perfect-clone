@@ -556,8 +556,7 @@ function QuizRaceSession() {
 
       {(
         <div
-          className="mt-3 grid gap-2"
-          style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
+          className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
         >
           {list.slice(0,n).map((p, i) => (
             <div
@@ -569,7 +568,7 @@ function QuizRaceSession() {
               </div>
               <span className="min-w-0">
                 <span
-                  className={`block truncate text-[0.58rem] font-black uppercase tracking-[0.12em] ${SEAT_TEXT[(p.seat??i) % 4]}`}
+                  className={`block break-words text-xs font-semibold ${SEAT_TEXT[(p.seat??i) % 4]}`}
                 >
                   {p.name} {p.userId && <PresenceDot status={presence.byUser.get(p.userId)} />}
                 </span>
