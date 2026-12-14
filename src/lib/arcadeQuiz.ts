@@ -22,24 +22,7 @@ export async function fetchClueBank(): Promise<ClueBank> {
 /** Exact-sport, human-checked practice prompt. Empty string means unavailable. */
 export const pickPrompt=createPracticePromptPicker();
 
-export const DIFFICULTY_RULES = {
-  1: { label: "Easy", basePoints: 100, turnSeconds: 45 },
-  2: { label: "Medium", basePoints: 200, turnSeconds: 35 },
-  3: { label: "Hard", basePoints: 350, turnSeconds: 30 },
-  4: { label: "Expert", basePoints: 550, turnSeconds: 25 },
-} as const;
-
-export function scoreQuestion(
-  difficulty: number,
-  streak = 0,
-  usedClue = false,
-  passed = false,
-): number {
-  if (passed) return 0;
-  const rule = DIFFICULTY_RULES[difficulty as keyof typeof DIFFICULTY_RULES] ?? DIFFICULTY_RULES[2];
-  const clueMultiplier = usedClue ? 0.6 : 1;
-  return Math.round((rule.basePoints + Math.max(0, streak) * 15) * clueMultiplier);
-}
+export {DIFFICULTY_RULES,scoreQuestion} from "./arcadeScoring.ts";
 
 export const SEAT_COLORS = ["bg-primary", "bg-gold", "bg-chart-3", "bg-chart-4"] as const;
 export const SEAT_TEXT = ["text-primary", "text-gold", "text-chart-3", "text-chart-4"] as const;

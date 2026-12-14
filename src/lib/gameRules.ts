@@ -78,7 +78,8 @@ export const GAME_RULES: Record<string, GameRule> = {
       "Read the common statistic and the first athlete's value.",
       "Choose Higher, Same or Lower for the second athlete.",
       "The value is revealed; continue to the next comparison.",
-      "Three mistakes or the end of the comparison set finishes the run."
+      "Three mistakes or the end of the comparison set finishes the run.",
+      "Optional device checkpoints preserve the exact comparison set, including the last revealed answer."
     ],
     "scoring": "Correct choices build a streak; question difficulty and consecutive correct choices affect local points."
   },

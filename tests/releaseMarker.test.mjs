@@ -8,7 +8,7 @@ import {
 
 test("release marker is read from this exact checked-out app source", () => {
   const source = fs.readFileSync(new URL("../src/routes/__root.tsx", import.meta.url), "utf8");
-  assert.equal(extractFanzenoReleaseMarker(source), "2026-12-14-mastermind-resume");
+  assert.equal(extractFanzenoReleaseMarker(source), "2026-12-14-comparison-resume");
 });
 
 test("missing marker fails closed instead of accepting an older site", () => {
