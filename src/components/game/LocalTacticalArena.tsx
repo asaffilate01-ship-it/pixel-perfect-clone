@@ -49,7 +49,7 @@ export function LocalTacticalArena({initialMode:mode="connect-four",accountId}:{
   }catch{setStorageAvailable(false);setNotice("Device storage is unavailable. You can still play without saving.");}
   setStorageReady(true);
   const changed=(event:StorageEvent)=>{
-   if(event.storageArea===window.localStorage&&(event.key===key||event.key===null)&&event.newValue!==expected.current){
+   if((event.key===key||event.key===null)&&event.newValue!==expected.current){
     setSave(false);setStorageAvailable(false);setOffer(null);
     setNotice("A different tab changed this saved match. Your current game can continue, but saving is paused. Reopen this game to review the latest saved match.");
    }
@@ -139,6 +139,7 @@ export function LocalTacticalArena({initialMode:mode="connect-four",accountId}:{
    <label className="block text-sm">Sport<select value={selected} onChange={e=>setSport(e.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3">{sports.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
    {(sportsQuery.isPending||bankQuery.isPending)&&<p role="status" className="text-sm">Loading sport-specific practice questions…</p>}
    {catalogFailed||(!sportsQuery.isPending&&!bankQuery.isPending&&!sports.length)?<p role="alert" className="text-sm">Practice criteria unavailable. <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry catalogue</button> <a href="/practice/index.html" className="min-h-11 text-primary underline">Offline practice</a></p>:null}
+   {expected.current!==null&&!offer&&!session&&storageAvailable&&<Button variant="outline" onClick={()=>setConfirm("discard")}>Clear previous device checkpoint</Button>}
    {saveControl}<Button className="min-h-12 w-full sm:w-auto" disabled={!selected||catalogFailed} onClick={start}>Start same-device match</Button>
   </div>:game&&stamp&&<>
    <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl border border-border bg-surface p-3 text-center">
@@ -164,7 +165,7 @@ export function LocalTacticalArena({initialMode:mode="connect-four",accountId}:{
    <p className="text-sm">{confirm==="disable"?"Turn off saving and remove this device’s checkpoint? Your current match can continue.":confirm==="discard"?"Delete the saved match and its local series results?":"End this series and clear its saved match, if any?"}</p>
    <div className="flex flex-wrap gap-2"><Button variant="destructive" onClick={()=>{
     if(confirm==="end"){end();return;}
-    if(confirm==="discard"){if(discardSave()){setOffer(null);setSave(false);}}
+    if(confirm==="discard"){if(discardSave()){setOffer(null);setSave(false);setNotice("Saved device checkpoint removed.");}}
     else if(confirm==="disable"){discardSave();setSave(false);}
     setConfirm(null);
    }}>Confirm</Button><Button variant="outline" onClick={()=>setConfirm(null)}>Keep match</Button></div>
