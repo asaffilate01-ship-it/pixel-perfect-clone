@@ -2,7 +2,7 @@ import {parseGameRoomSearch} from "@/lib/gridSessionSafety";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import {createLocalRace,answerRace,chooseRaceToken,raceStamp,LOCAL_RACE_TURN_LIMIT,RACE_COLORS,type LocalRaceState,type RaceSeat} from "@/lib/localRaceSession";
+import {createLocalRace,answerRace,chooseRaceToken,raceStamp,confirmedRaceWinner,LOCAL_RACE_TURN_LIMIT,RACE_COLORS,type LocalRaceState,type RaceSeat} from "@/lib/localRaceSession";
 import {useLocalRaceCheckpoint} from "@/hooks/useLocalRaceCheckpoint";
 import {LudoBoard,SnakesBoard,type TokenStyle} from "@/components/game/RaceBoards";
 import { localLudoChoices } from "@/lib/localRaceRules";
@@ -278,11 +278,8 @@ function QuizRaceSession() {
     return ordered;
   }, [spaces, game]);
 
-  const winner = online
-    ? isArcadeRoomComplete(room?.status)
-      ? list.find(p=>game==="ludo"?p.position>=LUDO_HOME:p.position>=100)
-      : undefined
-    : localSession?.winner!==null&&localSession?.winner!==undefined?list[localSession.winner]:undefined;
+  const winningSeat=online?(isArcadeRoomComplete(room?.status)?confirmedRaceWinner(game,list):null):localSession?.winner??null;
+  const winner=winningSeat===null?undefined:list[winningSeat];
   const finished=online?isArcadeRoomComplete(room?.status):!!localSession?.finished;
   const localStamp=localSession?raceStamp(localSession):null;
   const canAsk=!!active?.sportId&&practiceSports.some(s=>s.id===active.sportId)&&!sportsQuery.isError&&!bankQuery.isError;
@@ -455,6 +452,7 @@ function QuizRaceSession() {
     );
   }
 
+  if(online&&finished&&(!user||authLoading||playersPending||playersError||roomError||!roomPlayers?.length))return <Shell title={title} onBack={reset}><div className="panel mt-6 space-y-3 p-4" role={playersError||roomError?"alert":"status"}><p>{!user&&!authLoading?"Sign in to view the room result.":authLoading||playersPending?"Loading the completed room result…":"The completed room result is unavailable. Retry to check the saved positions."}</p>{user&&!authLoading&&<Button variant="outline" onClick={()=>{void retryRoom();void retryPlayers();}}>Retry result</Button>}<Button asChild variant="ghost"><Link to="/arcade/rooms">Back to rooms</Link></Button></div></Shell>;
   if(finished){
    const idx=winner?list.indexOf(winner):-1;
    return <Shell title={title} onBack={reset}>

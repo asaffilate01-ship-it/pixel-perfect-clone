@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createLocalRace,raceStamp,answerRace,chooseRaceToken,replayLocalRace,encodeRaceSave,decodeRaceSave,localRaceSaveKey,LOCAL_RACE_TURN_LIMIT,RACE_COLORS} from "../src/lib/localRaceSession.ts";
+import {createLocalRace,raceStamp,answerRace,chooseRaceToken,replayLocalRace,confirmedRaceWinner,encodeRaceSave,decodeRaceSave,localRaceSaveKey,LOCAL_RACE_TURN_LIMIT,RACE_COLORS} from "../src/lib/localRaceSession.ts";
 import {LOCAL_SAVE_TTL_MS} from "../src/lib/localTacticalSeries.ts";
 const id="00000000-0000-4000-8000-000000000001",other="00000000-0000-4000-8000-000000000002",sport="00000000-0000-4000-8000-000000000003";
 const now=Date.parse("2026-12-14T15:11:00Z");
@@ -94,4 +94,10 @@ test("malformed saved actions, seat fields, expired and cross-mode saves fail cl
  assert.equal(decodeRaceSave(raw,"ludo",now-300001),null);
  assert.equal(decodeRaceSave("not json","ludo",now),null);
  assert.equal(new Set([localRaceSaveKey(undefined,"ludo"),localRaceSaveKey("a","ludo"),localRaceSaveKey("b","ludo"),localRaceSaveKey("a","snakes")]).size,4);
+});
+
+test("online finished race projection requires exactly one legal winner",()=>{
+ assert.equal(confirmedRaceWinner("ludo",[{position:57},{position:56}]),0);
+ assert.equal(confirmedRaceWinner("snakes",[{position:99},{position:100},{position:4}]),1);
+ for(const positions of [[],[100],[100,100],[90,99],[101,0],[100,-1],[100,1.5],[NaN,100]])assert.equal(confirmedRaceWinner("snakes",positions.map(position=>({position}))),null);
 });

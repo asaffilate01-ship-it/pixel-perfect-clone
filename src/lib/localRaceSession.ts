@@ -90,3 +90,13 @@ export function decodeRaceSave(raw:string|null,mode:LocalRaceMode,now:number):{s
   return session&&session.snapshot.mode===mode?{session,savedAt:data["savedAt"]}:null;
  }catch{return null;}
 }
+
+/** A legacy online room's finish screen is a display-only projection. Never
+ * infer a winner from incomplete, invalid or ambiguous position data. */
+export function confirmedRaceWinner(mode:LocalRaceMode,players:readonly {position:number}[]):number|null{
+ if(players.length<2||players.length>4)return null;
+ const finish=mode==="ludo"?LUDO_HOME:100;
+ if(players.some(p=>!Number.isInteger(p.position)||p.position<0||p.position>finish))return null;
+ const winners=players.flatMap((p,i)=>p.position===finish?[i]:[]);
+ return winners.length===1?winners[0]!:null;
+}
