@@ -154,6 +154,7 @@ try{
   await waitFor("document.querySelector('#review-list').textContent.includes('Correct on retry')","missed drill recovery");
   assert.match(await evaluate("document.querySelector('#prompt').textContent"),/2 of 3 correct first time/);
   await click("#history summary");
+  await waitFor("document.querySelector('#history').open && document.querySelector('#history-summary').textContent.includes('2 of 3')","rendered pack history");
   assert.match(await evaluate("document.querySelector('#history-summary').textContent"),/2 of 3/);
   console.log("PASS Score School",config.width,config.sport,"three drills, refresh, retry and history");
  }
