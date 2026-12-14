@@ -125,9 +125,16 @@ try{
   await click("#restart");assert.equal(await evaluate("document.querySelectorAll('#board [data-face=down]').length"),12);
   if(!config.mobile){
    await evaluate("document.querySelector('#board button').focus()");
-   await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
-   await command("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13});
-   await waitFor("document.querySelectorAll('#board [data-face=up]').length===1","keyboard card flip");
+   assert.equal(await evaluate("document.activeElement===document.querySelector('#board button')"),true);
+   // CDP requires the Enter character to trigger native button activation.
+   await command("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13,text:"\r",unmodifiedText:"\r"});
+   await command("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+   await waitFor("document.querySelectorAll('#board [data-face=up]').length===1","keyboard Enter card flip");
+   await evaluate("document.querySelector('#board button:nth-child(2)').focus()");
+   await command("Input.dispatchKeyEvent",{type:"rawKeyDown",key:" ",code:"Space",windowsVirtualKeyCode:32,nativeVirtualKeyCode:32});
+   await command("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space",windowsVirtualKeyCode:32,nativeVirtualKeyCode:32});
+   await waitFor("document.querySelectorAll('#board [data-face=up]').length===2 || document.querySelectorAll('#board [data-face=matched]').length===2","keyboard Space second card");
+   if(await evaluate("!document.querySelector('#advance').hidden"))await click("#advance");
   }
   console.log("PASS Kit Pairs",config.width,"two players, mismatch, match, refresh, win, restart");
   await visit("training.html","#prompt");
