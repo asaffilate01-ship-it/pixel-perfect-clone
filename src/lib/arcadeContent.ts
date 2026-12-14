@@ -9,13 +9,8 @@ type RpcClient = {
 
 const contentApi = supabase as unknown as RpcClient;
 
-export type CrosswordEntry = {
-  answer: string;
-  clue: string;
-  row: number;
-  col: number;
-  vertical?: boolean;
-};
+import {buildCrosswordLayout,type CrosswordEntry} from "./crosswordPlay.ts";
+export type {CrosswordEntry} from "./crosswordPlay.ts";
 
 export type CrosswordPuzzle = {
   id: string;
@@ -36,22 +31,7 @@ export type HigherLowerCard = {
 };
 
 export function isValidCrossword(entries: CrosswordEntry[], size: number): boolean {
-  if (!Number.isInteger(size) || size < 7 || size > 15 || entries.length < 2) return false;
-  const letters = new Map<string, string>();
-  for (const entry of entries) {
-    const answer = entry.answer.trim().toUpperCase();
-    if (!answer || !/^[A-Z]+$/.test(answer) || !entry.clue.trim()) return false;
-    for (const [offset, letter] of [...answer].entries()) {
-      const row = entry.row + (entry.vertical ? offset : 0);
-      const col = entry.col + (entry.vertical ? 0 : offset);
-      if (row < 0 || col < 0 || row >= size || col >= size) return false;
-      const key = `${row}:${col}`;
-      const existing = letters.get(key);
-      if (existing && existing !== letter) return false;
-      letters.set(key, letter);
-    }
-  }
-  return true;
+ return buildCrosswordLayout(entries,size)!==null;
 }
 
 export async function reserveCrossword(difficulty: number): Promise<CrosswordPuzzle | null> {
@@ -69,7 +49,8 @@ export async function reserveCrossword(difficulty: number): Promise<CrosswordPuz
     size: Number(row['grid_size'] ?? 9),
     entries: Array.isArray(row['entries']) ? (row['entries'] as CrosswordEntry[]) : [],
   };
-  return isValidCrossword(puzzle.entries, puzzle.size) ? puzzle : null;
+  const layout=buildCrosswordLayout(puzzle.entries,puzzle.size);
+  return layout?{...puzzle,entries:layout.entries}:null;
 }
 
 export async function fetchHigherLowerCards(difficulty: number): Promise<HigherLowerCard[]> {
