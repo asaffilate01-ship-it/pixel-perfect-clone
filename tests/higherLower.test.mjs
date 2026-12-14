@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeHigherLowerRun } from "../src/lib/higherLower.ts";
+import {parseHigherLowerRecords} from "../src/lib/higherLowerRecords.ts";
 
 const cards = [1, 2, 3, 5, 10, 20, 30, 45, 60, 75, 90, 100].map((value) => ({
   name: `Player ${value}`,
@@ -50,4 +51,15 @@ test("pairs are unique and incomplete groups cannot create invalid rounds", () =
     makeHigherLowerRun([cards[0], { ...cards[0], name: "Another", sport: "F1" }], 1, 5),
     [],
   );
+});
+
+test("invalid catalogue rows cannot become fabricated athletes, records or metrics",()=>{
+ const valid={id:"a",name:"Player A",value:"15",display_value:"15",metric_label:"Titles",sport_label:"Tennis"};
+ assert.deepEqual(parseHigherLowerRecords([valid,{...valid,id:"b",name:"Player B",value:null},{...valid,id:"c",name:null},{...valid,id:"d",value:""},{...valid,id:"e",metric_label:undefined},null,valid]),[{id:"a",name:"Player A",value:15,display:"15",metric:"Titles",sport:"Tennis"}]);
+ assert.deepEqual(parseHigherLowerRecords({}),[]);
+ assert.deepEqual(makeHigherLowerRun([{...cards[0],metric:""},{...cards[1],metric:""}],2,1),[]);
+});
+test("sports/metric grouping is not ambiguous when labels contain separators",()=>{
+ const rows=[{...cards[0],sport:"A::B",metric:"C"},{...cards[1],sport:"A",metric:"B::C"}];
+ assert.deepEqual(makeHigherLowerRun(rows,1,1),[]);
 });

@@ -73,6 +73,7 @@ export const GAME_RULES: Record<string, GameRule> = {
     "players": "Solo",
     "goal": "Build your best comparison streak.",
     "steps": [
+      "Choose a difficulty, wait for the comparison set, and start a local practice run.",
       "Read the common statistic and the first athlete's value.",
       "Choose Higher, Same or Lower for the second athlete.",
       "The value is revealed; continue to the next comparison.",

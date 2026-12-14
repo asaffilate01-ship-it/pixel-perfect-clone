@@ -10,6 +10,7 @@ type RpcClient = {
 const contentApi = supabase as unknown as RpcClient;
 
 import {buildCrosswordLayout,type CrosswordEntry} from "./crosswordPlay.ts";
+import {parseHigherLowerRecords,type HigherLowerRecord} from "./higherLowerRecords.ts";
 export type {CrosswordEntry} from "./crosswordPlay.ts";
 
 export type CrosswordPuzzle = {
@@ -21,14 +22,7 @@ export type CrosswordPuzzle = {
   entries: CrosswordEntry[];
 };
 
-export type HigherLowerCard = {
-  id: string;
-  name: string;
-  value: number;
-  display: string;
-  metric: string;
-  sport: string;
-};
+export type HigherLowerCard = HigherLowerRecord;
 
 export function isValidCrossword(entries: CrosswordEntry[], size: number): boolean {
  return buildCrosswordLayout(entries,size)!==null;
@@ -59,16 +53,5 @@ export async function fetchHigherLowerCards(difficulty: number): Promise<HigherL
     p_limit: 40,
   });
   if (error) throw error;
-  if (!Array.isArray(data)) return [];
-  return data.map((row) => {
-    const value = row as Record<string, unknown>;
-    return {
-      id: String(value['id']),
-      name: String(value['name']),
-      value: Number(value['value']),
-      display: String(value['display_value']),
-      metric: String(value['metric_label']),
-      sport: String(value['sport_label']),
-    };
-  });
+  return parseHigherLowerRecords(data);
 }
