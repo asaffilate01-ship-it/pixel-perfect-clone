@@ -107,5 +107,5 @@ export function decodeMastermindSave(raw:string|null,now:number):{session:LocalM
 export function mastermindStandings<T extends {points:number;passes:number;correct:number}>(players:readonly T[]){
  const score=(a:T,b:T)=>b.points-a.points||a.passes-b.passes||b.correct-a.correct;
  const rows=players.map((p,seat)=>({...p,seat})).sort((a,b)=>score(a,b)||a.seat-b.seat);
- return rows.map((p,i)=>({...p,rank:rows.findIndex(row=>score(row,p)===0)+1||i+1}));
+ return rows.map(p=>({...p,rank:rows.findIndex(row=>score(row,p)===0)+1}));
 }

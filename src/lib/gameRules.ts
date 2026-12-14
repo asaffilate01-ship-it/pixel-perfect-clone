@@ -61,12 +61,13 @@ export const GAME_RULES: Record<string, GameRule> = {
     "players": "2–4 same-device or online players; existing Pro host",
     "goal": "Score the most points across two timed rounds.",
     "steps": [
-      "Each player picks a sport for the first three-minute round.",
-      "The second round uses mixed sports.",
+      "Each player chooses a sport for their first three-minute turn.",
+      "On one device, each player starts their own timer when ready. The second round cycles through the saved sport pool.",
       "Answer, have the table mark the answer in local play, or pass.",
+      "Optional device saves restore completed actions; a running timer continues while away.",
       "In online rooms only the active player can submit."
     ],
-    "scoring": "100 local points per correct answer. Fewer passes break ties; same-device results do not award account XP."
+    "scoring": "100 local points per correct answer. Fewer passes break ties; equal tiebreakers share the place. Local turns allow up to 180 answers and award no account XP."
   },
   "higher-lower": {
     "name": "Higher, Same or Lower",

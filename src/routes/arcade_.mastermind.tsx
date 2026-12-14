@@ -122,6 +122,7 @@ function MastermindSession() {
   const localStamp=localSession?mastermindStamp(localSession):null;
   const localDeadline=localSession?.deadline??null;
   const localId=localSession?.snapshot.id??null;
+  const localTurn=localSession?.turn??null;
   const [onlineQuestion,setOnlineQuestion]=useState(1);
   const question=online?onlineQuestion:localSession?.question??1;
   const finished=!!localSession?.finished;
@@ -192,11 +193,11 @@ function MastermindSession() {
     if(online||!pro||entLoading||entError||localDeadline===null||!localId||finished)return;
     const tick=()=>{
       const now=Date.now();setLocalNow(now);
-      if(now>=localDeadline)setLocalSession(s=>s&&s.snapshot.id===localId&&s.deadline===localDeadline?expireMastermind(s,now):s);
+      if(now>=localDeadline)setLocalSession(s=>s&&s.snapshot.id===localId&&s.deadline===localDeadline&&s.turn===localTurn?expireMastermind(s,now):s);
     };
     tick();const timer=window.setInterval(tick,250);
     return()=>window.clearInterval(timer);
-  },[online,pro,entLoading,entError,localDeadline,localId,finished]);
+  },[online,pro,entLoading,entError,localDeadline,localId,localTurn,finished]);
 
   // Online turns are authoritative. Host auto-handoff prevents a disconnected
   // active player from freezing the whole match. One request per turn is allowed
@@ -268,7 +269,7 @@ function MastermindSession() {
     setLocalSession(s=>s?answerMastermind(s,localStamp,passed?"pass":correct?"correct":"wrong",now):s);
   };
   const startTurn=()=>{
-    if(!localStamp||!canAskLocal||!pro||entLoading||entError)return;
+    if(!localStamp||!canAskLocal||!pro||entLoading||entError||confirm!==null)return;
     const now=Date.now();setLocalNow(now);
     setLocalSession(s=>s?startMastermindTurn(s,localStamp,now):s);
   };
@@ -308,9 +309,10 @@ function MastermindSession() {
   // Keep online room question selection unchanged. Local mixed-sport order
   // uses the frozen, validated pool rather than changing after refresh.
   const randomSport=useMemo(()=>{
+    if(!online)return null;
     const pool=(sports??[]).filter(s=>s.enabled);return pool[Math.floor(Math.random()*pool.length)]?.id??null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[turnKey,sports]);
+  },[turnKey,sports,online]);
   const saveControl=<div className="mt-4 rounded-xl border border-border bg-background/75 p-3 space-y-1">
    <label className="flex min-h-11 items-center gap-3 text-sm font-medium"><input type="checkbox" className="size-5" checked={checkpoint.save} disabled={!checkpoint.ready||!checkpoint.available} onChange={e=>{
     if(e.target.checked)checkpoint.setSave(true);
@@ -543,7 +545,7 @@ function MastermindSession() {
         </div>
       </div>
 
-      {awaitingReady?<section className="panel mt-4 space-y-3 p-4 sm:p-5"><p className="eyebrow">Ready for round {currentPhase}</p><h2 className="text-2xl font-semibold">{p.name}, take your seat</h2><p className="text-sm text-muted-foreground">Your three-minute timer starts only when you press Start turn. {currentPhase===1?"Chosen sport: "+sportName:"Mixed sports from the match’s saved catalogue."}</p><Button className="min-h-12 w-full" disabled={!canAskLocal} onClick={startTurn}>Start turn · 3 minutes</Button>{!canAskLocal&&<p role="alert" className="text-sm">Sport criteria unavailable. <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry questions</button></p>}</section>:!online&&!canAskLocal?<div className="panel mt-4 p-4 space-y-2"><p role="status" className="text-sm">Sport criteria are unavailable. Your timer continues until the turn ends.</p><Button variant="outline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry questions</Button><Button variant="ghost" disabled={shown===0} onClick={()=>markLocal(false,true)}>Pass question</Button></div>:<QuestionCard
+      {awaitingReady?<section className="panel mt-4 space-y-3 p-4 sm:p-5"><p className="eyebrow">Ready for round {currentPhase}</p><h2 className="text-2xl font-semibold">{p.name}, take your seat</h2><p className="text-sm text-muted-foreground">Your three-minute timer starts only when you press Start turn. {currentPhase===1?"Chosen sport: "+sportName:"Mixed sports from the match’s saved catalogue."}</p><Button className="min-h-12 w-full" disabled={!canAskLocal||confirm!==null} onClick={startTurn}>Start turn · 3 minutes</Button>{!canAskLocal&&<p role="alert" className="text-sm">Sport criteria unavailable. <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry questions</button></p>}</section>:!online&&!canAskLocal?<div className="panel mt-4 p-4 space-y-2"><p role="status" className="text-sm">Sport criteria are unavailable. Your timer continues until the turn ends.</p><Button variant="outline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry questions</Button><Button variant="ghost" disabled={shown===0} onClick={()=>markLocal(false,true)}>Pass question</Button></div>:<QuestionCard
         key={turnKey}
         modeSlug="sports-mastermind"
         turnKey={turnKey}
