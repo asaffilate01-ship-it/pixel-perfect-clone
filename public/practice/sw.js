@@ -1,5 +1,5 @@
 // This worker controls only the public practice directory. Account pages and API data never enter this cache.
-const cacheName = "fanzeno-kit-pairs-v7";
+const cacheName = "fanzeno-kit-pairs-v9";
 const files = [
   "index.html",
   "practice.css",
@@ -20,11 +20,22 @@ async function validAsset(file, response) {
 }
 
 async function download(cache, urls) {
-  const responses = await Promise.all(urls.map(async (file) => {
-    const response = await fetch(file, { cache: "reload", redirect: "error" });
-    if (!(await validAsset(file, response))) throw new Error("Invalid practice asset: " + file);
-    return response;
-  }));
+  // Drain each response before starting another request. Waiting on multiple
+  // unconsumed bodies can stall on constrained browser connections. Validate
+  // the entire batch before publishing any of it to the practice cache.
+  const responses = [];
+  for (const file of urls) {
+    const abort = new AbortController();
+    const timeout = setTimeout(() => abort.abort(), 5000);
+    try {
+      const response = await fetch(file, { cache: "reload", redirect: "error", signal: abort.signal });
+      if (!(await validAsset(file, response))) throw new Error("Invalid practice asset: " + file);
+      await response.clone().arrayBuffer();
+      responses.push(response);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
   await Promise.all(urls.map((file, i) => cache.put(file, responses[i])));
 }
 self.addEventListener("install", (event) => {

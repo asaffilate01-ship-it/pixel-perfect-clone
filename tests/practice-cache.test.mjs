@@ -12,7 +12,7 @@ test("HTML fallbacks cannot install or repair an offline game pack", async () =>
   const downloads = [];
   const htmlFallback = () => new Response("<title>Home</title>", { headers: { "Content-Type": "text/html" } });
   runInNewContext(readFileSync(new URL("../public/practice/sw.js", import.meta.url), "utf8"), {
-    URL, self: { registration: { scope }, addEventListener: (name, fn) => handlers.set(name, fn),
+    URL, AbortController, setTimeout, clearTimeout, self: { registration: { scope }, addEventListener: (name, fn) => handlers.set(name, fn),
       skipWaiting: () => { activated = true; } },
     caches: { open: async () => ({ match: key => cache.get(key), put: (key, value) => cache.set(key, value) }) },
     fetch: async url => {
@@ -55,4 +55,32 @@ test("HTML fallbacks cannot install or repair an offline game pack", async () =>
   assert.equal(await check(true), true);
   assert.deepEqual(downloads.sort(), ["drills.js", "training.html"]);
   assert.equal(await check(false), true);
+});
+
+
+import {practiceRegistration,activePracticeWorker} from "../public/practice/offline.js";
+
+test("an offline page reuses its exact installed practice registration without a network registration",async()=>{
+ const page="https://example.test/practice/training.html";
+ const worker={state:"activated",scriptURL:"https://example.test/practice/sw.js"};
+ const registration={scope:"https://example.test/practice/",active:worker};
+ let calls=0;
+ const api={getRegistration:async()=>registration,register:async()=>{calls++;throw Error("network unavailable");}};
+ assert.equal(await practiceRegistration(api,page,false),registration);
+ assert.equal(await activePracticeWorker(registration,page),worker);
+ assert.equal(calls,0);
+ assert.equal(await practiceRegistration(api,page,true),registration);
+ assert.equal(calls,1);
+ await assert.rejects(practiceRegistration({getRegistration:async()=>({scope:"https://example.test/",active:worker})},page,false),/not installed/);
+});
+
+test("wait for the actual active practice worker; never use installing or unrelated worker",async()=>{
+ const page="https://example.test/practice/index.html";
+ const worker={state:"activated",scriptURL:"https://example.test/practice/sw.js"};
+ const registration={active:null,installing:worker};
+ let waits=0;
+ assert.equal(await activePracticeWorker(registration,page,async()=>{waits++;registration.active=worker;},2),worker);
+ assert.equal(waits,1);
+ await assert.rejects(activePracticeWorker({active:{state:"activated",scriptURL:"https://example.test/fanzeno-sw.js"}},page,async()=>{},1),/did not activate/);
+ await assert.rejects(activePracticeWorker({active:{...worker,state:"activating"}},page,async()=>{},1),/did not activate/);
 });

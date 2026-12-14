@@ -1,3 +1,35 @@
+// Only the narrower practice worker may attest to this public offline pack.
+export async function practiceRegistration(serviceWorker, pageUrl, online) {
+  const scope = new URL("./", pageUrl).href;
+  const script = new URL("./sw.js", pageUrl).href;
+  const existing = await serviceWorker.getRegistration(scope);
+  const same = existing?.scope === scope ? existing : null;
+  if (!online) {
+    // Registration can require a network fetch. A cached page must not depend
+    // on re-registering its already-installed worker while disconnected.
+    if (!same) throw new Error("Practice worker not installed");
+    return same;
+  }
+  try {
+    const registration = await serviceWorker.register(script, { scope });
+    if (registration.scope !== scope) throw new Error("Unexpected practice scope");
+    return registration;
+  } catch (error) {
+    if (same?.active?.state === "activated") return same;
+    throw error;
+  }
+}
+
+export async function activePracticeWorker(registration, pageUrl, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), attempts = 150) {
+  const script = new URL("./sw.js", pageUrl).href;
+  for (let i = 0; i <= attempts; i++) {
+    const worker = registration.active;
+    if (worker?.state === "activated" && worker.scriptURL === script) return worker;
+    if (i < attempts) await wait(100);
+  }
+  throw new Error("Practice worker did not activate");
+}
+
 function checkPack(worker) {
   return new Promise((resolve, reject) => {
     const channel = new MessageChannel();
@@ -10,7 +42,13 @@ function checkPack(worker) {
       channel.port1.close();
       resolve(data === true);
     };
-    worker.postMessage({ type: "check-practice-pack", repair: navigator.onLine }, [channel.port2]);
+    try {
+      worker.postMessage({ type: "check-practice-pack", repair: navigator.onLine }, [channel.port2]);
+    } catch (error) {
+      clearTimeout(timeout);
+      channel.port1.close();
+      reject(error);
+    }
   });
 }
 
@@ -41,30 +79,15 @@ export function prepareOffline(status) {
     if (pending) return;
     pending = true;
     render();
-    let timer;
     try {
-      const registration = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
-      const active = registration.installing ?? registration.waiting;
-      if (active && active.state !== "activated") {
-        await new Promise((resolve, reject) => {
-          function finish(ok) {
-            active.removeEventListener("statechange", changed);
-            clearTimeout(timer);
-            if (ok) resolve();
-            else reject(new Error("Offline installation unavailable"));
-          }
-          function changed() {
-            if (active.state === "activated") finish(true);
-            if (active.state === "redundant") finish(false);
-          }
-          timer = setTimeout(() => finish(false), 15000);
-          active.addEventListener("statechange", changed);
-          changed();
-        });
-      }
-      ready = await checkPack(registration.active);
-    } catch {
+      const registration = await practiceRegistration(navigator.serviceWorker, location.href, navigator.onLine);
+      const worker = await activePracticeWorker(registration, location.href);
+      ready = await checkPack(worker);
+    } catch (error) {
       ready = false;
+      // A missing pack never prevents play on the loaded page. Record a
+      // bounded diagnostic without account data, URLs or credentials.
+      console.warn("Practice offline pack unavailable:", error instanceof Error ? error.name + ": " + error.message.slice(0, 160) : "Unknown error");
     } finally {
       pending = false;
       render();
@@ -73,5 +96,6 @@ export function prepareOffline(status) {
   retry.onclick = prepare;
   window.addEventListener("offline", render);
   window.addEventListener("online", () => { render(); void prepare(); });
+  navigator.serviceWorker?.addEventListener("controllerchange", () => { if (!ready && !pending) void prepare(); });
   void prepare();
 }
