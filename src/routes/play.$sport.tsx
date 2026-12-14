@@ -1,4 +1,6 @@
 import {QuickGameGuide} from "@/components/game/QuickGameGuide";
+import {gridIdOrUndefined,gridDifficulty,validGridCriteria,gameSessionKey,createGameOperationGate,BATTLE_STALEMATE_TURNS,nextUnclaimedTurns} from "@/lib/gridSessionSafety";
+import {isGridSport} from "@/lib/playerJourney";
 import { DailyGridShare } from "@/components/game/DailyGridShare";
 import { DailyGridArchive } from "@/components/game/DailyGridArchive";
 import { gridSignInPath } from "@/lib/competitiveHub";
@@ -52,6 +54,7 @@ type PlaySearch = {
   mode?: PlayMode;
   grid?: string;
   difficulty?: number;
+  invalidGrid?: true;
 };
 
 const MODES: PlayMode[] = ["daily", "endless", "pass", "cpu"];
@@ -60,10 +63,11 @@ export const Route = createFileRoute("/play/$sport")({
   validateSearch: (raw: Record<string, unknown>): PlaySearch => {
     const out: PlaySearch = {};
     if (MODES.includes(raw["mode"] as PlayMode)) out.mode = raw["mode"] as PlayMode;
-    if (typeof raw["grid"] === "string" && raw["grid"]) out.grid = raw["grid"];
-    if (out.grid) out.square = reportSquare(raw["square"]);
-    const d = Number(raw["difficulty"]);
-    if (d >= 1 && d <= 4) out.difficulty = d;
+    const grid=gridIdOrUndefined(raw["grid"]);
+    if(grid){out.grid=grid;out.square=reportSquare(raw["square"]);}
+    else if(raw["grid"]!==undefined)out.invalidGrid=true;
+    const d=gridDifficulty(raw["difficulty"]);
+    if(d!==undefined)out.difficulty=d;
     return out;
   },
   head: ({ params }) => {
@@ -83,6 +87,17 @@ export const Route = createFileRoute("/play/$sport")({
 });
 
 function PlayPage() {
+  const {sport}=Route.useParams();const search=Route.useSearch();
+  const {user,loading}=useAuth();const {prefs,hydrated}=useQuizPrefs();
+  const mode=search.mode??"daily";
+  if(loading||!hydrated)return <PageShell><p role="status">Loading your game setup…</p></PageShell>;
+  if(search.invalidGrid)return <PageShell><h1 className="text-3xl">Invalid puzzle link</h1><p className="mt-3 text-sm">Choose a new game rather than using this incomplete link.</p><Button asChild className="mt-4"><Link to="/arcade">Back to games</Link></Button></PageShell>;
+  if(!isGridSport(sport))return <PageShell><h1 className="text-3xl">Choose a supported grid sport</h1><p className="mt-3 text-sm">Daily grids and grid battles currently support Football, Cricket and NBA.</p><Button asChild className="mt-4"><Link to="/">Choose a sport</Link></Button><Button asChild variant="outline" className="mt-4 ml-2"><Link to="/arcade">Other games</Link></Button></PageShell>;
+  if(mode==="endless"&&!user)return <PageShell><h1 className="text-3xl">Sign in to play Endless</h1><p className="mt-3 text-sm">An account is needed to generate and save your verified grids.</p><Button asChild className="mt-4"><Link to="/endless/$sport" params={{sport}} search={{difficulty:search.difficulty??2}}>Open Endless setup</Link></Button></PageShell>;
+  if(mode==="endless"&&!search.grid)return <PageShell><h1 className="text-3xl">Choose an Endless grid</h1><Button asChild className="mt-4"><Link to="/endless/$sport" params={{sport}} search={{difficulty:search.difficulty??2}}>Generate a grid</Link></Button></PageShell>;
+  return <PlaySession key={gameSessionKey({sport,mode,grid:search.grid??null,account:user?.id??null,competition:prefs.sport===sport?prefs.competitionId:null,...(search.difficulty!==undefined?{difficulty:search.difficulty}:{})})}/>;
+}
+function PlaySession() {
   const { sport } = Route.useParams();
   const search = Route.useSearch();
   const navigate = useNavigate();
@@ -107,43 +122,25 @@ function PlayPage() {
   const pendingVersion = useRef<number | null>(null);
   const [cpuError, setCpuError] = useState("");
   const answerBank = useRef<Record<number, string[]> | null>(null);
+  const cpuGate=useRef(createGameOperationGate()),generationGate=useRef(createGameOperationGate()),revealGate=useRef(createGameOperationGate());
+  const [cpuBusy,setCpuBusy]=useState(false),[revealBusy,setRevealBusy]=useState(false),[unclaimedTurns,setUnclaimedTurns]=useState(0),[stalemate,setStalemate]=useState(false);
+  const [confirmChange,setConfirmChange]=useState<"restart"|"new-grid"|null>(null);
 
   const competitionId = prefs.sport === sport ? prefs.competitionId : null;
   const gridQuery = useQuery({
-    queryKey: [
-      "grid",
-      sport,
-      search.grid ?? (battle && user ? `fresh-${mode}-${search.difficulty ?? 2}` : "daily"),
-      competitionId,
-      user?.id ?? "guest",
-    ],
-    queryFn: async () => {
-      if (search.grid) {
-        const g = await fetchGridById(search.grid);
-        return g && g.sport.slug === sport ? { ...g, scopeFallback: false } : null;
-      }
-      const daily = await fetchDailyGrid(sport, { competitionId });
-      if (!daily || !battle || !user) return daily;
-
-      // Pass & Play and CPU are replayable modes, so signed-in players should not
-      // silently receive the single scheduled Daily 9 on every new match.
-      try {
-        const id = await generateEndlessGrid({
-          sportId: daily.sport.id,
-          competitionId,
-          difficulty: search.difficulty ?? daily.difficulty ?? 2,
-        });
-        const fresh = await fetchGridById(id);
-        return fresh ? { ...fresh, scopeFallback: false } : daily;
-      } catch {
-        // A thin sport/scope can still be played using its published daily grid.
-        return daily;
-      }
+    queryKey:["play-grid",sport,search.grid??"daily",competitionId,user?.id??"guest",mode],
+    queryFn:async()=>{
+      const selected=search.grid?await fetchGridById(search.grid):await fetchDailyGrid(sport,{competitionId});
+      if(!selected||selected.sport.slug!==sport)return null;
+      if(!validGridCriteria(selected.rows,selected.cols))throw Error("This puzzle has incomplete criteria.");
+      return {...selected,scopeFallback:"scopeFallback" in selected?selected.scopeFallback===true:false};
     },
-    enabled: hydrated,
+    // Loading a board is read-only. Never replace an active puzzle on focus,
+    // reconnect, or background query refresh. New grids require player action.
+    enabled:hydrated,staleTime:Infinity,gcTime:0,refetchOnWindowFocus:false,refetchOnReconnect:false,refetchOnMount:false,
   });
   const grid = gridQuery.data;
-  const difficulty = difficultyMeta(search.difficulty ?? grid?.difficulty ?? 2);
+  const difficulty = difficultyMeta(battle?search.difficulty??grid?.difficulty??2:grid?.difficulty??2);
 
   const saveKey = persisted && user && grid ? `${user.id}/${grid.id}/${mode}` : null;
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -172,11 +169,13 @@ function PlayPage() {
     setFailedAnswers({});
     setPoints(0);
     answerBank.current = null;
+    cpuGate.current.invalidate();generationGate.current.invalidate();revealGate.current.invalidate();
+    setCpuBusy(false);setGenerating(false);setRevealBusy(false);setUnclaimedTurns(0);setStalemate(false);setConfirmChange(null);setSavedScore(0);
   };
 
   useEffect(() => {
     resetLocal();
-    return () => { roundVersion.current++; };
+    return () => { roundVersion.current++;cpuGate.current.invalidate();generationGate.current.invalidate();revealGate.current.invalidate(); };
   }, [sport, gridId, userId, mode]);
 
   // Restore a signed-in player's progress (daily / endless only).
@@ -216,6 +215,8 @@ function PlayPage() {
   const finished = battle ? winner !== null : closed || guessesLeft === 0;
   const p1Count = owners.filter((o) => o === "p1").length;
   const p2Count = owners.filter((o) => o === "p2").length;
+  const passTurnGate=useRef<string|null>(null);
+  const battleTurnKey=roundVersion.current+":"+turn+":"+p1Count+":"+p2Count+":"+unclaimedTurns;
 
   const settle = (nextOwners: (Owner | undefined)[], mover: Owner) => {
     if (hasLine(nextOwners, mover)) {
@@ -229,42 +230,51 @@ function PlayPage() {
     return false;
   };
 
-  /** CPU claims a square using a real verified answer from the key. */
+  /** The existing verified answer provider remains authoritative; retries are single-flight. */
   const cpuMove = async (currentBoard: CellState[], currentOwners: (Owner | undefined)[]) => {
-    if (!grid) return;
-    const version = roundVersion.current;
-    setCpuError("");
-    let answers = answerBank.current;
-    if (!answers) {
-      try {
-        answers = await fetchReveal(grid.id);
-      } catch {
-        if (version === roundVersion.current) setCpuError("Couldn’t load the CPU’s verified answers. Check your connection and retry.");
-        return;
-      }
-    }
-    if (version !== roundVersion.current) return;
-    const choice = pickCpuAnswer(currentOwners, answers, difficulty.level >= 3);
-    if (!choice) {
-      answerBank.current = null;
-      setCpuError("No verified CPU answer is available for the open squares. Retry or restart the match.");
-      return;
-    }
-    answerBank.current = answers;
-    const { cell: pick, athlete: name } = choice;
-    await new Promise((r) => setTimeout(r, difficulty.level >= 3 ? 500 : 900));
-    if (version !== roundVersion.current) return;
-    const nextBoard = [...currentBoard];
-    nextBoard[pick] = { guess: name, athlete: name, status: "correct" };
-    const nextOwners = [...currentOwners];
-    nextOwners[pick] = "p2";
-    setBoard(nextBoard);
-    setOwners(nextOwners);
-    if (!settle(nextOwners, "p2")) setTurn("p1");
+    if(!grid)return;
+    const token=cpuGate.current.begin();if(!token)return;
+    const version=roundVersion.current;
+    const current=()=>version===roundVersion.current&&cpuGate.current.current(token);
+    setCpuBusy(true);setCpuError("");
+    try{
+      let answers=answerBank.current;
+      if(!answers)answers=await fetchReveal(grid.id);
+      if(!current())return;
+      const choice=pickCpuAnswer(currentOwners,answers,difficulty.level>=3);
+      if(!choice){answerBank.current=null;setCpuError("No verified CPU answer is available for the open squares. Retry or restart the match.");return;}
+      answerBank.current=answers;
+      await new Promise(r=>setTimeout(r,difficulty.level>=3?500:900));
+      if(!current())return;
+      const nextBoard=[...currentBoard],nextOwners=[...currentOwners];
+      nextBoard[choice.cell]={guess:choice.athlete,athlete:choice.athlete,status:"correct"};
+      nextOwners[choice.cell]="p2";
+      setBoard(nextBoard);setOwners(nextOwners);setUnclaimedTurns(0);
+      if(!settle(nextOwners,"p2"))setTurn("p1");
+    }catch{
+      if(current())setCpuError("Couldn’t load the CPU’s verified answers. Check your connection and retry.");
+    }finally{if(cpuGate.current.finish(token)&&version===roundVersion.current)setCpuBusy(false);}
+  };
+
+  const advanceBattle=(claimed:boolean,nextBoard:CellState[],nextOwners:(Owner|undefined)[])=>{
+    const misses=nextUnclaimedTurns(unclaimedTurns,claimed);
+    setUnclaimedTurns(misses);
+    if(claimed&&settle(nextOwners,turn))return;
+    if(misses>=BATTLE_STALEMATE_TURNS){setStalemate(true);setWinner("draw");return;}
+    const nextTurn:Owner=turn==="p1"?"p2":"p1";
+    setTurn(nextTurn);
+    if(mode==="cpu"&&nextTurn==="p2")void cpuMove(nextBoard,nextOwners);
+  };
+  const passBattle=()=>{
+    if(!battle||!grid||finished||pendingVersion.current!==null||generationGate.current.pending()||cpuGate.current.pending()||(mode==="cpu"&&turn==="p2"))return;
+    // Synchronous lock until React commits the new turn, including rapid taps.
+    if(passTurnGate.current===battleTurnKey)return;
+    passTurnGate.current=battleTurnKey;
+    setActive(null);setGuess("");advanceBattle(false,board,owners);
   };
 
   const send = async () => {
-    if (!grid || active === null || !guess.trim() || pendingVersion.current !== null || finished || (battle && mode === "cpu" && turn === "p2")) return;
+    if (!grid || active === null || board[active]?.status!=="empty" || !guess.trim() || guess.trim().length>120 || pendingVersion.current !== null || generationGate.current.pending() || (saveKey&&loadedKey!==saveKey) || finished || (battle && (passTurnGate.current===battleTurnKey || (mode === "cpu" && turn === "p2")))) return;
     const version = roundVersion.current;
     const attempt = guess.trim();
     if (battle && hasRejectedAnswer(failedAnswers, active, attempt)) {
@@ -309,10 +319,8 @@ function PlayPage() {
         }
         setActive(null);
         setGuess("");
-        if (result.accepted && settle(nextOwners, mover)) return;
-        const nextTurn: Owner = mover === "p1" ? "p2" : "p1";
-        setTurn(nextTurn);
-        if (mode === "cpu" && nextTurn === "p2") void cpuMove(nextBoard, nextOwners);
+        passTurnGate.current=battleTurnKey;
+        advanceBattle(result.accepted,nextBoard,nextOwners);
         return;
       }
 
@@ -344,54 +352,25 @@ function PlayPage() {
   };
 
   const reveal = async () => {
-    if (!grid) return;
-    try {
-      setRevealed(await fetchReveal(grid.id));
-    } catch {
-      toast.error("Finish the grid to see the answers.");
-    }
+    if(!grid||!finished||pendingVersion.current!==null)return;
+    const token=revealGate.current.begin();if(!token)return;
+    const version=roundVersion.current;setRevealBusy(true);
+    try{const result=await fetchReveal(grid.id);if(version===roundVersion.current&&revealGate.current.current(token))setRevealed(result);}
+    catch{if(revealGate.current.current(token))toast.error("Could not load the answers. Retry after checking your connection.");}
+    finally{if(revealGate.current.finish(token)&&version===roundVersion.current)setRevealBusy(false);}
   };
 
-  const nextEndless = async () => {
-    if (!grid || !user) return;
-    setGenerating(true);
-    try {
-      const id = await generateEndlessGrid({
-        sportId: grid.sport.id,
-        competitionId,
-        difficulty: difficulty.level,
-      });
-      void navigate({
-        to: "/play/$sport",
-        params: { sport },
-        search: { mode: "endless", grid: id, difficulty: difficulty.level },
-      });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not generate a grid.");
-    } finally {
-      setGenerating(false);
-    }
-  };
-
-  const nextBattleGrid = async () => {
-    if (!grid || !user) return;
-    setGenerating(true);
-    try {
-      const id = await generateEndlessGrid({
-        sportId: grid.sport.id,
-        competitionId,
-        difficulty: difficulty.level,
-      });
-      void navigate({
-        to: "/play/$sport",
-        params: { sport },
-        search: { mode, grid: id, difficulty: difficulty.level },
-      });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not generate a fresh grid.");
-    } finally {
-      setGenerating(false);
-    }
+  const generateNext = async () => {
+    if(!grid||!user||(!battle&&mode!=="endless")||pendingVersion.current!==null||cpuGate.current.pending())return;
+    const token=generationGate.current.begin();if(!token)return;
+    const version=roundVersion.current;setGenerating(true);setConfirmChange(null);
+    try{
+      const id=gridIdOrUndefined(await generateEndlessGrid({sportId:grid.sport.id,competitionId,difficulty:battle?difficulty.level:search.difficulty??difficulty.level}));
+      if(!id)throw Error("No new verified grid was confirmed.");
+      if(version!==roundVersion.current||!generationGate.current.current(token))return;
+      await navigate({to:"/play/$sport",params:{sport},search:{mode,grid:id,difficulty:battle?difficulty.level:search.difficulty??difficulty.level}});
+    }catch(error){if(generationGate.current.current(token))toast.error(error instanceof Error?error.message:"Could not generate a grid. Try another difficulty.");}
+    finally{if(generationGate.current.finish(token)&&version===roundVersion.current)setGenerating(false);}
   };
 
   const modeLabel = useMemo(() => {
@@ -484,6 +463,7 @@ function PlayPage() {
       </div>
 
       <QuickGameGuide game={battle?"tic-tac-toe":mode==="endless"?"endless-grid":"daily-nine"}/>
+      {battle&&<section className="panel mt-4 space-y-2 p-4"><p role="status" className="font-semibold">{winner?"Match finished":mode==="cpu"?(turn==="p1"?"Your turn":"CPU turn"):(turn==="p1"?"Player 1’s turn":"Player 2’s turn")}</p><p className="text-sm text-muted-foreground">{search.grid?"Selected question grid":"Starting with the published daily grid. Signed-in players can request a fresh grid."} {unclaimedTurns}/{BATTLE_STALEMATE_TURNS} consecutive turns without a claimed square; the match draws at {BATTLE_STALEMATE_TURNS}.</p>{!winner&&<Button variant="outline" disabled={pending||generating||cpuBusy||(mode==="cpu"&&turn==="p2")} onClick={passBattle}>Pass turn</Button>}</section>}
       {!user && !battle && (
         <div className="panel mt-5 flex flex-wrap items-center gap-3 p-4 text-sm">
           <span className="text-muted-foreground">
@@ -498,7 +478,7 @@ function PlayPage() {
       {mode === "cpu" && turn === "p2" && !winner && (
         <div className="panel mt-5 flex flex-wrap items-center justify-between gap-3 p-4">
           <p role="status">{cpuError || "CPU is choosing a verified answer…"}</p>
-          {cpuError && <Button className="min-h-11" onClick={() => void cpuMove(board, owners)}>Retry CPU turn</Button>}
+          {cpuError && <Button className="min-h-11" disabled={cpuBusy||generating} onClick={() => void cpuMove(board, owners)}>Retry CPU turn</Button>}
         </div>
       )}
 
@@ -506,7 +486,7 @@ function PlayPage() {
         <div className="panel stadium-line mt-5 flex flex-wrap items-center gap-3 p-4">
           <p className="font-display text-2xl">
             {winner === "draw"
-              ? "Board full — it's a draw"
+              ? stalemate ? "No square claimed in 12 turns — draw" : "Board full — it's a draw"
               : winner === "p1"
                 ? mode === "cpu"
                   ? "You beat the CPU!"
@@ -515,7 +495,7 @@ function PlayPage() {
                   ? "The CPU got three in a row."
                   : "Player 2 takes the line!"}
           </p>
-          <Button className="ml-auto" onClick={resetLocal}>
+          <Button className="ml-auto" disabled={generating||revealBusy} onClick={resetLocal}>
             <RotateCcw className="size-4" /> Rematch
           </Button>
         </div>
@@ -552,7 +532,7 @@ function PlayPage() {
                   const cell = board[index]!;
                   const owner = owners[index];
                   const locked =
-                    finished || cell.status !== "empty" ||
+                    finished || pending || generating || cell.status !== "empty" ||
                     (battle && (winner !== null || (mode === "cpu" && turn === "p2")));
                   const isRival = battle && owner === "p2";
                   return (
@@ -614,23 +594,23 @@ function PlayPage() {
       </div>
 
       <div className="mt-5 flex flex-wrap gap-3">
-        {!saveKey && <Button variant="outline" onClick={resetLocal}>
+        {!saveKey && <Button variant="outline" disabled={pending||generating||revealBusy} onClick={()=>filled>0||unclaimedTurns>0||cpuBusy?setConfirmChange("restart"):resetLocal()}>
           <RotateCcw className="size-4" /> {battle ? "Restart" : "Reset board"}
         </Button>}
         {mode === "endless" && (
-          <Button onClick={() => void nextEndless()} disabled={generating || !user}>
+          <Button onClick={()=>finished||filled===0?void generateNext():setConfirmChange("new-grid")} disabled={pending||generating||!user}>
             <InfinityIcon className="size-4" />{" "}
             {generating ? "Generating…" : "Generate another grid"}
           </Button>
         )}
         {battle && user && (
-          <Button onClick={() => void nextBattleGrid()} disabled={generating}>
+          <Button onClick={()=>winner||filled===0&&unclaimedTurns===0?void generateNext():setConfirmChange("new-grid")} disabled={pending||cpuBusy||generating}>
             <Shuffle className="size-4" /> {generating ? "Generating…" : "New question grid"}
           </Button>
         )}
         {finished && (
-          <Button variant="secondary" onClick={() => void reveal()}>
-            <Eye className="size-4" /> Show answers
+          <Button variant="secondary" disabled={pending||generating||revealBusy} onClick={() => void reveal()}>
+            <Eye className="size-4" /> {revealBusy?"Loading answers…":"Show answers"}
           </Button>
         )}
         <Button asChild variant="ghost" className="ml-auto">
@@ -640,6 +620,7 @@ function PlayPage() {
         </Button>
       </div>
 
+      {confirmChange&&<div className="panel mt-4 space-y-3 p-4" role="group" aria-label="Confirm game change"><p className="text-sm"> {confirmChange==="restart"?"Restart this local board and clear its current progress?":"Open a new grid? The current local match will end; saved signed-in attempts remain saved."}</p><div className="flex flex-wrap gap-2"><Button variant="destructive" disabled={pending||generating||(confirmChange==="new-grid"&&cpuBusy)} onClick={()=>confirmChange==="restart"?resetLocal():void generateNext()}>Confirm</Button><Button variant="outline" onClick={()=>setConfirmChange(null)}>Keep playing</Button></div></div>}
       {mode === "daily" && finished && !pending && <DailyGridShare key={`${grid.id}:${user?.id??"guest"}`} sport={sport} gridId={grid.id} status={board.map(cell=>cell.status)} score={correct} saved={Boolean(saveKey && loadedKey===saveKey)} />}
 
       {mode === "daily" && (
@@ -663,7 +644,7 @@ function PlayPage() {
         </div>
       )}
 
-      <Dialog open={active !== null} onOpenChange={(open) => !open && setActive(null)}>
+      <Dialog open={active !== null} onOpenChange={(open) => {if(!open&&pendingVersion.current===null)setActive(null);}}>
         <DialogContent className="w-[calc(100%-1rem)] max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border-primary/30 bg-surface">
           <DialogHeader>
             <DialogTitle className="pr-6 text-3xl">Square {active === null ? "" : active + 1}</DialogTitle>
@@ -694,6 +675,7 @@ function PlayPage() {
             <div className="flex-1">
               <input
                 value={guess}
+                maxLength={120}
                 onChange={(event) => setGuess(event.target.value)}
                 placeholder="Athlete’s name"
                 disabled={pending}
@@ -707,9 +689,10 @@ function PlayPage() {
                 Use a full name or a recognised alias. Accents and punctuation are optional.
               </p>
             </div>
-            <Button className="min-h-11" type="submit" disabled={pending || !guess.trim()}>
+            <Button className="min-h-11" type="submit" disabled={pending || generating || !guess.trim()}>
               {pending ? "Checking…" : "Submit answer"}
             </Button>
+            {battle&&<Button type="button" variant="outline" disabled={pending||generating||cpuBusy} onClick={passBattle}>Pass this turn</Button>}
           </form>
         </DialogContent>
       </Dialog>
