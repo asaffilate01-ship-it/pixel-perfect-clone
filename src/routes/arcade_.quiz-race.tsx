@@ -1,9 +1,11 @@
 import {parseGameRoomSearch} from "@/lib/gridSessionSafety";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {createLocalRace,answerRace,chooseRaceToken,raceStamp,LOCAL_RACE_TURN_LIMIT,RACE_COLORS,type LocalRaceState,type RaceSeat} from "@/lib/localRaceSession";
+import {useLocalRaceCheckpoint} from "@/hooks/useLocalRaceCheckpoint";
 import {LudoBoard,SnakesBoard,type TokenStyle} from "@/components/game/RaceBoards";
-import { applyLocalLudoMove, localLudoChoices, snakesLanding, type RaceMove } from "@/lib/localRaceRules";
+import { localLudoChoices } from "@/lib/localRaceRules";
 import {
   ChevronLeft,
   Dices,
@@ -21,9 +23,7 @@ import {
   fetchClueBank,
   fetchRoom,
   fetchRoomPlayers,
-  JUMPS,
   LUDO_HOME,
-  LUDO_SAFE,
   SEAT_TEXT,
 } from "@/lib/arcadeQuiz";
 import { Chip, Label, PlayerCard } from "@/components/game/ArcadeSetup";
@@ -86,21 +86,13 @@ const TOKEN_STYLES: { id: TokenStyle; label: string }[] = [
   { id: "gem", label: "Gem" },
   { id: "crown", label: "Crown" },
 ];
-const TOKEN_COLORS = [
-  "#EF4444",
-  "#22C55E",
-  "#FACC15",
-  "#3B82F6",
-  "#A855F7",
-  "#F97316",
-  "#14B8A6",
-  "#EC4899",
-];
+const TOKEN_COLORS=RACE_COLORS;
 
 function QuizRacePage() {
   const { game, room, invalidRoom } = Route.useSearch();
   const {user, loading} = useAuth();const navigate=useNavigate();
   if(invalidRoom)return <Shell title={game==="ludo"?"Quiz Ludo":"Snakes & Ladders"} onBack={()=>void navigate({to:"/arcade/rooms"})}><p role="alert" className="panel mt-6 p-4">This room link is invalid. Open a room from the lobby.</p><Button asChild className="mt-4"><Link to="/arcade/rooms">Open rooms</Link></Button></Shell>;
+  if(!room&&loading)return <Shell title={game==="ludo"?"Quiz Ludo":"Snakes & Ladders"} onBack={()=>void navigate({to:"/arcade"})}><p role="status" className="mt-6">Loading your practice setup…</p></Shell>;
   return <QuizRaceSession key={`${game}:${room??"local"}:${loading?"checking":user?.id??"guest"}`} />;
 }
 
@@ -109,7 +101,7 @@ function QuizRaceSession() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { user, loading: authLoading } = useAuth();
-  const { pro, loading: entLoading } = useEntitlements();
+  const { pro, loading: entLoading,error:entError,retry:retryEntitlement } = useEntitlements();
   const isPro = game === "ludo";
   const online = !!roomId;
   const presence = useArcadePresence(roomId, user?.id);
@@ -140,15 +132,17 @@ function QuizRaceSession() {
     refetchInterval: online ? 8_000 : false,
   });
 
-  const [setup, setSetup] = useState(true);
+  const [localSession,setLocalSession]=useState<LocalRaceState|null>(null);
+  const setup=!localSession;
+  const [confirm,setConfirm]=useState<"end"|"discard"|"disable"|null>(null);
+  const [setupError,setSetupError]=useState("");
+  const checkpoint=useLocalRaceCheckpoint(!online&&!authLoading&&(!isPro||(pro&&!entLoading&&!entError)),user?.id,game,localSession);
   const [count, setCount] = useState(2);
   const difficulty=2;
-  const [turn, setTurn] = useState(0);
-  const [turnKey, setTurnKey] = useState(0);
-  const [pendingMove, setPendingMove] = useState<RaceMove | null>(null);
-  const [moveNotice, setMoveNotice] = useState("");
-  const resolvedTurn = useRef<number | null>(null);
-  const appliedTurn = useRef<number | null>(null);
+  const turn=localSession?.turn??0;
+  const turnKey=localSession?localSession.snapshot.id+":"+localSession.snapshot.events.length:"setup";
+  const pendingMove=localSession?.pendingMove??null;
+  const moveNotice=localSession?.notice??"";
   const [remaining, setRemaining] = useState<number | null>(null);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [recoveryGate] = useState(() => createTurnAdvanceGate());
@@ -260,12 +254,12 @@ function QuizRaceSession() {
 
   const turnExpired = online && room?.status === "active" && remaining === 0;
 
-  const list = online ? onlinePlayers : players;
-  const n = online ? list.length : count;
+  const list:Player[] = online ? onlinePlayers : localSession?.players??players;
+  const n = online ? list.length : localSession?.players.length??count;
   const activeIdx = online ? seatOrder.indexOf(room?.active_seat ?? -1) : turn;
   const active = list[activeIdx];
   const onlineDifficulty = online ? (room?.difficulty ?? 2) : difficulty;
-  const myTurn = online ? active?.userId === user?.id : true;
+  const myTurn = online ? !!user&&active?.userId === user.id : true;
   const onlineTurnKey = online
     ? `${room?.active_seat}-${room?.round_no}-${room?.turn_started_at}`
     : turnKey;
@@ -286,71 +280,64 @@ function QuizRaceSession() {
 
   const winner = online
     ? isArcadeRoomComplete(room?.status)
-      ? list.find((p) => (game === "ludo" ? p.position >= LUDO_HOME : p.position >= 100))
+      ? list.find(p=>game==="ludo"?p.position>=LUDO_HOME:p.position>=100)
       : undefined
-    : players
-        .slice(0, count)
-        .find((p) =>
-          game === "ludo" ? p.tokens.every((t) => t === LUDO_HOME) : p.position >= 100,
-        );
+    : localSession?.winner!==null&&localSession?.winner!==undefined?list[localSession.winner]:undefined;
+  const finished=online?isArcadeRoomComplete(room?.status):!!localSession?.finished;
+  const localStamp=localSession?raceStamp(localSession):null;
+  const canAsk=!!active?.sportId&&practiceSports.some(s=>s.id===active.sportId)&&!sportsQuery.isError&&!bankQuery.isError;
+  const start=()=>{
+    if(online||!checkpoint.ready||checkpoint.offer||localSession||!practiceRosterReady(players,count,sports,bank)||sportsQuery.isError||bankQuery.isError)return;
+    try{
+     const seats:RaceSeat[]=players.slice(0,count).map(p=>({name:p.name,avatar:p.avatar,sportId:p.sportId!,tokenStyle:p.tokenStyle,tokenColor:p.tokenColor}));
+     const next=createLocalRace(crypto.randomUUID(),game,seats);
+     if(!next){setSetupError("Check the player names and sports before starting.");return;}
+     setSetupError("");setLocalSession(old=>old??next);
+    }catch{setSetupError("Could not start the local match. Try again.");}
+  };
+  const reset=()=>{
+   if(online)return void navigate({to:"/arcade/rooms"});
+   if(localSession)setConfirm("end");
+   else void navigate({to:"/arcade"});
+  };
+  const endLocal=()=>{
+   if(checkpoint.hasPrevious)checkpoint.discard();
+   checkpoint.setSave(false);setLocalSession(null);setConfirm(null);
+  };
+  const resolveLocal=({correct,usedClue}:QuestionOutcome)=>{
+   if(online||!localStamp||finished)return;
+   const move=correct?(usedClue?5:6):0;
+   setLocalSession(old=>old?answerRace(old,localStamp,move):old);
+  };
+  const chooseLocalToken=(index:number)=>{
+   if(online||!localStamp||finished)return;
+   setLocalSession(old=>old?chooseRaceToken(old,localStamp,index):old);
+  };
+  const resume=()=>{
+   const next=checkpoint.resume();
+   if(!next)return;
+   setCount(next.players.length);
+   setPlayers(old=>old.map((p,i)=>next.players[i]?{...next.players[i]!}:p));
+   setLocalSession(next);setSetupError("");setConfirm(null);
+  };
+  const saveControl=<div className="mt-4 rounded-xl border border-border p-3 space-y-1">
+   <label className="flex min-h-11 items-center gap-3 text-sm font-medium"><input type="checkbox" className="size-5" checked={checkpoint.save} disabled={!checkpoint.ready||!checkpoint.available} onChange={e=>{
+    if(e.target.checked)checkpoint.setSave(true);
+    else if(checkpoint.hasPrevious&&localSession)setConfirm("disable");
+    else checkpoint.setSave(false);
+   }}/>Save this race on this device</label>
+   <p className="text-xs text-muted-foreground">Optional. Player names, sport settings and completed actions remain in this browser. Resume for seven days after the last checkpoint; delete the save or clear browser storage to remove it. An earned Ludo move is preserved, but unanswered questions are not saved. No account XP or rank points.</p>
+   {checkpoint.save&&checkpoint.savedAt!==null&&<p role="status" className="text-xs text-primary">Checkpoint saved · {new Date(checkpoint.savedAt).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</p>}
+  </div>;
+  const confirmation=confirm&&<div className="panel mt-4 space-y-3 p-4" role="group" aria-label="Confirm local race change">
+   <p className="text-sm">{confirm==="end"?"End this race and remove its saved checkpoint, if any?":confirm==="discard"?"Delete the saved race from this device?":"Turn off saving and delete the checkpoint? Your current race can continue."}</p>
+   <div className="flex flex-wrap gap-2"><Button variant="destructive" onClick={()=>{
+    if(confirm==="end"){endLocal();return;}
+    checkpoint.discard();checkpoint.setSave(false);setConfirm(null);
+   }}>Confirm</Button><Button variant="outline" onClick={()=>setConfirm(null)}>Keep race</Button></div>
+  </div>;
 
-  const start = () => {
-    if (!practiceRosterReady(players,count,sports,bank)||sportsQuery.isError||bankQuery.isError) return;
-    setSetup(false);
-    setTurn(0);
-    setTurnKey((k) => k + 1);
-  };
-  const reset = () => {
-    if (online) return void navigate({ to: "/arcade/rooms" });
-    setSetup(true);
-    setPendingMove(null);
-    setMoveNotice("");
-    resolvedTurn.current = null;
-    appliedTurn.current = null;
-    setPlayers((x) => x.map((p) => ({ ...p, position: 0, tokens: [0, 0, 0, 0] })));
-  };
-
-  const finishLocalTurn = (again: boolean) => {
-    setPendingMove(null);
-    setTurn(again ? turn : (turn + 1) % count);
-    setTurnKey(k=>k+1);
-  };
-  const resolveLocal = ({correct,usedClue}: QuestionOutcome) => {
-    if (online || setup || winner || resolvedTurn.current===turnKey) return;
-    resolvedTurn.current=turnKey;
-    if(!correct){
-      setMoveNotice(`${active?.name??"Player"}: no movement. Next player.`);
-      finishLocalTurn(false);
-      return;
-    }
-    const move: RaceMove = usedClue ? 5 : 6;
-    if(game==="ludo"){
-      if(!localLudoChoices(players[turn]!.tokens,move).length){
-        setMoveNotice(`${active?.name??"Player"} earned ${move}, but no token can move. Next player.`);
-        finishLocalTurn(false);return;
-      }
-      setPendingMove(move);
-      setMoveNotice(`${active?.name??"Player"} earned ${move}. Choose a legal token.`);
-      return;
-    }
-    const before=players[turn]!.position;
-    const landed=snakesLanding(before,move,JUMPS);
-    const raw=Math.min(100,before+move);
-    setPlayers(current=>current.map((p,i)=>i===turn?{...p,position:landed}:p));
-    setMoveNotice(`${active?.name??"Player"}: +${move}, square ${landed}${landed>raw?" · ladder!":landed<raw?" · snake!":""}.`);
-    finishLocalTurn(move===6 && landed<100);
-  };
-  const chooseLocalToken=(tokenIndex:number)=>{
-    if(online||pendingMove===null||appliedTurn.current===turnKey||winner)return;
-    const move=pendingMove;
-    const result=applyLocalLudoMove(players.slice(0,count),turn,tokenIndex,move,LUDO_SAFE);
-    if(!result)return;
-    appliedTurn.current=turnKey;
-    setPlayers(current=>[...result.players,...current.slice(count)]);
-    setMoveNotice(`${active?.name??"Player"} moved token ${tokenIndex+1}${result.captured?` · captured ${result.captured} rival token${result.captured===1?"":"s"}`:""}.`);
-    finishLocalTurn(move===6&&!result.players[turn]!.tokens.every(v=>v===LUDO_HOME));
-  };
-
+  if(!online&&isPro&&entError)return <Shell title={title} onBack={()=>void navigate({to:"/arcade"})}><p role="alert" className="mt-6 text-sm">Pro access could not be verified.</p><Button className="mt-3" onClick={retryEntitlement}>Retry membership</Button></Shell>;
   if (!online && isPro && entLoading) return <Shell title={title} onBack={()=>void navigate({to:"/arcade"})}><p role="status" className="mt-8">Checking Pro access…</p></Shell>;
   if (online && room && room.mode_slug !== (game === "ludo" ? "quiz-ludo" : "quiz-snakes-ladders")) return <Shell title={title} onBack={reset}><div role="alert" className="panel mt-6 p-4">This room is for a different game. <Link className="text-primary underline" to="/arcade/rooms">Return to rooms</Link></div></Shell>;
 
@@ -385,6 +372,8 @@ function QuizRaceSession() {
     );
   }
 
+  if(!online&&!checkpoint.ready)return <Shell title={title} onBack={()=>void navigate({to:"/arcade"})}><p role="status" className="mt-6">Checking saved local race…</p></Shell>;
+  if(!online&&setup&&checkpoint.offer)return <Shell title={title} onBack={()=>void navigate({to:"/arcade"})}><section className="panel mt-5 space-y-3 p-5"><h2 className="text-2xl font-semibold">Continue saved {title}</h2><p className="text-sm text-muted-foreground">{checkpoint.offer.session.players.length} players · {checkpoint.offer.session.finished?"Finished":`Turn ${checkpoint.offer.session.turnNumber}${checkpoint.offer.session.pendingMove!==null?" · choose your earned token move":""}`}</p><div className="flex flex-wrap gap-2"><Button onClick={resume}>Resume race</Button><Button variant="outline" onClick={()=>setConfirm("discard")}>Discard saved race</Button></div></section>{checkpoint.notice&&<p role="status" className="mt-3 text-sm">{checkpoint.notice}</p>}{confirmation}</Shell>;
   if (!online && setup) {
     return (
       <Shell title={title} onBack={() => void navigate({ to: "/arcade" })}>
@@ -450,6 +439,10 @@ function QuizRaceSession() {
           {(sportsQuery.isPending||bankQuery.isPending)&&<p role="status" className="text-sm">Loading practice questions…</p>}
           {(sportsQuery.isError||bankQuery.isError||(!sportsQuery.isPending&&!bankQuery.isPending&&!practiceSports.length))&&<p role="alert" className="text-sm">Sport-specific practice questions unavailable. <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry catalogue</button></p>}
         </div>
+        {checkpoint.notice&&<p role="status" className="mt-3 text-sm">{checkpoint.notice}</p>}
+        {setupError&&<p role="alert" className="mt-3 text-sm text-destructive">{setupError}</p>}
+        {checkpoint.hasPrevious&&checkpoint.available&&<Button variant="outline" className="mt-3" onClick={()=>setConfirm("discard")}>Clear previous checkpoint</Button>}
+        {saveControl}{confirmation}
         <Button
           size="lg"
           className="mt-8 w-full font-bold uppercase tracking-[0.14em]"
@@ -462,30 +455,20 @@ function QuizRaceSession() {
     );
   }
 
-  if (winner) {
-    const idx = list.indexOf(winner);
-    return (
-      <Shell title={title} onBack={reset}>
-        <div className="game-card mt-8 p-8 text-center">
-          <Trophy className="mx-auto size-14 text-gold" />
-          <p className="eyebrow mt-4">Winner</p>
-          <div className="mt-3 flex justify-center">
-            <Avatar id={winner.avatar} size={64} />
-          </div>
-          <h2 className={`mt-3 text-5xl ${SEAT_TEXT[idx % 4]}`}>{winner.name}</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {game === "ludo"
-              ? online
-                ? "First token home."
-                : "All four tokens home."
-              : "First to square 100."}
-          </p>
-          <Button className="mt-6" onClick={reset}>
-            {online ? "Back to rooms" : "Play again"}
-          </Button>
-        </div>
-      </Shell>
-    );
+  if(finished){
+   const idx=winner?list.indexOf(winner):-1;
+   return <Shell title={title} onBack={reset}>
+    <div className="game-card mt-8 p-8 text-center">
+     <Trophy className="mx-auto size-14 text-gold" aria-hidden/>
+     <p className="eyebrow mt-4">{winner?"Winner":"Match ended"}</p>
+     {winner&&<div className="mt-3 flex justify-center"><Avatar id={winner.avatar} size={64}/></div>}
+     <h2 className={"mt-3 text-4xl "+(idx>=0?SEAT_TEXT[idx%4]:"")}>{winner?winner.name:online?"No confirmed winner":"Friendly draw"}</h2>
+     <p className="mt-2 text-sm text-muted-foreground">{winner?game==="ludo"?online?"First token home.":"All four tokens home.":"First to square 100.":online?"The room has ended without a confirmed race winner.":LOCAL_RACE_TURN_LIMIT+" completed turns reached. No winner is awarded."}</p>
+     <div className="mt-4 grid gap-2 sm:grid-cols-2">{list.slice(0,n).map((p,i)=><div key={i} className="rounded-xl border border-border p-3"><p className="text-sm font-semibold break-words">{p.name}</p><p className="text-xs text-muted-foreground">{game==="ludo"&&!online?p.tokens.filter(t=>t===LUDO_HOME).length+"/4 tokens home":"Position "+p.position}</p></div>)}</div>
+     <Button className="mt-6" onClick={reset}>{online?"Back to rooms":"End race / play again"}</Button>
+     {!online&&<>{saveControl}{confirmation}{checkpoint.notice&&<p role="status" className="mt-3 text-sm">{checkpoint.notice}</p>}</>}
+    </div>
+   </Shell>;
   }
 
   if (online && (!room || !roomPlayers?.length || room.status !== "active") && !isArcadeRoomComplete(room?.status)) {
@@ -522,6 +505,7 @@ function QuizRaceSession() {
   return (
     <Shell title={title} onBack={reset}>
       {online && <ConnectionBanner status={presence.myStatus} />}
+      {!online&&localSession&&<div className="panel mt-4 p-3"><p role="status" className="text-sm font-semibold">Turn {localSession.turnNumber} of {LOCAL_RACE_TURN_LIMIT} · {active.name}</p><p className="mt-1 text-xs text-muted-foreground">Local friendly race. A correct first-attempt move may earn another turn. At the turn limit the race ends in a draw.</p>{checkpoint.notice&&<p role="status" className="mt-2 text-sm">{checkpoint.notice}</p>}</div>}
       {roomId && user && room?.status === "active" && roomPlayers?.some(p => p.user_id === user.id && p.status !== "disconnected") && <RoomQuickChat key={roomId} roomId={roomId} userId={user.id} players={roomPlayers} />}
       {online && (
         <div className="mt-6 flex items-center justify-between text-[0.62rem] font-black uppercase tracking-[0.16em]">
@@ -621,13 +605,14 @@ function QuizRaceSession() {
                 })}
               </div>
             </section>
-          ) : (
+          ) : !online&&!canAsk ? (<div className="panel p-4" role="status"><p className="text-sm">This player’s sport criteria are unavailable. Your board is preserved.</p><Button variant="outline" className="mt-3" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry questions</Button><Button variant="ghost" className="mt-3" onClick={()=>resolveLocal({correct:false,usedClue:false,passed:true})}>Pass turn</Button></div>) : (
             <QuestionCard key={onlineTurnKey} modeSlug={game === "ludo" ? "quiz-ludo" : "quiz-snakes-ladders"} turnKey={onlineTurnKey} sportId={active.sportId} categoryKey={active.categoryKey}
               difficulty={onlineDifficulty} roomId={roomId ?? null} humanPractice={!online} canAnswer={myTurn && !turnExpired} bank={bank}
               accentClass={SEAT_TEXT[(active.seat??activeIdx) % 4]!} onResolved={o=>{if(!online)resolveLocal(o);}} />
           )}
         </div>
       </div>
+      {!online&&<>{saveControl}<Button variant="outline" className="mt-3" onClick={reset}>End race / change setup</Button>{confirmation}</>}
     </Shell>
   );
 }
