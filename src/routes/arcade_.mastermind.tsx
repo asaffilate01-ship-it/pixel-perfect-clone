@@ -1,13 +1,14 @@
 import {parseGameRoomSearch} from "@/lib/gridSessionSafety";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {createLocalMastermind,mastermindStamp,mastermindSeat,mastermindPhase,mastermindSport,mastermindRemaining,startMastermindTurn,answerMastermind,endMastermindTurn,expireMastermind,mastermindStandings,mastermindSaveKey,encodeMastermindSave,decodeMastermindSave,MASTERMIND_ROUND_MS,MASTERMIND_ANSWER_LIMIT,type LocalMastermind} from "@/lib/localMastermind";
+import {useDeviceCheckpoint} from "@/hooks/useDeviceCheckpoint";
 import { Brain, ChevronLeft, Eye, Gem, Radio, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetchSports } from "@/lib/fanzeno";
 import {availablePracticeSports,practiceRosterReady} from "@/lib/practiceCriteria";
 import {QuickGameGuide} from "@/components/game/QuickGameGuide";
-import {createLocalRoundClock} from "@/lib/gameSessionSafety";
 import { fetchClueBank, fetchRoom, fetchRoomPlayers, SEAT_TEXT } from "@/lib/arcadeQuiz";
 import { useEntitlements } from "@/lib/entitlements";
 import { useAuth } from "@/hooks/useAuth";
@@ -43,7 +44,8 @@ export const Route = createFileRoute("/arcade_/mastermind")({
   component: MastermindPage,
 });
 
-const ROUND_SECONDS = 180;
+const ROUND_SECONDS=MASTERMIND_ROUND_MS/1000;
+const checkpointCodec={encode:encodeMastermindSave,decode:decodeMastermindSave};
 type P = {
   name: string;
   avatar: string;
@@ -58,6 +60,7 @@ type P = {
 function MastermindPage() {
   const {room,invalidRoom}=Route.useSearch();const {user,loading}=useAuth();const navigate=useNavigate();
   if(invalidRoom)return <Shell onBack={()=>void navigate({to:"/arcade/rooms"})}><p role="alert" className="panel mt-6 p-4">This room link is invalid. Open a room from the lobby.</p><Button asChild className="mt-4"><Link to="/arcade/rooms">Open rooms</Link></Button></Shell>;
+  if(!room&&loading)return <Shell onBack={()=>void navigate({to:"/arcade"})}><p role="status" className="mt-6">Loading local practice setup…</p></Shell>;
   return <MastermindSession key={`${room??"local"}:${loading?"checking":user?.id??"guest"}`}/>;
 }
 function MastermindSession() {
@@ -67,7 +70,7 @@ function MastermindSession() {
   const qc = useQueryClient();
   const { user, loading: authLoading } = useAuth();
   const presence = useArcadePresence(roomId, user?.id);
-  const { pro, loading: entLoading } = useEntitlements();
+  const { pro, loading: entLoading,error:entError,retry:retryEntitlement } = useEntitlements();
   const sportsQuery=useQuery({ queryKey: ["sports"], queryFn: fetchSports });
   const bankQuery=useQuery({ queryKey: ["clue-bank"], queryFn: fetchClueBank });
   const sports=sportsQuery.data,bank=bankQuery.data;
@@ -95,7 +98,11 @@ function MastermindSession() {
     refetchInterval: online ? 8_000 : false,
   });
 
-  const [setup, setSetup] = useState(true);
+  const [localSession,setLocalSession]=useState<LocalMastermind|null>(null);
+  const setup=localSession===null;
+  const [confirm,setConfirm]=useState<"end"|"turn"|"discard"|"disable"|null>(null);
+  const [setupError,setSetupError]=useState("");
+  const checkpoint=useDeviceCheckpoint(mastermindSaveKey(user?.id),localSession?.snapshot??null,checkpointCodec,!online&&!authLoading&&!entLoading&&!entError&&pro);
   const [count, setCount] = useState(2);
   const [players, setPlayers] = useState<P[]>(() =>
     Array.from({ length: 4 }, (_, i) => ({
@@ -108,14 +115,16 @@ function MastermindSession() {
       correct: 0,
     })),
   );
-  const [active, setActive] = useState(0);
-  const [phase, setPhase] = useState<1 | 2>(1);
-  const [seconds, setSeconds] = useState(ROUND_SECONDS);
-  const [question, setQuestion] = useState(1);
-  const [finished, setFinished] = useState(false);
-  const nextTurnRef = useRef<() => void>(() => {});
-  const localClock=useRef<ReturnType<typeof createLocalRoundClock>|null>(null);
-  const localRoundKey=active+":"+phase;
+  const active=localSession?mastermindSeat(localSession):0;
+  const phase=localSession?mastermindPhase(localSession):1;
+  const [localNow,setLocalNow]=useState(0);
+  const seconds=localSession?mastermindRemaining(localSession,localNow):ROUND_SECONDS;
+  const localStamp=localSession?mastermindStamp(localSession):null;
+  const localDeadline=localSession?.deadline??null;
+  const localId=localSession?.snapshot.id??null;
+  const [onlineQuestion,setOnlineQuestion]=useState(1);
+  const question=online?onlineQuestion:localSession?.question??1;
+  const finished=!!localSession?.finished;
 
   useEffect(() => {
     if (online || !setup || !practiceSports.length) return;
@@ -167,39 +176,27 @@ function MastermindSession() {
     [roomPlayers],
   );
   const seatOrder = useMemo(() => (roomPlayers ?? []).map((p) => p.seat), [roomPlayers]);
-  const list = online ? onlinePlayers : players;
-  const n = online ? list.length : count;
+  const list:P[] = online ? onlinePlayers : localSession?.players??players;
+  const n = online ? list.length : localSession?.players.length??count;
   const activeIdx = online ? seatOrder.indexOf(room?.active_seat ?? -1) : active;
   const currentPhase: 1 | 2 = online ? ((room?.round_no ?? 1) >= 2 ? 2 : 1) : phase;
   const isFinished = online ? isArcadeRoomComplete(room?.status) : finished;
-  const myTurn = online ? list[activeIdx]?.userId === user?.id : true;
+  const myTurn = online ? !!user&&list[activeIdx]?.userId === user.id : true;
   const [onlineSeconds, setOnlineSeconds] = useState(ROUND_SECONDS);
 
   useEffect(() => {
-    if (online) setQuestion(1);
+    if (online) setOnlineQuestion(1);
   }, [online, room?.active_seat, room?.round_no]);
 
-  const nextTurn = () => {
-    if(online||setup||finished||localClock.current?.key!==localRoundKey||!localClock.current.close())return;
-    setSeconds(ROUND_SECONDS);
-    setQuestion(1);
-    if (active + 1 < count) setActive(active + 1);
-    else if (phase === 1) {
-      setPhase(2);
-      setActive(0);
-    } else setFinished(true);
-  };
-  nextTurnRef.current = nextTurn;
-
-  useEffect(() => {
-    if (online || setup || finished) return;
-    const clock=createLocalRoundClock(localRoundKey,Date.now(),ROUND_SECONDS);
-    localClock.current=clock;
-    const tick=()=>{if(localClock.current!==clock)return;const left=clock.remaining(Date.now());setSeconds(left);if(left===0)nextTurnRef.current();};
-    tick();
-    const t=setInterval(tick,250);
-    return ()=>{clearInterval(t);if(localClock.current===clock)localClock.current=null;};
-  }, [online, setup, finished,localRoundKey]);
+  useEffect(()=>{
+    if(online||!pro||entLoading||entError||localDeadline===null||!localId||finished)return;
+    const tick=()=>{
+      const now=Date.now();setLocalNow(now);
+      if(now>=localDeadline)setLocalSession(s=>s&&s.snapshot.id===localId&&s.deadline===localDeadline?expireMastermind(s,now):s);
+    };
+    tick();const timer=window.setInterval(tick,250);
+    return()=>window.clearInterval(timer);
+  },[online,pro,entLoading,entError,localDeadline,localId,finished]);
 
   // Online turns are authoritative. Host auto-handoff prevents a disconnected
   // active player from freezing the whole match. One request per turn is allowed
@@ -263,57 +260,77 @@ function MastermindSession() {
     return () => clearInterval(t);
   }, [online, room?.turn_ends_at, isFinished, canAdvanceOnline, advanceOnlineTurn]);
 
-  const markLocal = (correct: boolean, passed: boolean) => {
-    if(online||setup||finished||localClock.current?.key!==localRoundKey||!localClock.current.canAnswer(Date.now()))return;
-    setPlayers((x) =>
-      x.map((p, i) =>
-        i === active
-          ? {
-              ...p,
-              points: p.points + (correct ? 100 : 0),
-              correct: p.correct + (correct ? 1 : 0),
-              passes: p.passes + (passed ? 1 : 0),
-            }
-          : p,
-      ),
-    );
-    setQuestion((q) => q + 1);
+  const localSport=localSession?mastermindSport(localSession):null;
+  const canAskLocal=!!localSport&&!sportsQuery.isError&&!bankQuery.isError&&practiceSports.some(s=>s.id===localSport);
+  const markLocal=(correct:boolean,passed:boolean)=>{
+    if(online||!localStamp||!pro||entLoading||entError)return;
+    const now=Date.now();setLocalNow(now);
+    setLocalSession(s=>s?answerMastermind(s,localStamp,passed?"pass":correct?"correct":"wrong",now):s);
   };
-
-  const standings = useMemo(
-    () =>
-      list
-        .slice(0, n)
-        .map((p, i) => ({ ...p, seat: i }))
-        .sort((a, b) => b.points - a.points || a.passes - b.passes || b.correct - a.correct),
-    [list, n],
-  );
-
-  const current = list[activeIdx];
-  // Every answer advances the active player's local question index. Incorrect
-  // answers score zero, so points/passes alone cannot identify a fresh question.
-  const turnKey = online
-    ? `${room?.active_seat}-${room?.round_no}-${question}`
-    : `${active}-${phase}-${question}`;
-  // Round 2 is "all sports": pick a random sport per question, stable for the life of the turn key.
-  const randomSport = useMemo(
-    () => {const pool=online?(sports??[]).filter(s=>s.enabled):practiceSports;return pool[Math.floor(Math.random()*pool.length)]?.id??null;},
+  const startTurn=()=>{
+    if(!localStamp||!canAskLocal||!pro||entLoading||entError)return;
+    const now=Date.now();setLocalNow(now);
+    setLocalSession(s=>s?startMastermindTurn(s,localStamp,now):s);
+  };
+  const nextTurn=()=>{
+    if(!localStamp)return;
+    const now=Date.now();
+    setLocalSession(s=>s?endMastermindTurn(s,localStamp,now):s);
+    setConfirm(null);
+  };
+  const startMatch=()=>{
+    if(online||!checkpoint.ready||checkpoint.offer||localSession||!pro||entLoading||entError||!practiceRosterReady(players,count,sports,bank)||sportsQuery.isError||bankQuery.isError)return;
+    try{
+      const next=createLocalMastermind(crypto.randomUUID(),players.slice(0,count).map(p=>({name:p.name,avatar:p.avatar,sportId:p.sportId!})),practiceSports.map(s=>s.id));
+      if(!next){setSetupError("Check player names and available sports before starting.");return;}
+      setLocalSession(old=>old??next);setSetupError("");setConfirm(null);
+    }catch{setSetupError("Could not start a local match. Try again.");}
+  };
+  const resume=()=>{
+    const saved=checkpoint.resume();if(!saved)return;
+    const now=Date.now();setLocalNow(now);setLocalSession(expireMastermind(saved,now));
+    setCount(saved.players.length);setPlayers(old=>old.map((p,i)=>saved.players[i]?{...saved.players[i]!}:p));
+    setConfirm(null);setSetupError("");
+  };
+  const reset=()=>{
+    if(online)return void navigate({to:"/arcade/rooms"});
+    if(localSession)setConfirm("end");
+    else void navigate({to:"/arcade"});
+  };
+  const endMatch=()=>{
+    if(checkpoint.hasPrevious)checkpoint.discard();
+    checkpoint.setSave(false);setLocalSession(null);setConfirm(null);
+  };
+  const standings=useMemo(()=>mastermindStandings(list.slice(0,n)),[list,n]);
+  const turnKey=online
+    ? [room?.active_seat,room?.round_no,room?.turn_started_at,question].join(":")
+    : localSession?localSession.snapshot.id+":"+localSession.snapshot.events.length:"setup";
+  // Keep online room question selection unchanged. Local mixed-sport order
+  // uses the frozen, validated pool rather than changing after refresh.
+  const randomSport=useMemo(()=>{
+    const pool=(sports??[]).filter(s=>s.enabled);return pool[Math.floor(Math.random()*pool.length)]?.id??null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [turnKey, sports,practiceSports,online],
-  );
+  },[turnKey,sports]);
+  const saveControl=<div className="mt-4 rounded-xl border border-border bg-background/75 p-3 space-y-1">
+   <label className="flex min-h-11 items-center gap-3 text-sm font-medium"><input type="checkbox" className="size-5" checked={checkpoint.save} disabled={!checkpoint.ready||!checkpoint.available} onChange={e=>{
+    if(e.target.checked)checkpoint.setSave(true);
+    else if(checkpoint.hasPrevious&&localSession)setConfirm("disable");
+    else checkpoint.setSave(false);
+   }}/>Save this match on this device</label>
+   <p className="text-xs text-muted-foreground">Optional. Names, sport settings, marked answers and turn times stay in this browser. Resume for seven days after the last checkpoint. A running timer keeps counting while you are away; the next player waits to start. No question text, account XP or online result is saved. Delete the save or clear browser storage to remove it.</p>
+   {checkpoint.save&&checkpoint.savedAt!==null&&<p role="status" className="text-xs text-primary">Checkpoint saved · {new Date(checkpoint.savedAt).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</p>}
+  </div>;
+  const confirmation=confirm&&<div className="panel mt-4 space-y-3 p-4" role="group" aria-label="Confirm Mastermind change">
+   <p className="text-sm">{confirm==="end"?"End this match and clear its saved checkpoint, if any?":confirm==="turn"?"End the current player’s timed turn? Unused time is not carried over.":confirm==="discard"?"Delete the saved Mastermind match?":"Turn off saving and delete the checkpoint? Your match can continue."}</p>
+   <div className="flex flex-wrap gap-2"><Button variant="destructive" onClick={()=>{
+    if(confirm==="end"){endMatch();return;}
+    if(confirm==="turn"){nextTurn();return;}
+    checkpoint.discard();checkpoint.setSave(false);setConfirm(null);
+   }}>Confirm</Button><Button variant="outline" onClick={()=>setConfirm(null)}>Keep playing</Button></div>
+  </div>;
+  const checkpointNotice=checkpoint.notice&&<p role="status" className="mt-3 text-sm text-muted-foreground">{checkpoint.notice}</p>;
 
-  const reset = () => {
-    if (online) return void navigate({ to: "/arcade/rooms" });
-    localClock.current=null;
-    setSetup(true);
-    setQuestion(1);
-    setFinished(false);
-    setPhase(1);
-    setActive(0);
-    setSeconds(ROUND_SECONDS);
-    setPlayers((x) => x.map((p) => ({ ...p, points: 0, passes: 0, correct: 0 })));
-  };
-
+  if(!online&&entError)return <Shell onBack={()=>void navigate({to:"/arcade"})}><p role="alert" className="mt-6 text-sm">Pro access could not be verified.</p><Button className="mt-3" onClick={retryEntitlement}>Retry membership</Button></Shell>;
   if (!online && entLoading) return <Shell onBack={()=>void navigate({to:"/arcade"})}><p role="status" className="mt-6">Checking Pro access…</p></Shell>;
   if(online&&room&&room.mode_slug!=="sports-mastermind")return <Shell onBack={reset}><p role="alert" className="mt-6">This room is for a different game. Return to the room lobby.</p></Shell>;
   if (!online && !entLoading && !pro) {
@@ -345,6 +362,14 @@ function MastermindSession() {
     );
   }
 
+  if(!online&&!checkpoint.ready)return <Shell onBack={()=>void navigate({to:"/arcade"})}><p role="status" className="mt-6">Checking saved local matches…</p></Shell>;
+  if(!online&&setup&&checkpoint.offer)return <Shell onBack={()=>void navigate({to:"/arcade"})}>
+   <section className="panel mt-5 space-y-3 p-5"><h2 className="text-2xl font-semibold">Continue saved Mastermind</h2>
+    <p className="text-sm text-muted-foreground">{checkpoint.offer.session.players.length} players · {checkpoint.offer.session.finished?"Completed":"Round "+mastermindPhase(checkpoint.offer.session)+"/2"}</p>
+    <p className="text-xs text-muted-foreground">A running turn may have expired while you were away. The next player starts only when ready.</p>
+    <div className="flex flex-wrap gap-2"><Button onClick={resume}>Resume match</Button><Button variant="outline" onClick={()=>setConfirm("discard")}>Discard saved match</Button></div>
+   </section>{checkpointNotice}{confirmation}
+  </Shell>;
   if (!online && setup) {
     return (
       <Shell onBack={() => void navigate({ to: "/arcade" })}>
@@ -404,50 +429,35 @@ function MastermindSession() {
           {(sportsQuery.isPending||bankQuery.isPending)&&<p role="status" className="text-sm">Loading practice questions…</p>}
           {(sportsQuery.isError||bankQuery.isError||(!sportsQuery.isPending&&!bankQuery.isPending&&!practiceSports.length))&&<p role="alert" className="text-sm">Practice questions unavailable. <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry catalogue</button></p>}
         </div>
+        {checkpointNotice}{setupError&&<p role="alert" className="mt-3 text-sm text-destructive">{setupError}</p>}
+        {checkpoint.hasPrevious&&checkpoint.available&&<Button variant="outline" className="mt-3" onClick={()=>setConfirm("discard")}>Clear previous checkpoint</Button>}
+        {saveControl}{confirmation}
         <Button
           size="lg"
           className="mt-6 w-full font-bold uppercase tracking-[0.14em]"
-          onClick={() => {if(practiceRosterReady(players,count,sports,bank)&&!sportsQuery.isError&&!bankQuery.isError)setSetup(false);}}
+          onClick={startMatch}
           disabled={!practiceRosterReady(players,count,sports,bank)||sportsQuery.isError||bankQuery.isError}
         >
-          Start Mastermind
+          Set up Mastermind
         </Button>
       </Shell>
     );
   }
 
-  if (isFinished && standings[0]) {
-    const w = standings[0];
-    return (
-      <Shell onBack={reset}>
-        <div className="game-card mt-8 p-8 text-center">
-          <Trophy className="mx-auto size-14 text-gold" />
-          <p className="eyebrow mt-4">Winner</p>
-          <div className="mt-3 flex justify-center">
-            <Avatar id={w.avatar} size={64} />
-          </div>
-          <h2 className={`mt-3 text-5xl ${SEAT_TEXT[w.seat % 4]}`}>{w.name}</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {w.points} points · {w.passes} passes
-          </p>
-        </div>
-        <div className="game-card mt-4 space-y-2 p-3">
-          {standings.map((p, i) => (
-            <div key={p.seat} className="panel flex items-center gap-3 px-4 py-3">
-              <span className="w-6 font-display text-2xl text-muted-foreground">{i + 1}</span>
-              <Avatar id={p.avatar} size={28} />
-              <span className="flex-1 text-sm font-bold">{p.name}</span>
-              <span className="text-xs text-muted-foreground">
-                {p.points} · {p.passes}P
-              </span>
-            </div>
-          ))}
-        </div>
-        <Button className="mt-6 w-full" onClick={reset}>
-          {online ? "Back to rooms" : "Play again"}
-        </Button>
-      </Shell>
-    );
+  if(online&&isFinished&&(!user||authLoading||playersPending||playersError||roomError||!roomPlayers?.length))return <Shell onBack={reset}><div className="panel mt-6 space-y-3 p-4" role={playersError||roomError?"alert":"status"}><p>{!user&&!authLoading?"Sign in to view this room’s result.":authLoading||playersPending?"Loading the completed room result…":"The completed room result is unavailable. Retry to check saved scores."}</p>{user&&!authLoading&&<Button variant="outline" onClick={()=>{void retryRoom();void retryPlayers();}}>Retry result</Button>}<Button asChild variant="ghost"><Link to="/arcade/rooms">Back to rooms</Link></Button></div></Shell>;
+  if(isFinished){
+    const leaders=standings.filter(p=>p.rank===1);
+    return <Shell onBack={reset}>
+      <div className="game-card mt-8 p-6 text-center"><Trophy className="mx-auto size-14 text-gold" aria-hidden/>
+       <p className="eyebrow mt-4">{leaders.length>1?"Shared first place":leaders.length===1?"Winner":"Match ended"}</p>
+       {leaders.map(p=><div key={p.seat} className="mt-3 flex items-center justify-center gap-3"><Avatar id={p.avatar} size={40}/><strong className="break-words text-2xl">{p.name}</strong></div>)}
+       {leaders[0]&&<p className="mt-2 text-sm text-muted-foreground">{leaders[0].points} points · {leaders[0].passes} passes{leaders.length>1?" · Equal tiebreakers":""}</p>}
+       {!online&&<p className="mt-2 text-xs text-muted-foreground">Local human-checked result. No account points.</p>}
+      </div>
+      <div className="game-card mt-4 space-y-2 p-3">{standings.map(p=><div key={p.seat} className="panel flex items-center gap-3 px-4 py-3"><span className="w-6 font-display text-2xl text-muted-foreground">{p.rank}</span><Avatar id={p.avatar} size={28}/><span className="min-w-0 flex-1 break-words text-sm font-bold">{p.name}</span><span className="text-xs text-muted-foreground">{p.points} pts · {p.passes} passes</span></div>)}</div>
+      <Button className="mt-6 w-full" onClick={reset}>{online?"Back to rooms":"End match / play again"}</Button>
+      {!online&&<>{saveControl}{checkpointNotice}{confirmation}</>}
+    </Shell>;
   }
 
   const p = list[activeIdx];
@@ -483,7 +493,8 @@ function MastermindSession() {
   }
   const sportName = sports?.find((s) => s.id === p.sportId)?.name ?? "Chosen sport";
   const shown = online ? onlineSeconds : seconds;
-  const questionSport = currentPhase === 1 ? p.sportId : randomSport;
+  const questionSport = online?(currentPhase===1?p.sportId:randomSport):localSport;
+  const awaitingReady=!online&&localDeadline===null;
 
   return (
     <Shell onBack={reset} studio>
@@ -496,8 +507,7 @@ function MastermindSession() {
         <span className="text-muted-foreground">Round {currentPhase}/2</span>
       </div>
       <div
-        className="mt-3 grid gap-2"
-        style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
+        className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
       >
         {list.slice(0, n).map((x, i) => (
           <div
@@ -510,7 +520,7 @@ function MastermindSession() {
               <Avatar id={x.avatar} size={30} />
             </div>
             <p
-              className={`mt-1 truncate text-[0.6rem] font-black uppercase tracking-[0.12em] ${SEAT_TEXT[i % 4]}`}
+              className={`mt-1 break-words text-xs font-semibold ${SEAT_TEXT[i % 4]}`}
             >
               {x.name} {x.userId && <PresenceDot status={presence.byUser.get(x.userId)} />}
             </p>
@@ -533,7 +543,7 @@ function MastermindSession() {
         </div>
       </div>
 
-      <QuestionCard
+      {awaitingReady?<section className="panel mt-4 space-y-3 p-4 sm:p-5"><p className="eyebrow">Ready for round {currentPhase}</p><h2 className="text-2xl font-semibold">{p.name}, take your seat</h2><p className="text-sm text-muted-foreground">Your three-minute timer starts only when you press Start turn. {currentPhase===1?"Chosen sport: "+sportName:"Mixed sports from the match’s saved catalogue."}</p><Button className="min-h-12 w-full" disabled={!canAskLocal} onClick={startTurn}>Start turn · 3 minutes</Button>{!canAskLocal&&<p role="alert" className="text-sm">Sport criteria unavailable. <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry questions</button></p>}</section>:!online&&!canAskLocal?<div className="panel mt-4 p-4 space-y-2"><p role="status" className="text-sm">Sport criteria are unavailable. Your timer continues until the turn ends.</p><Button variant="outline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry questions</Button><Button variant="ghost" disabled={shown===0} onClick={()=>markLocal(false,true)}>Pass question</Button></div>:<QuestionCard
         key={turnKey}
         modeSlug="sports-mastermind"
         turnKey={turnKey}
@@ -547,23 +557,24 @@ function MastermindSession() {
         accentClass={SEAT_TEXT[activeIdx % 4]!}
         rewardLabel={() => `Question ${question} · +100`}
         onResolved={(o) => {
-          if (online) setQuestion((value) => value + 1);
+          if (online) setOnlineQuestion((value) => value + 1);
           else markLocal(o.correct, o.passed);
         }}
-      />
+      />}
       <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
         <Eye className="size-3.5 text-primary" /> {online?"Only the active player can answer; scores are shared live with room members.":count>1?"Same-device practice: answers are human-checked and no account XP is awarded.":"Solo practice."}
       </p>
-      {(!online || canAdvanceOnline) && (
+      {((!online&&!awaitingReady) || canAdvanceOnline) && (
         <Button
           variant="ghost"
           className="mt-2 w-full text-muted-foreground"
           disabled={online && (advancePending || !room?.turn_started_at)}
-          onClick={() => online ? void advanceOnlineTurn(true) : nextTurn()}
+          onClick={() => online ? void advanceOnlineTurn(true) : setConfirm("turn")}
         >
           {online && advancePending ? "Advancing turn…" : "End player&apos;s turn"}
         </Button>
       )}
+      {!online&&<>{saveControl}{checkpointNotice}<Button variant="outline" className="mt-3 min-h-11" onClick={reset}>End match / change setup</Button>{confirmation}<p className="mt-2 text-xs text-muted-foreground">Up to {MASTERMIND_ANSWER_LIMIT} questions per local turn.</p></>}
       {advanceFeedback && online && (
         <p role="status" className="mt-2 text-center text-xs text-gold">
           {advanceFeedback}
@@ -614,7 +625,7 @@ function AnalogClock({
   const progress = Math.max(0, Math.min(1, seconds / total));
   const offset = circumference * (1 - progress);
   return (
-    <div className="relative grid size-32 shrink-0 place-items-center sm:size-36">
+    <div className="relative grid size-32 shrink-0 place-items-center sm:size-36" role="timer" aria-label={`${Math.floor(seconds/60)} minutes ${seconds%60} seconds remaining`}>
       <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90">
         <circle
           cx="50"
