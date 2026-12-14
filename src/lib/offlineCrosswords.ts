@@ -7,7 +7,7 @@ export const OFFLINE_CROSSWORDS:OfflineCrossword[]=[
   {answer:"WICKET",clue:"A dismissal target in cricket",row:3,col:1},
   {answer:"SKI",clue:"Equipment used to glide across snow",row:2,col:4,vertical:true},
   {answer:"TENNIS",clue:"Sport played at Wimbledon",row:3,col:6,vertical:true},
-  {answer:"RINK",clue:"A prepared surface for ice skating",row:5,col:4},
+
  ]},
  {size:9,label:"Sports basics",entries:[
   {answer:"RUGBY",clue:"Sport with tries and scrums",row:3,col:2},
