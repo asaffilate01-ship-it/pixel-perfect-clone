@@ -1,377 +1,150 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
-import { QuickGameGuide } from "@/components/game/QuickGameGuide";
-import {
-  Check,
-  ChevronLeft,
-  Lightbulb,
-  LoaderCircle,
-  Puzzle,
-  RefreshCw,
-  RotateCcw,
-  Trophy,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
-import { reserveCrossword, type CrosswordEntry as Entry } from "@/lib/arcadeContent";
-import { DIFFICULTIES } from "@/lib/fanzeno";
-import { Chip } from "@/components/game/ArcadeSetup";
+import {createFileRoute,Link} from "@tanstack/react-router";
+import {useEffect,useMemo,useRef,useState} from "react";
+import {Check,ChevronLeft,Lightbulb,LoaderCircle,Puzzle,RefreshCw,RotateCcw,Trophy} from "lucide-react";
+import {Button} from "@/components/ui/button";
+import {Chip} from "@/components/game/ArcadeSetup";
+import {QuickGameGuide} from "@/components/game/QuickGameGuide";
+import {SideAdRail,TopAdBanner} from "@/components/site/AdSlots";
+import {reserveCrossword} from "@/lib/arcadeContent";
+import {DIFFICULTIES} from "@/lib/fanzeno";
+import {offlineCrossword} from "@/lib/offlineCrosswords";
+import {buildCrosswordLayout,crosswordCellKey,crosswordEntryCells,chooseCrosswordEntry,nextCrosswordCell,arrowCrosswordCell,crosswordHint,crosswordScore,type CrosswordLayout} from "@/lib/crosswordPlay";
 
-export const Route = createFileRoute("/arcade_/crossword")({
-  head: () => ({
-    meta: [
-      { title: "Sports Crossword — Fanzeno Arcade" },
-      { name: "description", content: "Solve a colourful sports crossword from verified clues." },
-    ],
-  }),
-  component: CrosswordPage,
+export const Route=createFileRoute("/arcade_/crossword")({
+ head:()=>({meta:[{title:"Sports Crossword — Fanzeno Arcade"},{name:"description",content:"Solve intersecting sports clues with keyboard or touch."}]}),
+ component:CrosswordPage,
 });
-
-const FALLBACK_ENTRIES: Entry[] = [
-  {
-    answer: "SKI",
-    clue: "One piece of equipment used to glide across snow",
-    row: 2,
-    col: 4,
-    vertical: true,
-  },
-  { answer: "WICKET", clue: "A dismissal target in cricket", row: 3, col: 1 },
-  { answer: "TENNIS", clue: "Sport played at Wimbledon", row: 3, col: 6, vertical: true },
-  { answer: "ARENA", clue: "A venue for indoor sporting contests", row: 5, col: 3 },
-  { answer: "PIT", clue: "Where a racing car stops for service", row: 7, col: 5 },
-];
-
-/** Distinct offline practice grids, used only when the verified online pool is unavailable. */
-const OFFLINE_PUZZLES: { size: number; label: string; entries: Entry[] }[] = [
-  { size: 9, label: "Mixed sports", entries: FALLBACK_ENTRIES },
-  {
-    size: 9, label: "Sports basics",
-    entries: [
-      { answer: "RUGBY", clue: "A sport with tries, conversions and scrums", row: 3, col: 2 },
-      { answer: "RUN", clue: "A cricket score or a short sprint", row: 3, col: 2, vertical: true },
-      { answer: "USA", clue: "Three-letter abbreviation for the United States", row: 3, col: 3, vertical: true },
-      { answer: "GOAL", clue: "A scoring target in football and hockey", row: 3, col: 4, vertical: true },
-      { answer: "BOX", clue: "What a boxer does in the ring", row: 3, col: 5, vertical: true },
-      { answer: "YARD", clue: "Three-foot distance unit used in gridiron football", row: 3, col: 6, vertical: true },
-    ],
-  },
-  {
-    size: 9, label: "Race day",
-    entries: [
-      { answer: "TRACK", clue: "Surface on which a motor or running race takes place", row: 2, col: 3 },
-      { answer: "TRY", clue: "Five-point score in rugby union", row: 2, col: 3, vertical: true },
-      { answer: "RACE", clue: "A contest to finish first", row: 2, col: 4, vertical: true },
-      { answer: "ACE", clue: "A serve the opponent cannot touch in tennis", row: 2, col: 5, vertical: true },
-      { answer: "CUP", clue: "A trophy often awarded to tournament winners", row: 2, col: 6, vertical: true },
-      { answer: "KICK", clue: "A method of striking a ball with the foot", row: 2, col: 7, vertical: true },
-    ],
-  },
-];
-
-function cellKey(row: number, col: number) {
-  return `${row}:${col}`;
+function fallback(version:number){
+ const puzzle=offlineCrossword(version),layout=buildCrosswordLayout(puzzle.entries,puzzle.size);
+ if(!layout)throw Error("Bundled practice puzzle invalid");
+ return {layout,label:puzzle.label,practice:true};
 }
 
-function CrosswordPage() {
-  const [entries, setEntries] = useState(FALLBACK_ENTRIES);
-  const [size, setSize] = useState(9);
-  const [difficulty, setDifficulty] = useState(2);
-  const [puzzleLabel, setPuzzleLabel] = useState("Mixed sports");
-  const [loadingPuzzle, setLoadingPuzzle] = useState(true);
-  const [loadNotice, setLoadNotice] = useState<string | null>(null);
-  const [puzzleVersion, setPuzzleVersion] = useState(0);
-  const cells = useMemo(() => {
-    const result = new Map<string, { letter: string; entries: number[] }>();
-    entries.forEach((entry, entryIndex) => {
-      [...entry.answer].forEach((letter, offset) => {
-        const row = entry.row + (entry.vertical ? offset : 0);
-        const col = entry.col + (entry.vertical ? 0 : offset);
-        const key = cellKey(row, col);
-        const previous = result.get(key);
-        result.set(key, { letter, entries: [...(previous?.entries ?? []), entryIndex] });
-      });
-    });
-    return result;
-  }, [entries]);
-  const clueNumbers = useMemo(() => {
-    const starts = [...new Set(entries.map((entry) => cellKey(entry.row, entry.col)))].sort(
-      (a, b) => {
-        const [ar = 0, ac = 0] = a.split(":").map(Number);
-        const [br = 0, bc = 0] = b.split(":").map(Number);
-        return ar - br || ac - bc;
-      },
-    );
-    const byCell = new Map(starts.map((key, index) => [key, index + 1]));
-    return entries.map((entry) => byCell.get(cellKey(entry.row, entry.col)) ?? 0);
-  }, [entries]);
-  const [letters, setLetters] = useState<Record<string, string>>({});
-  const [checked, setChecked] = useState(false);
-  const [hints, setHints] = useState<Set<number>>(new Set());
-
-  useEffect(() => {
-    let live = true;
-    setLoadingPuzzle(true);
-    setLoadNotice(null);
-    setLetters({});
-    setHints(new Set());
-    setChecked(false);
-    void reserveCrossword(difficulty)
-      .then((puzzle) => {
-        if (!live) return;
-        if (puzzle?.entries.length) {
-          setEntries(puzzle.entries);
-          setSize(puzzle.size);
-          setPuzzleLabel(puzzle.sportLabel);
-        } else {
-          const offline = OFFLINE_PUZZLES[puzzleVersion % OFFLINE_PUZZLES.length]!;
-          setEntries(offline.entries);
-          setSize(offline.size);
-          setPuzzleLabel(offline.label);
-          setLoadNotice("Verified puzzles are still being populated; showing offline practice.");
-        }
-      })
-      .catch(() => {
-        if (!live) return;
-        const offline = OFFLINE_PUZZLES[puzzleVersion % OFFLINE_PUZZLES.length]!;
-        setEntries(offline.entries);
-        setSize(offline.size);
-        setPuzzleLabel(offline.label);
-        setLoadNotice("Offline practice puzzle. Scores are not sent to the ranked question bank.");
-      })
-      .finally(() => live && setLoadingPuzzle(false));
-    return () => {
-      live = false;
-    };
-  }, [difficulty, puzzleVersion]);
-
-  const correct = [...cells].filter(([key, cell]) => letters[key] === cell.letter).length;
-  const complete = correct === cells.size;
-  const filled = [...cells.keys()].filter((key) => Boolean(letters[key])).length;
-  // Do not leak correctness through live score changes as the player types.
-  const score = checked ? Math.max(0, correct * 100 - hints.size * 150) : 0;
-
-  const revealHint = (entryIndex: number) => {
-    if (hints.has(entryIndex)) return;
-    const entry = entries[entryIndex];
-    if (!entry) return;
-    const offset = [...entry.answer].findIndex((_, index) => {
-      const key = cellKey(
-        entry.row + (entry.vertical ? index : 0),
-        entry.col + (entry.vertical ? 0 : index),
-      );
-      return !letters[key];
-    });
-    if (offset < 0) return;
-    const key = cellKey(
-      entry.row + (entry.vertical ? offset : 0),
-      entry.col + (entry.vertical ? 0 : offset),
-    );
-    const letter = entry.answer[offset] ?? "";
-    setLetters((current) => ({ ...current, [key]: letter }));
-    setHints((current) => new Set(current).add(entryIndex));
-    setChecked(false);
+function CrosswordPage(){
+ const [difficulty,setDifficulty]=useState(2),[version,setVersion]=useState(0);
+ const [puzzle,setPuzzle]=useState(()=>fallback(0));
+ const [loading,setLoading]=useState(true),[notice,setNotice]=useState("");
+ const [letters,setLetters]=useState<Record<string,string>>({}),[checked,setChecked]=useState(false);
+ const [hints,setHints]=useState<Set<number>>(new Set());
+ const hintGuard=useRef(new Set<number>());
+ const [selected,setSelected]=useState<number|null>(null),[focused,setFocused]=useState<string|null>(null);
+ const [confirmation,setConfirmation]=useState<{action:"reset"|"next"|"level";level?:number}|null>(null);
+ const inputs=useRef(new Map<string,HTMLInputElement>());
+ const {layout}=puzzle;
+ const clear=()=>{
+  setLetters({});setChecked(false);setHints(new Set());hintGuard.current.clear();setSelected(null);setFocused(null);setConfirmation(null);
+ };
+ useEffect(()=>{
+  let current=true;
+  setLoading(true);setNotice("");clear();
+  const useFallback=()=>{
+   if(!current)return;
+   setPuzzle(fallback(version));setNotice("Using a bundled practice puzzle. Difficulty is not independently calibrated in this mode.");
   };
-
-  const reset = () => {
-    setLetters({});
-    setHints(new Set());
-    setChecked(false);
-  };
-
-  const newPuzzle = () => {
-    reset();
-    setPuzzleVersion((value) => value + 1);
-  };
-
-  return (
-    <div className="mx-auto w-full max-w-5xl px-3 py-6 sm:px-4 sm:py-9">
-      <SideAdRail placement="arcade-crossword" />
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" aria-label="Back to arcade" asChild>
-          <Link to="/arcade">
-            <ChevronLeft className="size-5" />
-          </Link>
-        </Button>
-        <div className="min-w-0 flex-1">
-          <p className="eyebrow">Fanzeno arcade</p>
-          <h1 className="mt-1 truncate text-3xl sm:text-5xl">Sports Crossword</h1>
-        </div>
-        <Puzzle className="size-8 text-primary" />
-      </div>
-      <QuickGameGuide game="crossword-quiz"/>
-      <TopAdBanner placement="arcade-crossword" />
-
-      <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <section className="panel overflow-hidden p-3 sm:p-5">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-black uppercase tracking-[.16em] text-primary">
-                {puzzleLabel} · {DIFFICULTIES.find((item) => item.level === difficulty)?.label}
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Tap a square and type. Intersections share letters.
-              </p>
-            </div>
-            <div className="game-score-ring shrink-0">
-              <div className="game-score-ring-inner text-center">
-                <p className="font-display text-xl text-primary">{checked ? score : filled}</p>
-                <p className="text-[.5rem] font-black uppercase tracking-wider text-muted-foreground">
-                  {checked ? "pts" : `/${cells.size} filled`}
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            {DIFFICULTIES.map((item) => (
-              <Chip
-                key={item.level}
-                on={difficulty === item.level}
-                onClick={() => {
-                  reset();
-                  setDifficulty(item.level);
-                }}
-              >
-                {item.label}
-              </Chip>
-            ))}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={newPuzzle}
-              disabled={loadingPuzzle}
-              className="ml-auto"
-            >
-              {loadingPuzzle ? (
-                <LoaderCircle className="size-4 animate-spin" />
-              ) : (
-                <RefreshCw className="size-4" />
-              )}{" "}
-              New puzzle
-            </Button>
-          </div>
-          {loadNotice && (
-            <p className="mb-3 rounded-xl bg-gold/10 px-3 py-2 text-xs text-muted-foreground">
-              {loadNotice}
-            </p>
-          )}
-
-          <div className="board-stage mb-8 mt-2">
-            <div className="board-tilt board-rim board-wood mx-auto w-full max-w-xl p-3 sm:p-4">
-              <div
-                className="grid aspect-square w-full gap-1 sm:gap-1.5"
-                style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}
-              >
-                {Array.from({ length: size * size }, (_, index) => {
-                  const row = Math.floor(index / size);
-                  const col = index % size;
-                  const key = cellKey(row, col);
-                  const cell = cells.get(key);
-                  if (!cell) return <div key={key} className="tile-pocket" />;
-                  const wrong = checked && letters[key] && letters[key] !== cell.letter;
-                  const right = checked && letters[key] === cell.letter;
-                  const startingEntries = entries
-                    .map((entry, entryIndex) => ({ entry, entryIndex }))
-                    .filter(({ entry }) => entry.row === row && entry.col === col);
-                  const firstStart = startingEntries[0];
-                  const number = firstStart ? (clueNumbers[firstStart.entryIndex] ?? 0) : 0;
-                  return (
-                    <div key={key} className="relative">
-                      {number > 0 && (
-                        <span className="pointer-events-none absolute left-0 top-0 z-10 flex min-w-4 items-center justify-center gap-px rounded-br-md bg-primary px-0.5 py-px text-[0.48rem] font-black leading-none text-primary-foreground shadow-sm sm:min-w-5 sm:text-[0.58rem]">
-                          {number}
-                          <span aria-hidden="true" className="text-[0.4rem] opacity-85">
-                            {startingEntries.length > 1
-                              ? "↕"
-                              : firstStart?.entry.vertical
-                                ? "↓"
-                                : "→"}
-                          </span>
-                        </span>
-                      )}
-                      <input
-                        value={letters[key] ?? ""}
-                        disabled={loadingPuzzle}
-                        maxLength={1}
-                        aria-label={`${number > 0 ? `Clue ${number}, ` : ""}crossword row ${row + 1}, column ${col + 1}`}
-                        onChange={(event) => {
-                          const value = event.target.value.toUpperCase().replace(/[^A-Z]/g, "");
-                          setLetters((current) => ({ ...current, [key]: value }));
-                          setChecked(false);
-                        }}
-                        className={`tile-ivory size-full min-h-0 min-w-0 border-0 text-center font-display text-lg uppercase outline-none sm:text-3xl ${
-                          wrong ? "tile-ivory-wrong" : right ? "tile-ivory-correct" : ""
-                        }`}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-5 flex flex-wrap gap-2">
-            <Button disabled={loadingPuzzle} onClick={() => setChecked(true)} className="flex-1 sm:flex-none">
-              <Check className="mr-2 size-4" /> Check answers
-            </Button>
-            <Button variant="outline" onClick={reset}>
-              <RotateCcw className="mr-2 size-4" /> Reset
-            </Button>
-          </div>
-          {checked && (
-            <div
-              className={`mt-4 rounded-2xl border p-4 ${complete ? "border-gold bg-gold/10" : "border-primary/30 bg-primary/5"}`}
-            >
-              <p className="flex items-center gap-2 font-black">
-                {complete && <Trophy className="size-5 text-gold" />}
-                {complete ? "Crossword complete!" : `${correct} of ${cells.size} letters correct`}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Hints cost 150 points, so solve unaided for the best score.
-              </p>
-            </div>
-          )}
-        </section>
-
-        <aside className="space-y-5">
-          {([false, true] as const).map((vertical) => (
-            <section key={vertical ? "down" : "across"} className="space-y-3">
-              <div className="flex items-center gap-2">
-                <span className="grid size-7 place-items-center rounded-lg bg-primary text-xs font-black text-primary-foreground">
-                  {vertical ? "↓" : "→"}
-                </span>
-                <p className="eyebrow">{vertical ? "Down" : "Across"}</p>
-              </div>
-              {entries
-                .map((entry, index) => ({ entry, index }))
-                .filter(({ entry }) => Boolean(entry.vertical) === vertical)
-                .map(({ entry, index }) => (
-                  <div
-                    key={`${entry.answer}-${index}`}
-                    className="game-card game-tile-pop flex gap-3 p-4"
-                  >
-                    <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/12 text-xs font-black text-primary">
-                      {clueNumbers[index]}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold">{entry.clue}</p>
-                      <p className="mt-1 text-[.65rem] font-black uppercase tracking-wider text-muted-foreground">
-                        {entry.answer.length} letters
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => revealHint(index)}
-                      aria-label={`Hint for clue ${clueNumbers[index]}`}
-                      className="self-start rounded-lg p-2 text-gold hover:bg-gold/10"
-                    >
-                      <Lightbulb className="size-4" />
-                    </button>
-                  </div>
-                ))}
-            </section>
-          ))}
-        </aside>
-      </div>
+  void reserveCrossword(difficulty).then(result=>{
+   if(!current)return;
+   const valid=result?buildCrosswordLayout(result.entries,result.size):null;
+   if(valid&&result)setPuzzle({layout:valid,label:result.sportLabel,practice:false});
+   else useFallback();
+  }).catch(useFallback).finally(()=>{if(current)setLoading(false);});
+  return ()=>{current=false;};
+ },[difficulty,version]);
+ const result=crosswordScore(layout,letters,hints.size);
+ const selectedCells=useMemo(()=>new Set(selected===null?[]:layout.entries[selected]?crosswordEntryCells(layout.entries[selected]!):[]),[layout,selected]);
+ const focusCell=(key:string,entry:number|null)=>{
+  if(!layout.cells.has(key))return;
+  setSelected(entry);setFocused(key);inputs.current.get(key)?.focus();
+ };
+ const selectClue=(index:number)=>{
+  const entry=layout.entries[index];if(!entry||loading)return;
+  const keys=crosswordEntryCells(entry);
+  const key=keys.find(k=>!letters[k])??keys[0];
+  if(key)focusCell(key,index);
+ };
+ const edit=(key:string,value:string)=>{
+  if(loading)return;
+  const next=value.toUpperCase().replace(/[^A-Z]/g,"").slice(-1);
+  setLetters(old=>({...old,[key]:next}));setChecked(false);
+  if(next){const n=nextCrosswordCell(layout,key,selected,1);if(n)focusCell(n,chooseCrosswordEntry(layout,key,selected));}
+ };
+ const hint=(index:number)=>{
+  if(loading||hintGuard.current.has(index))return;
+  const move=crosswordHint(layout,index,letters,hintGuard.current);if(!move)return;
+  hintGuard.current.add(index);setHints(new Set(hintGuard.current));
+  setLetters(old=>({...old,[move.key]:move.letter}));setChecked(false);focusCell(move.key,index);
+ };
+ const change=(action:"reset"|"next"|"level",level?:number)=>{
+  if(loading||action==="level"&&level===difficulty)return;
+  if(result.filled>0||hints.size>0){setConfirmation({action,...(level!==undefined?{level}:{})});return;}
+  applyChange(action,level);
+ };
+ const applyChange=(action:"reset"|"next"|"level",level?:number)=>{
+  clear();
+  if(action==="next"){setLoading(true);setVersion(v=>v+1);}
+  if(action==="level"&&level!==undefined){setLoading(true);setDifficulty(level);}
+ };
+ const clue=selected===null?undefined:layout.entries[selected];
+ return <main className="mx-auto w-full max-w-5xl px-3 py-6 sm:px-4 sm:py-9">
+  <SideAdRail placement="arcade-crossword"/>
+  <header className="flex items-center gap-3">
+   <Button variant="ghost" size="icon" aria-label="Back to arcade" asChild><Link to="/arcade"><ChevronLeft className="size-5"/></Link></Button>
+   <div className="min-w-0 flex-1"><p className="eyebrow">Fanzeno arcade</p><h1 className="mt-1 text-3xl sm:text-5xl">Sports Crossword</h1></div>
+   <Puzzle className="size-8 shrink-0 text-primary" aria-hidden/>
+  </header>
+  <QuickGameGuide game="crossword-quiz"/><TopAdBanner placement="arcade-crossword"/>
+  <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+   <section className="panel min-w-0 p-3 sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <div><p className="text-sm font-bold">{puzzle.label} · {puzzle.practice?"Practice":DIFFICULTIES.find(d=>d.level===difficulty)?.label??"Selected level"}</p>
+     <p className="text-xs text-muted-foreground">Choose a clue or a square. Type letters; arrow keys move between adjacent squares.</p></div>
+     <p role="status" className="font-semibold tabular-nums">{checked?result.score+" points":result.filled+"/"+layout.cells.size+" filled"}</p>
     </div>
-  );
+    <div className="mt-4 flex flex-wrap items-center gap-2" aria-label="Puzzle setup">
+     {DIFFICULTIES.map(d=><Chip key={d.level} on={difficulty===d.level} disabled={loading} onClick={()=>change("level",d.level)}>{d.label}</Chip>)}
+     <Button variant="outline" disabled={loading} onClick={()=>change("next")}><RefreshCw className="size-4" aria-hidden/>New puzzle</Button>
+    </div>
+    {notice&&<p role="status" className="mt-3 text-sm text-muted-foreground">{notice}</p>}
+    {loading&&<p role="status" className="mt-3 flex items-center gap-2 text-sm"><LoaderCircle className="size-4 motion-safe:animate-spin"/>Loading puzzle…</p>}
+    {clue&&selected!==null&&<div className="mt-4 rounded-xl border border-primary/40 bg-primary/5 p-3"><p className="text-xs font-semibold text-primary">{layout.clueNumbers[selected]} {clue.vertical?"Down":"Across"}</p><p className="mt-1 text-sm font-semibold">{clue.clue} ({clue.answer.length})</p><Button variant="ghost" className="mt-1 min-h-11" disabled={loading||hints.has(selected)} onClick={()=>hint(selected)}><Lightbulb className="size-4" aria-hidden/>{hints.has(selected)?"Hint used":"Reveal one letter · −150 points"}</Button></div>}
+    <div className="mt-4 overflow-x-auto rounded-xl border border-border p-2 sm:p-3">
+     <div className="mx-auto grid max-w-xl gap-1" role="group" aria-label="Crossword squares" style={{gridTemplateColumns:"repeat("+layout.size+",minmax(0,1fr))",minWidth:Math.max(270,layout.size*28)}}>
+      {Array.from({length:layout.size*layout.size},(_,i)=>{
+       const row=Math.floor(i/layout.size),col=i%layout.size,key=crosswordCellKey(row,col),cell=layout.cells.get(key);
+       if(!cell)return <div key={key} className="aspect-square rounded-sm bg-surface-strong" aria-hidden/>;
+       const starts=cell.entries.filter(n=>layout.entries[n]?.row===row&&layout.entries[n]?.col===col);
+       const number=starts.length?layout.clueNumbers[starts[0]!]:0;
+       const correct=checked&&letters[key]===cell.letter,wrong=checked&&!!letters[key]&&!correct;
+       return <div key={key} className="relative aspect-square min-w-0">
+        {number? <span aria-hidden className="pointer-events-none absolute left-0.5 top-0.5 z-10 text-[9px] font-bold leading-none text-foreground">{number}</span>:null}
+        <input ref={el=>{if(el)inputs.current.set(key,el);else inputs.current.delete(key);}} disabled={loading} value={letters[key]??""} maxLength={1}
+         autoComplete="off" autoCapitalize="characters" spellCheck={false} inputMode="text"
+         aria-label={(number?"Clue "+number+", ":"")+"Row "+(row+1)+", column "+(col+1)+(correct?", correct":wrong?", incorrect":"")}
+         onFocus={e=>{setFocused(key);setSelected(old=>chooseCrosswordEntry(layout,key,old));e.currentTarget.select();}}
+         onChange={e=>edit(key,e.target.value)}
+         onKeyDown={e=>{
+          const k=e.key;
+          if(k==="ArrowUp"||k==="ArrowDown"||k==="ArrowLeft"||k==="ArrowRight"){e.preventDefault();const n=arrowCrosswordCell(layout,key,k);if(n)focusCell(n.key,n.entry);return;}
+          if(k==="Backspace"&&!letters[key]){const n=nextCrosswordCell(layout,key,selected,-1);if(n){e.preventDefault();focusCell(n,selected);}}
+          if(k==="Enter"&&cell.entries.length>1){e.preventDefault();const n=cell.entries.find(i=>i!==selected);if(n!==undefined)setSelected(n);}
+         }}
+         className={"size-full min-w-0 rounded-sm border bg-background text-center text-base font-bold uppercase focus-visible:outline-2 focus-visible:outline-primary sm:text-xl "+(correct?"border-primary bg-primary/15":wrong?"border-destructive bg-destructive/15":focused===key?"border-primary ring-2 ring-primary":selectedCells.has(key)?"border-primary/60 bg-primary/5":"border-border")}/>
+       </div>;
+      })}
+     </div>
+    </div>
+    <p className="mt-2 text-xs text-muted-foreground">Enter switches direction at an intersection. Backspace on an empty square moves to the previous letter. Tap a clue to move directly to its word.</p>
+    <div className="mt-4 flex flex-wrap gap-2"><Button disabled={loading} onClick={()=>setChecked(true)}><Check className="size-4" aria-hidden/>Check answers</Button><Button variant="outline" disabled={loading} onClick={()=>change("reset")}><RotateCcw className="size-4" aria-hidden/>Reset</Button></div>
+    {confirmation&&<div className="mt-4 rounded-xl border border-destructive/40 p-3" role="group" aria-label="Confirm puzzle change"><p className="text-sm">Discard the current puzzle progress and hints?</p><div className="mt-3 flex flex-wrap gap-2"><Button variant="destructive" onClick={()=>applyChange(confirmation.action,confirmation.level)}>Confirm</Button><Button variant="outline" onClick={()=>setConfirmation(null)}>Keep playing</Button></div></div>}
+    {checked&&<div role="status" className="mt-4 rounded-xl border border-primary/30 p-4"><p className="flex items-center gap-2 font-semibold">{result.complete&&<Trophy className="size-5 text-gold"/>}{result.complete?"Crossword complete!":result.correct+" of "+layout.cells.size+" letters correct"}</p><p className="mt-1 text-xs text-muted-foreground">{hints.size} hints used · 150 points each. Practice score only.</p></div>}
+   </section>
+   <aside className="space-y-4" aria-label="Crossword clues">
+    {([false,true] as const).map(vertical=><section key={String(vertical)} className="panel p-3"><h2 className="mb-2 font-semibold">{vertical?"Down":"Across"}</h2>
+     {layout.entries.map((entry,index)=>({entry,index})).filter(x=>Boolean(x.entry.vertical)===vertical).map(({entry,index})=><div key={index} className={"mb-2 flex min-w-0 items-start gap-1 rounded-lg border p-1 "+(selected===index?"border-primary bg-primary/5":"border-border")}>
+      <button type="button" disabled={loading} aria-pressed={selected===index} onClick={()=>selectClue(index)} className="min-h-11 min-w-0 flex-1 rounded-md p-2 text-left focus-visible:outline-2 focus-visible:outline-primary"><span className="font-bold text-primary">{layout.clueNumbers[index]}. </span><span className="text-sm">{entry.clue} ({entry.answer.length})</span></button>
+      <Button size="icon" variant="ghost" className="min-h-11 min-w-11" disabled={loading||hints.has(index)} aria-label={"Hint for "+layout.clueNumbers[index]+(vertical?" Down":" Across")} onClick={()=>hint(index)}><Lightbulb className="size-4" aria-hidden/></Button>
+     </div>)}
+    </section>)}
+   </aside>
+  </div>
+ </main>;
 }

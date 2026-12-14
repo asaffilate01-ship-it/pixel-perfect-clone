@@ -35,7 +35,7 @@ export type QuestionOutcome = {
 
 /**
  * One turn's question. Signed-in players get a server-reserved fair question from the verified bank
- * and the server checks their answer; guests (or an empty scope) fall back to a criterion prompt
+ * and the server checks their answer; guests with an available exact-sport pool use a criterion prompt
  * that the table marks itself.
  */
 export function QuestionCard({
@@ -50,6 +50,7 @@ export function QuestionCard({
   bank,
   accentClass,
   onResolved,
+  onUnavailableCancel,
   rewardLabel = (clue) => (clue ? "Second chance · move 5" : "First attempt · move 6"),
 }: {
   turnKey: string | number;
@@ -64,6 +65,8 @@ export function QuestionCard({
   bank: ClueBank | undefined;
   accentClass: string;
   onResolved: (o: QuestionOutcome) => void;
+  /** Optional recovery for a local board when no question could be loaded. */
+  onUnavailableCancel?: () => void;
   rewardLabel?: (clue: boolean) => string;
 }) {
   const { user: account, loading: authLoading } = useAuth();
@@ -109,6 +112,7 @@ export function QuestionCard({
   const pendingOutcome = useRef<QuestionOutcome | null>(null);
   const mounted = useRef(true);
   const submitting = useRef(false);
+  const attemptedKey=useRef<string|null>(null);
   const checkingSaved = useRef(false);
 
   useEffect(() => {
@@ -340,9 +344,10 @@ export function QuestionCard({
   };
 
   const resolveServer = async (input: AnswerInput | null) => {
-    if (!question || busy || clueBusy || checkingSaved.current || incompleteReceipt ||
+    if (loadedFor.current!==loadKey||waitingForAccount||!canAnswer||!question || busy || clueBusy || checkingSaved.current || incompleteReceipt ||
         cluePending.current || reveal || submitting.current || !mounted.current) return;
     submitting.current = true;
+    attemptedKey.current=loadKey;
     setBusy(true);
     setSubmitError(null);
     try {
@@ -609,6 +614,10 @@ export function QuestionCard({
           )}
         </>
       )}
+      {onUnavailableCancel&&!roomId&&!question&&!fallback&&!loading&&loadError&&!busy&&!reveal&&
+        <Button variant="outline" className="mt-3 min-h-11 w-full" onClick={()=>{
+          if(loadedFor.current===loadKey&&attemptedKey.current===null&&!submitting.current&&!cluePending.current&&!checkingSaved.current)onUnavailableCancel();
+        }}>Return to board · choose another setup</Button>}
     </div>
   );
 }
