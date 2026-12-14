@@ -103,7 +103,8 @@ function findWinningCells(board: (Side | null)[], cols = COLS, rows = ROWS): num
 function ConnectFourPage() {
   const {session,game}=Route.useSearch();
   const {user,loading}=useAuth();
-  return session==="local"?<LocalTacticalArena key={game??"connect-four"} initialMode={game??"connect-four"}/>:<ConnectFourCpu key={loading?"checking":user?.id??"guest"}/>;
+  if(session==="local"&&loading)return <div className="mx-auto max-w-xl p-5"><p role="status">Loading local game setup…</p></div>;
+  return session==="local"?<LocalTacticalArena key={(user?.id??"guest")+":"+(game??"connect-four")} initialMode={game??"connect-four"} accountId={user?.id}/>:<ConnectFourCpu key={loading?"checking":user?.id??"guest"}/>;
 }
 
 function ConnectFourCpu() {

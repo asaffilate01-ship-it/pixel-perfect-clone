@@ -140,7 +140,7 @@ async def audit_private_tactical_arena() -> CheckResult:
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 async def audit_competition_and_partner_contracts() -> CheckResult:
     """Check draft fixture planning, knockout result projection, and tenant-bound event privacy locally. Never publish, send events, or read player accounts."""
-    return await run_check("--experimental-strip-types", "--test", "tests/competitionPlan.test.mjs", "tests/knockoutResults.test.mjs", "tests/partnerResultPolicy.test.mjs", "tests/partnerWebhook.test.mjs", "tests/privateLeagues.test.mjs", "tests/connectPlayer.test.mjs", "tests/connectDelivery.test.mjs", "tests/playerJourney.test.mjs", "tests/gameExperience.test.mjs", "tests/gridSessionSafety.test.mjs", "tests/arcadeControls.test.mjs")
+    return await run_check("--experimental-strip-types", "--test", "tests/competitionPlan.test.mjs", "tests/knockoutResults.test.mjs", "tests/partnerResultPolicy.test.mjs", "tests/partnerWebhook.test.mjs", "tests/privateLeagues.test.mjs", "tests/connectPlayer.test.mjs", "tests/connectDelivery.test.mjs", "tests/playerJourney.test.mjs", "tests/gameExperience.test.mjs", "tests/gridSessionSafety.test.mjs", "tests/arcadeControls.test.mjs", "tests/localTacticalSeries.test.mjs")
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "A correct answer drops your token; a miss or pass gives the rival the turn.",
       "The first line of four wins. A full board without a line is a draw."
     ],
-    "scoring": "Board position decides the match. Same-device criteria are human-checked; no ranked or account XP is granted."
+    "scoring": "Board position decides the match. Same-device criteria are human-checked; no ranked or account XP is granted. Optional device saves restore completed moves for seven days."
   },
   "quiz-ludo": {
     "name": "Quiz Ludo",
@@ -222,7 +222,8 @@ export const GAME_RULES: Record<string, GameRule> = {
       "Choose Tic-Tac-Toe, a sport and two player names.",
       "Choose an empty square and answer the displayed sport criterion.",
       "The other player judges the answer. Correct claims the square; miss or pass ends the turn.",
-      "Three in a row wins; use Rematch for another round."
+      "Three in a row wins; use Rematch for another round.",
+      "Optionally save completed moves on this device, then reopen the same game to resume."
     ],
     "scoring": "Human-checked local board only; no account XP or rating."
   },
