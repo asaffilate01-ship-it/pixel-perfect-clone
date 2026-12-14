@@ -14,7 +14,7 @@ const files=new Set(["index.html","training.html","practice.css","practice.js","
 const profile=await mkdtemp(join(tmpdir(),"fanzeno-browser-"));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let networkEnabled=true,server,child,socket,seq=0;
-const pending=new Map(),exceptions=[];
+const pending=new Map(),exceptions=[],workerDiagnostics=[],requests=[];
 async function until(fn,label,timeout=20000){
  const end=Date.now()+timeout;let failure;
  while(Date.now()<end){try{const value=await fn();if(value)return value;}catch(e){failure=e;}await wait(100);}
@@ -73,6 +73,7 @@ async function noOverflow(){
 try{
  server=createServer(async(req,res)=>{
   const url=new URL(req.url,"http://127.0.0.1"),name=url.pathname.slice("/practice/".length);
+  if(requests.length<100)requests.push({path:url.pathname,online:networkEnabled});
   if(!networkEnabled){res.writeHead(503);res.end("Synthetic offline");return;}
   if(!url.pathname.startsWith("/practice/")||!files.has(name)){res.writeHead(404);res.end();return;}
   try{
@@ -100,8 +101,14 @@ try{
   const msg=JSON.parse(event.data);
   if(msg.id){const p=pending.get(msg.id);if(!p)return;clearTimeout(p.timer);pending.delete(msg.id);if(msg.error)p.reject(Error(msg.error.message));else p.resolve(msg.result);}
   if(msg.method==="Runtime.exceptionThrown")exceptions.push(msg.params.exceptionDetails.text+" "+(msg.params.exceptionDetails.exception?.description??""));
+  if(msg.method==="Runtime.consoleAPICalled"&&["warning","error"].includes(msg.params.type)&&workerDiagnostics.length<30)workerDiagnostics.push(msg.params.args.map(a=>a.value??a.description).join(" ").slice(0,400));
+  if(msg.method==="ServiceWorker.workerErrorReported"&&workerDiagnostics.length<30)workerDiagnostics.push(JSON.stringify(msg.params.errorMessage).slice(0,400));
  });
- await command("Runtime.enable");await command("Page.enable");await command("Network.enable");
+ await command("Runtime.enable");await command("Page.enable");await command("Network.enable");await command("ServiceWorker.enable");
+ await visit("index.html","#board button:nth-child(12)");
+ // Let the initial service worker installation finish before exercising rapid
+ // reloads. Verify the complete pack rather than assume registration succeeded.
+ await waitFor("navigator.serviceWorker.controller && document.querySelector('#offline').textContent.includes('ready offline')","initial offline pack");
  const {drill}=await import(pathToFileURL(join(root,"drills.js")).href);
  const layouts=[{width:390,height:844,mobile:true,sport:"cricket"},{width:768,height:1024,mobile:true,sport:"basketball"},{width:1440,height:900,mobile:false,sport:"darts"}];
  for(const config of layouts){
@@ -181,6 +188,12 @@ try{
  await waitFor("!document.querySelector('#entry').hidden","offline next pack");
  assert.deepEqual(exceptions,[],"Uncaught browser exceptions");
  console.log("PASS offline cache recovery for both games");
+}catch(error){
+ if(socket?.readyState===WebSocket.OPEN){
+  try{console.error("Offline readiness diagnostics",JSON.stringify(await evaluate("(async()=>({secure:isSecureContext,online:navigator.onLine,status:document.querySelector('#offline')?.textContent,controller:navigator.serviceWorker?.controller?.state,registrations:navigator.serviceWorker? (await navigator.serviceWorker.getRegistrations()).map(r=>({scope:r.scope,active:r.active?.state,installing:r.installing?.state,waiting:r.waiting?.state})):[],caches:await caches.keys()}))()")));}catch{/* preserve original failure */}
+ }
+ console.error("Practice worker messages",JSON.stringify(workerDiagnostics));console.error("Loopback requests",JSON.stringify(requests));
+ throw error;
 }finally{
  if(socket)socket.close();
  for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error("Browser closed"));}
