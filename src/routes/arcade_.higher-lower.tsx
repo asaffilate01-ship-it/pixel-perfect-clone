@@ -1,15 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {useAuth} from "@/hooks/useAuth";
+import {useDeviceCheckpoint} from "@/hooks/useDeviceCheckpoint";
+import {createComparisonSession,comparisonStamp,chooseComparison,advanceComparison,comparisonSaveKey,comparisonBestKey,encodeComparisonSave,decodeComparisonSave,type ComparisonSession,type ComparisonGuess} from "@/lib/comparisonSession";
 import { QuickGameGuide } from "@/components/game/QuickGameGuide";
-import {createComparisonGate,readPracticeBest} from "@/lib/gameSessionSafety";
+import {readPracticeBest} from "@/lib/gameSessionSafety";
 import { ArrowDown, ArrowUp, ChevronLeft, Heart, RotateCcw, Trophy, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SideAdRail, TopAdBanner } from "@/components/site/AdSlots";
 import { DIFFICULTIES } from "@/lib/fanzeno";
 import { Chip, Label } from "@/components/game/ArcadeSetup";
 import { fetchHigherLowerCards } from "@/lib/arcadeContent";
-import { scoreQuestion } from "@/lib/arcadeQuiz";
-import { makeHigherLowerRun, type ComparisonPair } from "@/lib/higherLower";
+import { makeHigherLowerRun } from "@/lib/higherLower";
 
 export const Route = createFileRoute("/arcade_/higher-lower")({
   head: () => ({
@@ -25,7 +27,7 @@ export const Route = createFileRoute("/arcade_/higher-lower")({
 });
 
 type Card = { name: string; value: number; display: string; metric: string; sport: string };
-type Guess = "higher" | "same" | "lower";
+const checkpointCodec={encode:encodeComparisonSave,decode:decodeComparisonSave};
 
 const CARDS: Card[] = [
   {
@@ -118,109 +120,104 @@ const CARDS: Card[] = [
   },
 ];
 
-function HigherLowerPage() {
-  const [difficulty, setDifficulty] = useState(2);
-  const [runSeed, setRunSeed] = useState(0);
-  const [cards, setCards] = useState(CARDS);
-  const [loadingCards, setLoadingCards] = useState(true);
-  const [loadNotice, setLoadNotice] = useState<string | null>(null);
-  const [source, setSource] = useState<"bundled"|"catalogue">("bundled");
-  const [activeRun,setActiveRun]=useState<ComparisonPair<Card>[]|null>(null);
-  const [confirmRestart,setConfirmRestart]=useState(false);
-  useEffect(() => {
-    setRunSeed(Math.floor(Math.random() * 100_000));
-  }, []);
-  useEffect(() => {
-    let live = true;
-    setLoadingCards(true);
-    setLoadNotice(null);
-    void fetchHigherLowerCards(difficulty)
-      .then((next) => {
-        if (!live) return;
-        // Four unrelated cards cannot form a fair comparison round. Require a
-        // real, like-for-like pair pool before switching away from offline play.
-        const pairs = makeHigherLowerRun(next, difficulty, 1, 15);
-        if (pairs.length >= 4) {setCards(next);setSource("catalogue");}
-        else {
-          setCards(CARDS);setSource("bundled");
-          setLoadNotice("Not enough comparable catalogue records at this level; using offline practice cards.");
-        }
-        setRunSeed(Math.floor(Math.random() * 100_000));
-      })
-      .catch(() => {
-        if (!live) return;
-        setCards(CARDS);setSource("bundled");
-        setLoadNotice("Bundled practice records loaded; online comparisons are temporarily unavailable.");
-      })
-      .finally(() => live && setLoadingCards(false));
-    return () => {
-      live = false;
-    };
-  }, [difficulty]);
-  const preparedRun = useMemo(() => makeHigherLowerRun(cards, difficulty, runSeed), [cards, difficulty, runSeed]);
-  // Freeze the exact comparison set at Start, not at each render or late fetch.
-  const run=activeRun??preparedRun;
-  const [round, setRound] = useState(0);
-  const [lives, setLives] = useState(3);
-  const [score, setScore] = useState(0);
-  const [streak, setStreak] = useState(0);
-  const [best, setBest] = useState(0);
-  const [revealed, setRevealed] = useState(false);
-  const [storageUnavailable,setStorageUnavailable]=useState(false);
-  const gate=useRef(createComparisonGate());
+function HigherLowerPage(){
+ const {user,loading}=useAuth();
+ if(loading)return <main className="mx-auto max-w-xl p-6"><p role="status">Checking local practice setup…</p></main>;
+ return <HigherLowerSession key={user?.id??"guest"} accountId={user?.id}/>;
+}
+function HigherLowerSession({accountId}:{accountId?:string|undefined}){
+ const [difficulty,setDifficulty]=useState(2),[runSeed,setRunSeed]=useState(0);
+ const [cards,setCards]=useState(CARDS),[loadingCards,setLoadingCards]=useState(true);
+ const [loadNotice,setLoadNotice]=useState<string|null>(null);
+ const [source,setSource]=useState<"bundled"|"catalogue">("bundled");
+ const [bundledOnly,setBundledOnly]=useState(false);
+ const [session,setSession]=useState<ComparisonSession|null>(null);
+ const [confirm,setConfirm]=useState<"end"|"discard"|"disable"|null>(null);
+ const [setupError,setSetupError]=useState("");
+ const [storedBest,setStoredBest]=useState(0),[storageUnavailable,setStorageUnavailable]=useState(false);
+ const checkpoint=useDeviceCheckpoint(comparisonSaveKey(accountId),session?.snapshot??null,checkpointCodec);
+ const inRun=!!session,hasOffer=!!checkpoint.offer;
+ const level=session?.snapshot.difficulty??difficulty;
+ const bestKey=comparisonBestKey(accountId,level);
 
-  useEffect(() => {
-    try {setBest(readPracticeBest(window.localStorage.getItem(`fanzeno:higher-lower:best:${difficulty}`)));setStorageUnavailable(false);}
-    catch {setBest(0);setStorageUnavailable(true);}
-  }, [difficulty]);
-  const [lastCorrect, setLastCorrect] = useState<boolean | null>(null);
-  const pair = run[round];
-  const finished = activeRun!==null && ((lives === 0 && !revealed) || round >= run.length);
-
-  const choose = (guess: Guess) => {
-    if (!activeRun || !pair || revealed || loadingCards || finished || lives===0 || confirmRestart || !gate.current.choose()) return;
-    const comparison = Math.sign(pair.b.value - pair.a.value);
-    const correct =
-      (guess === "higher" && comparison > 0) ||
-      (guess === "lower" && comparison < 0) ||
-      (guess === "same" && comparison === 0);
-    const nextStreak = correct ? streak + 1 : 0;
-    setRevealed(true);
-    setLastCorrect(correct);
-    setStreak(nextStreak);
-    if (correct) {
-      const nextScore = score + scoreQuestion(difficulty, nextStreak);
-      setScore(nextScore);
-      const nextBest=Math.max(best,nextStreak);
-      setBest(nextBest);
-      try{window.localStorage.setItem(`fanzeno:higher-lower:best:${difficulty}`,String(nextBest));setStorageUnavailable(false);}catch{setStorageUnavailable(true);}
-    } else {
-      setLives((value) => Math.max(0, value - 1));
-    }
-  };
-
-  const next = () => {
-    if(!activeRun||confirmRestart||!revealed||!gate.current.next())return;
-    setRound((value) => value + 1);
-    setRevealed(false);
-    setLastCorrect(null);
-  };
-
-  const reset = () => {
-    gate.current.reset();
-    setActiveRun(null);
-    setConfirmRestart(false);
-    setRound(0);
-    setLives(3);
-    setScore(0);
-    setStreak(0);
-    setRevealed(false);
-    setLastCorrect(null);
-    setRunSeed(Math.floor(Math.random() * 100_000));
-  };
-
-  const changeDifficulty=(level:number)=>{if(activeRun||level===difficulty)return;setLoadingCards(true);setDifficulty(level);reset();};
-  const startPractice=()=>{if(activeRun||loadingCards||!preparedRun.length)return;gate.current.reset();setActiveRun(preparedRun);};
+ // Never request another comparison set while offering or restoring a checkpoint.
+ useEffect(()=>{
+  if(!checkpoint.ready||hasOffer||inRun)return;
+  let live=true;
+  setLoadingCards(true);setLoadNotice(null);
+  setRunSeed(Math.floor(Math.random()*100000));
+  if(bundledOnly){setCards(CARDS);setSource("bundled");setLoadingCards(false);return;}
+  void fetchHigherLowerCards(difficulty).then(next=>{
+   if(!live)return;
+   const pairs=makeHigherLowerRun(next,difficulty,1,15);
+   if(pairs.length>=4){setCards(next);setSource("catalogue");}
+   else{setCards(CARDS);setSource("bundled");setLoadNotice("Not enough comparable catalogue records at this level; using bundled practice cards.");}
+  }).catch(()=>{
+   if(!live)return;setCards(CARDS);setSource("bundled");setLoadNotice("Catalogue temporarily unavailable. Bundled practice records are ready.");
+  }).finally(()=>{if(live)setLoadingCards(false);});
+  return()=>{live=false;};
+ },[checkpoint.ready,hasOffer,inRun,difficulty,bundledOnly]);
+ useEffect(()=>{
+  try{setStoredBest(readPracticeBest(window.localStorage.getItem(bestKey)));setStorageUnavailable(false);}
+  catch{setStoredBest(0);setStorageUnavailable(true);}
+ },[bestKey]);
+ const runBest=session?.bestStreak??0;
+ useEffect(()=>{
+  if(!runBest)return;
+  try{
+   const previous=readPracticeBest(window.localStorage.getItem(bestKey)),next=Math.max(previous,runBest);
+   if(next>previous)window.localStorage.setItem(bestKey,String(next));
+   setStoredBest(next);setStorageUnavailable(false);
+  }catch{setStorageUnavailable(true);}
+ },[runBest,bestKey]);
+ const preparedRun=useMemo(()=>makeHigherLowerRun(cards,difficulty,runSeed),[cards,difficulty,runSeed]);
+ const run=session?.snapshot.pairs??preparedRun;
+ const round=session?.round??0,lives=session?.lives??3,score=session?.score??0,streak=session?.streak??0;
+ const best=Math.max(storedBest,runBest),revealed=!!session?.revealed,lastCorrect=session?.lastCorrect??null;
+ const finished=!!session?.finished,pair=run[round],stamp=session?comparisonStamp(session):null;
+ const confirmRestart=confirm!==null;
+ const choose=(guess:ComparisonGuess)=>{
+  if(!stamp||confirmRestart)return;
+  setSession(s=>s?chooseComparison(s,stamp,guess):s);
+ };
+ const next=()=>{
+  if(!stamp||confirmRestart)return;
+  setSession(s=>s?advanceComparison(s,stamp):s);
+ };
+ const reset=()=>{
+  if(checkpoint.hasPrevious)checkpoint.discard();
+  checkpoint.setSave(false);setSession(null);setConfirm(null);setLoadingCards(true);setSetupError("");
+  setRunSeed(Math.floor(Math.random()*100000));
+ };
+ const changeDifficulty=(level:number)=>{
+  if(inRun||hasOffer||level===difficulty)return;
+  setLoadingCards(true);setDifficulty(level);setSetupError("");
+ };
+ const startPractice=()=>{
+  if(!checkpoint.ready||inRun||hasOffer||loadingCards||!preparedRun.length||confirmRestart)return;
+  try{
+   const next=createComparisonSession(crypto.randomUUID(),difficulty,source,preparedRun);
+   if(!next){setSetupError("Comparison records could not be validated. Try bundled practice.");return;}
+   setSession(s=>s??next);setSetupError("");
+  }catch{setSetupError("Unable to start this run. Try again.");}
+ };
+ const resume=()=>{
+  const next=checkpoint.resume();if(!next)return;
+  setSession(next);setDifficulty(next.snapshot.difficulty);setSource(next.snapshot.source);setLoadingCards(false);setConfirm(null);
+ };
+ const saveControl=<div className="mt-4 rounded-xl border border-border p-3 space-y-1">
+  <label className="flex min-h-11 items-center gap-3 text-sm font-medium"><input type="checkbox" className="size-5" checked={checkpoint.save} disabled={!checkpoint.ready||!checkpoint.available} onChange={e=>{
+   if(e.target.checked)checkpoint.setSave(true);
+   else if(checkpoint.hasPrevious&&inRun)setConfirm("disable");
+   else checkpoint.setSave(false);
+  }}/>Save this run on this device</label>
+  <p className="text-xs text-muted-foreground">Optional. Exact comparison cards, guesses and reveal state are saved locally. Resume for seven days after the last checkpoint; delete the checkpoint or clear browser storage to remove it. Best streak is stored separately on this device. No account XP or ranked result.</p>
+  {checkpoint.save&&checkpoint.savedAt!==null&&<p role="status" className="text-xs text-primary">Checkpoint saved · {new Date(checkpoint.savedAt).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</p>}
+ </div>;
+ const confirmation=confirm&&<div className="panel mt-4 space-y-3 p-4" role="group" aria-label="Confirm comparison change">
+  <p className="text-sm">{confirm==="end"?"End this run and clear its saved checkpoint, if any?":confirm==="discard"?"Delete the saved comparison run?":"Turn off saving and delete the checkpoint? You can keep playing."}</p>
+  <div className="flex flex-wrap gap-2"><Button variant="destructive" onClick={()=>{if(confirm==="end"){reset();return;}checkpoint.discard();checkpoint.setSave(false);setConfirm(null);}}>Confirm</Button><Button variant="outline" onClick={()=>setConfirm(null)}>Keep playing</Button></div>
+ </div>;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-8">
@@ -242,7 +239,8 @@ function HigherLowerPage() {
       <TopAdBanner placement="arcade-higher-lower" />
 
       {storageUnavailable&&<p role="status" className="mt-3 text-xs text-muted-foreground">Best streak is kept for this session only because device storage is unavailable.</p>}
-      {!activeRun ? <section className="panel mt-6 p-5 sm:p-6" aria-labelledby="higher-lower-setup">
+      {checkpoint.notice&&<p role="status" className="panel mt-4 p-3 text-sm">{checkpoint.notice}</p>}
+      {!checkpoint.ready?<p role="status" className="mt-6">Checking saved local practice…</p>:!inRun&&checkpoint.offer?<section className="panel mt-6 space-y-3 p-5"><h2 className="text-2xl font-semibold">Continue saved comparison run</h2><p className="text-sm text-muted-foreground">{checkpoint.offer.session.finished?"Completed":"Comparison "+(checkpoint.offer.session.round+1)} · {checkpoint.offer.session.lives} lives remaining · {checkpoint.offer.session.score} points</p><div className="flex flex-wrap gap-2"><Button onClick={resume}>Resume run</Button><Button variant="outline" onClick={()=>setConfirm("discard")}>Discard saved run</Button></div>{confirmation}</section>:!inRun ? <section className="panel mt-6 p-5 sm:p-6" aria-labelledby="higher-lower-setup">
         <h2 id="higher-lower-setup" className="text-2xl">Set up your practice run</h2>
         <p className="mt-2 text-sm text-muted-foreground">Compare the same sports statistic. Higher, Same or Lower — three mistakes end the run. This is local practice, not ranked play.</p>
         <Label>Difficulty</Label>
@@ -254,25 +252,29 @@ function HigherLowerPage() {
           {!loadingCards&&loadNotice&&<p className="mt-1 text-xs text-muted-foreground">{loadNotice}</p>}
           {!loadingCards&&preparedRun.length>0&&<p className="mt-1 text-xs text-muted-foreground">{preparedRun.length} comparisons · Best streak at this level {best}</p>}
         </div>
-        <Button type="button" className="mt-4 min-h-11 w-full" disabled={loadingCards||!preparedRun.length} onClick={startPractice}>Start practice</Button>
+        <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" aria-pressed={bundledOnly} onClick={()=>{setLoadingCards(true);setBundledOnly(v=>!v);}}>{bundledOnly?"Try catalogue records":"Use bundled practice"}</Button></div>
+        {setupError&&<p role="alert" className="mt-3 text-sm text-destructive">{setupError}</p>}
+        {checkpoint.hasPrevious&&checkpoint.available&&<Button variant="outline" className="mt-3" onClick={()=>setConfirm("discard")}>Clear previous checkpoint</Button>}
+        {saveControl}{confirmation}
+        <Button type="button" className="mt-4 min-h-11 w-full" disabled={loadingCards||!preparedRun.length||confirmRestart} onClick={startPractice}>Start practice</Button>
       </section> : !finished && pair ? (
         <>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-            <div><p className="text-xs font-semibold text-muted-foreground">{DIFFICULTIES.find(d=>d.level===difficulty)?.label} · {source==="catalogue"?"Catalogue practice":"Bundled practice"}</p><p className="mt-1 text-sm font-semibold">Choose for the second athlete</p></div>
+            <div><p className="text-xs font-semibold text-muted-foreground">{DIFFICULTIES.find(d=>d.level===level)?.label} · {session?.snapshot.source==="catalogue"?"Catalogue practice":"Bundled practice"}</p><p className="mt-1 text-sm font-semibold">Choose for the second athlete</p></div>
             <div className="text-right"><p className="font-display text-3xl text-primary">{score}</p><p className="text-xs text-muted-foreground">Score</p></div>
           </div>
-          {confirmRestart?<div role="alert" className="panel mt-4 space-y-3 p-4"><p>End this run and discard the current score?</p><div className="flex flex-wrap gap-2"><Button type="button" variant="destructive" onClick={reset}>End run</Button><Button type="button" variant="outline" onClick={()=>setConfirmRestart(false)}>Keep playing</Button></div></div>:<Button type="button" variant="outline" className="mt-3 min-h-11" onClick={()=>setConfirmRestart(true)}>End run / change setup</Button>}
+          <Button type="button" variant="outline" className="mt-3 min-h-11" onClick={()=>setConfirm("end")}>End run / change setup</Button>
+          {confirmation}
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             <StatCard card={pair.a} revealed />
             <StatCard card={pair.b} revealed={revealed} />
           </div>
-          {loadingCards && <p className="mt-3 text-center text-xs text-muted-foreground">Refreshing verified records…</p>}
           {!revealed ? (
             <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
               <Button
                 size="lg"
                 className="h-16 min-w-0 px-1 font-display text-base tracking-wide sm:px-2 shadow-[0_6px_0_color-mix(in_oklab,var(--color-primary)_55%,black)] active:translate-y-1 active:shadow-none sm:text-2xl"
-                disabled={loadingCards||confirmRestart}
+                disabled={confirmRestart}
                 onClick={() => choose("higher")}
               >
                 <ArrowUp className="size-5" /> Higher
@@ -281,7 +283,7 @@ function HigherLowerPage() {
                 size="lg"
                 variant="outline"
                 className="h-16 min-w-0 px-1 font-display text-base tracking-wide sm:px-2 active:translate-y-1 sm:text-2xl"
-                disabled={loadingCards||confirmRestart}
+                disabled={confirmRestart}
                 onClick={() => choose("same")}
               >
                 Same
@@ -290,7 +292,7 @@ function HigherLowerPage() {
                 size="lg"
                 variant="secondary"
                 className="h-16 min-w-0 px-1 font-display text-base tracking-wide sm:px-2 shadow-[0_6px_0_color-mix(in_oklab,var(--color-gold)_55%,black)] active:translate-y-1 active:shadow-none sm:text-2xl"
-                disabled={loadingCards||confirmRestart}
+                disabled={confirmRestart}
                 onClick={() => choose("lower")}
               >
                 <ArrowDown className="size-5" /> Lower
@@ -320,6 +322,7 @@ function HigherLowerPage() {
               Round {round + 1}/{run.length} · Streak {streak}
             </span>
           </div>
+          {saveControl}
         </>
       ) : (
         <div className="game-card mt-8 p-8 text-center">
@@ -329,10 +332,11 @@ function HigherLowerPage() {
           <p className="mt-2 text-sm text-muted-foreground">
             Best streak at this level {best} · {Math.min(round, run.length)} comparisons
           </p>
-          <Button className="mt-6 w-full min-h-11" onClick={reset}>
+          <Button className="mt-6 w-full min-h-11" onClick={()=>setConfirm("end")}>
             <RotateCcw className="size-4" /> Set up another run
           </Button>
           <Button variant="outline" asChild className="mt-2 w-full min-h-11"><Link to="/arcade">Choose another game</Link></Button>
+          {saveControl}{confirmation}
         </div>
       )}
     </div>
