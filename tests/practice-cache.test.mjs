@@ -12,7 +12,7 @@ test("HTML fallbacks cannot install or repair an offline game pack", async () =>
   const downloads = [];
   const htmlFallback = () => new Response("<title>Home</title>", { headers: { "Content-Type": "text/html" } });
   runInNewContext(readFileSync(new URL("../public/practice/sw.js", import.meta.url), "utf8"), {
-    URL, self: { registration: { scope }, addEventListener: (name, fn) => handlers.set(name, fn),
+    URL, AbortController, setTimeout, clearTimeout, self: { registration: { scope }, addEventListener: (name, fn) => handlers.set(name, fn),
       skipWaiting: () => { activated = true; } },
     caches: { open: async () => ({ match: key => cache.get(key), put: (key, value) => cache.set(key, value) }) },
     fetch: async url => {

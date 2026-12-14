@@ -79,7 +79,7 @@ try{
   try{
    const data=await readFile(join(root,name));
    const type=name.endsWith(".js")?"text/javascript":name.endsWith(".css")?"text/css":"text/html";
-   res.writeHead(200,{"Content-Type":type+"; charset=utf-8","Cache-Control":"no-store"});
+   res.writeHead(200,{"Content-Type":type+"; charset=utf-8","Cache-Control":"no-store","Connection":"close"});
    res.end(data);
   }catch{res.writeHead(404);res.end();}
  });
