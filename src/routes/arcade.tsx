@@ -1,7 +1,7 @@
 import {LocalPracticeResume} from "@/components/game/LocalPracticeResume";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -30,16 +30,14 @@ import { gridSportOrDefault } from "@/lib/playerJourney";
 import { arcadeGuide, arcadeLaunch, gameMatchesSearch } from "@/lib/gameGuide";
 import { Button } from "@/components/ui/button";
 import { savedGameKey, parseSavedGames, toggleSavedGame } from "@/lib/savedGames";
+import {OFFLINE_PRACTICE,practiceMatches,accessDecision,secondaryArcadeLaunch,savedCatalogueCount} from "@/lib/arcadeEntryOptions";
 import { GAME_ART, GAME_FILTERS, TONE_GRADIENT, TONE_TEXT, type GameArt } from "@/lib/gameCatalog";
 import statCards from "@/assets/games/stat-cards.jpg";
 
 type ArcadeFilter = (typeof GAME_FILTERS)[number]["key"];
 type ArcadeSearch = { category?: ArcadeFilter; q?: string };
 
-const practiceGames = [
-  { title: "Kit Pairs", href: "/practice/index.html", icon: WifiOff, description: "Match the shirts. Play solo or share one device with a second player.", tags: "football memory two players pass and play board", board: true },
-  { title: "Score School", href: "/practice/training.html", icon: BookOpen, description: "Practise scoring in cricket, basketball and darts with three drills per pack.", tags: "solo training maths", board: false },
-];
+
 
 export const Route = createFileRoute("/arcade")({
   validateSearch: (raw: Record<string, unknown>): ArcadeSearch => {
@@ -103,18 +101,20 @@ function ArcadeCatalogue() {
   const { prefs } = useQuizPrefs();
   const { user, loading: authLoading } = useAuth();
   const [saved, setSaved] = useState<string[]>([]);
+  const savedRef = useRef<string[]>([]);
   const [savedReady, setSavedReady] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const storageKey = savedGameKey(user?.id);
   useEffect(() => {
     if (authLoading) return;
-    try { setSaved(parseSavedGames(window.localStorage.getItem(storageKey))); }
+    try { const next=parseSavedGames(window.localStorage.getItem(storageKey)); savedRef.current=next; setSaved(next); }
     catch { setStorageError(true); }
     setSavedReady(true);
   }, [authLoading, storageKey]);
   const toggleFavourite = (slug: string) => {
     if (!savedReady || authLoading) return;
-    const next = toggleSavedGame(saved, slug);
+    const next = toggleSavedGame(savedRef.current, slug);
+    savedRef.current=next;
     setSaved(next);
     try { window.localStorage.setItem(storageKey, JSON.stringify(next)); setStorageError(false); }
     catch { setStorageError(true); }
@@ -124,10 +124,7 @@ function ArcadeCatalogue() {
   const setFilter = (category: ArcadeFilter) => void navigate({search: q ? {category, q} : {category}, resetScroll: false});
   const setQ = (value: string) => void navigate({search: {category: filter, q: value}, replace: true, resetScroll: false});
   const offlineOnly = filter === "offline";
-  const practice = practiceGames.filter(game =>
-    (["all","free","solo","offline"].includes(filter) || ((filter === "board" || filter === "local") && game.board)) &&
-    gameMatchesSearch(q,game.title,game.description,game.tags,"offline practice free")
-  );
+  const practice = practiceMatches(filter,q,saved);
 
   const modes = useMemo(() => {
     if (offlineOnly) return [];
@@ -139,7 +136,7 @@ function ArcadeCatalogue() {
         filter === "all" ||
         (filter === "saved" && saved.includes(m.slug) && !!arcadeLaunch(m.slug,gridSport)) ||
         (filter === "new" && !!art.isNew) ||
-        (filter === "free" && !isPro) ||
+        (filter === "free" && m.access_tier === "free") ||
         (filter === "pro" && isPro) ||
         ((filter === "solo" || filter === "board" || filter === "local" || filter === "live") && !!guide?.styles.includes(filter));
       return (
@@ -176,7 +173,8 @@ function ArcadeCatalogue() {
       <nav className="play-lanes" aria-label="Play options">
         <Link to="/play/$sport" params={{sport:gridSport}} className="play-lane"><Gamepad2 aria-hidden/><span><strong>Daily 9</strong><small>One puzzle · solo sports grid</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/modes/$sport" params={{sport:gridSport}} className="play-lane"><Gamepad2 aria-hidden/><span><strong>Grid battles</strong><small>Solo vs CPU or pass &amp; play</small></span><ArrowRight aria-hidden/></Link>
-        <Link to="/arcade/connect-four" search={{session:"local"}} className="play-lane"><Users/><span><strong>Same-device games</strong><small>Connect Four · Tic-Tac-Toe</small></span><ArrowRight/></Link>
+        <Link to="/arcade" search={{category:"local"}} className="play-lane"><Users aria-hidden/><span><strong>Same-device games</strong><small>Choose a game for friends on one device</small></span><ArrowRight aria-hidden/></Link>
+        <Link to="/arcade" search={{category:"offline"}} className="play-lane"><WifiOff aria-hidden/><span><strong>Offline practice</strong><small>Kit Pairs · Score School</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/compete" className="play-lane"><Users/><span><strong>Private tactical arena</strong><small>Check secure-room availability</small></span><ArrowRight/></Link>
         <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
       </nav>
@@ -247,10 +245,10 @@ function ArcadeCatalogue() {
         </Link>
       )}
 
-      {(offlineOnly || (!catalogueFailed && !isLoading)) && (
+      {(offlineOnly || (!catalogueFailed && !isLoading) || (filter==="saved"&&practice.length>0)) && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <p role="status" aria-live="polite" className="text-xs font-semibold text-muted-foreground">
-            Showing {modes.length + practice.length} of {filter === "saved" ? (data ?? []).filter(m => saved.includes(m.slug) && !!arcadeLaunch(m.slug,gridSport)).length : practiceGames.length + (offlineOnly ? 0 : (data?.length ?? 0))} {filter === "saved" ? "saved games" : offlineOnly ? "offline games" : "games"}
+            Showing {modes.length + practice.length} of {filter === "saved" ? savedCatalogueCount(data??[],saved,gridSport) : OFFLINE_PRACTICE.length + (offlineOnly ? 0 : (data?.length ?? 0))} {filter === "saved" ? "saved games" : offlineOnly ? "offline games" : "games"}
           </p>
           {filtersActive && (
             <button
@@ -283,14 +281,20 @@ function ArcadeCatalogue() {
       )}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {practice.map(({title, href, description, icon: Icon}) => (
-          <a key={href} href={href} className="panel group flex flex-col gap-3 border-primary/25 bg-gradient-to-br from-primary/10 to-surface p-5 hover:border-primary">
-            <div className="flex items-center justify-between gap-2 text-sm font-semibold text-primary"><Icon className="size-5" aria-hidden/>Offline practice</div>
-            <h2 className="font-display text-3xl">{title}</h2>
-            <p className="flex-1 text-sm text-muted-foreground">{description}</p>
-            <span className="flex items-center justify-between font-bold">Play free <ArrowRight className="size-4" aria-hidden/></span>
-          </a>
-        ))}
+        {practice.map(({slug,title,href,description}) => {
+          const Icon=slug==="kit-pairs"?WifiOff:BookOpen;
+          const favourite=saved.includes(slug);
+          return <div key={slug} className="flex min-w-0 flex-col gap-1">
+            <a href={href} className="panel group flex flex-1 flex-col gap-3 border-primary/25 bg-gradient-to-br from-primary/10 to-surface p-5 hover:border-primary">
+              <div className="flex items-center justify-between gap-2 text-sm font-semibold text-primary"><Icon className="size-5" aria-hidden/>Offline practice</div>
+              <h2 className="font-display text-3xl">{title}</h2>
+              <p className="flex-1 text-sm text-muted-foreground">{description}</p>
+              <span className="flex items-center justify-between font-bold">Play free <ArrowRight className="size-4" aria-hidden/></span>
+            </a>
+            <Link to="/arcade/rules" hash={slug} className="inline-flex min-h-11 items-center gap-2 px-3 text-sm font-medium text-primary hover:underline"><BookOpen className="size-4" aria-hidden/>How to play {title}</Link>
+            <Button type="button" variant="ghost" disabled={!savedReady||authLoading} aria-pressed={favourite} aria-label={(favourite?"Remove ":"Save ")+title} className="min-h-11 justify-start" onClick={()=>toggleFavourite(slug)}><Heart aria-hidden className={favourite?"size-4 fill-primary text-primary":"size-4"}/>{favourite?"Saved":"Save game"}</Button>
+          </div>;
+        })}
         {!offlineOnly && isLoading && !data &&
           Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="panel h-72 motion-safe:animate-pulse" aria-hidden />
@@ -298,10 +302,12 @@ function ArcadeCatalogue() {
         {modes.map((mode) => {
           const art = (Object.hasOwn(GAME_ART,mode.slug) ? GAME_ART[mode.slug] : undefined) ?? FALLBACK_ART;
           const isPro = mode.access_tier === "pro";
-          const locked = isPro && !pro;
           const route = arcadeLaunch(mode.slug,gridSport);
           const guide = arcadeGuide(mode.slug);
-          const playable = !!route;
+          const access=accessDecision(mode.access_tier,!!route,pro,membershipLoading,membershipError);
+          const locked = access==="membership"||access==="checking"||access==="retry";
+          const playable = access!=="unavailable";
+          const secondary=secondaryArcadeLaunch(mode.slug);
           const players =
             mode.min_players === mode.max_players
               ? `${mode.min_players} player${mode.min_players === 1 ? "" : "s"}`
@@ -337,7 +343,7 @@ function ArcadeCatalogue() {
                       <Gem className="size-3" /> Pro
                     </Badge>
                   )}
-                  {!playable && <Badge tone="muted">Coming soon</Badge>}
+                  {!playable && <Badge tone="muted">Unavailable</Badge>}
                 </span>
                 {locked && (
                   <span className="absolute right-3 top-3 grid size-8 place-items-center rounded-full bg-background/70 text-gold backdrop-blur">
@@ -362,7 +368,7 @@ function ArcadeCatalogue() {
                   <span>{guide?.label ?? art.kindLabel}</span>
                 </span>
                 <span
-                  className={`mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-xl text-xs font-black uppercase tracking-[0.16em] transition-colors ${
+                  className={`mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl text-xs font-black uppercase tracking-[0.16em] transition-colors ${
                     !playable
                       ? "bg-surface-strong text-muted-foreground"
                       : locked
@@ -371,14 +377,14 @@ function ArcadeCatalogue() {
                   }`}
                 >
                   {!playable ? (
-                    "Coming later"
+                    "Not available"
                   ) : locked ? (
                     <>
-                      <Gem className="size-3.5" /> {membershipLoading ? "Checking membership" : membershipError ? "Verify membership" : "Pro members only"}
+                      <Gem className="size-3.5" /> {access==="checking" ? "Checking membership" : access==="retry" ? "Retry membership above" : "Pro members only"}
                     </>
                   ) : (
                     <>
-                      <Play className="size-3.5 fill-current" /> Play now
+                      <Play className="size-3.5 fill-current" /> Open game
                     </>
                   )}
                 </span>
@@ -391,14 +397,16 @@ function ArcadeCatalogue() {
               ? "motion-safe:hover:-translate-y-1 hover:border-primary/40 hover:shadow-xl hover:shadow-black/40 motion-safe:active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-primary"
               : "opacity-75"
           }`;
-          if (!route) {
+          if (!route || !playable) {
             return (
               <div key={mode.slug} className={cls} aria-disabled>
                 {body}
               </div>
             );
           }
-          const card = locked ? (
+          const card = access==="checking" || access==="retry" ? (
+              <div className={cls+" flex-1"} aria-disabled>{body}</div>
+            ) : access==="membership" ? (
               <Link to="/upgrade" className={cls + " hover:border-gold/60 flex-1"}>{body}</Link>
             ) : "params" in route ? (
               <Link {...route} className={cls + " flex-1"}>{body}</Link>
@@ -410,6 +418,8 @@ function ArcadeCatalogue() {
           const favourite = saved.includes(mode.slug);
           return <div key={mode.slug} className="flex min-w-0 flex-col gap-1">
             {card}
+            {access==="play"&&secondary?.kind==="same-device"&&<Link to="/arcade/connect-four" search={{session:"local",game:secondary.game}} className="inline-flex min-h-11 items-center gap-2 px-3 text-sm font-semibold text-primary hover:underline"><Users className="size-4" aria-hidden/>{secondary.label}</Link>}
+            {access==="play"&&secondary?.kind==="online"&&<Link to="/arcade/rooms" search={{mode:secondary.mode}} className="inline-flex min-h-11 items-center gap-2 px-3 text-sm font-semibold text-primary hover:underline"><Radio className="size-4" aria-hidden/>{secondary.label}</Link>}
             {guide&&<Link to="/arcade/rules" hash={mode.slug} className="inline-flex min-h-11 items-center gap-2 px-3 text-sm font-medium text-primary hover:underline"><BookOpen className="size-4" aria-hidden/> How to play {mode.name}</Link>}
             <Button type="button" variant="ghost" disabled={!savedReady || authLoading} aria-pressed={favourite} aria-label={(favourite ? "Remove " : "Save ") + mode.name} className="min-h-11 justify-start text-muted-foreground hover:text-primary" onClick={()=>toggleFavourite(mode.slug)}>
               <Heart className={favourite ? "size-4 fill-primary text-primary" : "size-4"} aria-hidden /> {favourite ? "Saved" : "Save game"}
@@ -422,7 +432,7 @@ function ArcadeCatalogue() {
               {filtersActive ? "No matching games" : "No games are available right now"}
             </p>
             <p className="mt-2 text-sm text-muted-foreground">
-              {filter === "saved" ? "Save a game from the arcade to find it here next time." : filtersActive ? "Try another category or clear your search." : "The arcade catalogue is empty. Please check back later."}
+              {filter === "saved" ? "Save a game or offline practice from the arcade to find it here next time." : filtersActive ? "Try another category or clear your search." : "The arcade catalogue is empty. Please check back later."}
             </p>
             {filtersActive && (
               <Button type="button" variant="outline" className="mt-4" onClick={clearFilters}>

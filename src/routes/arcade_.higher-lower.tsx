@@ -9,7 +9,7 @@ import { DIFFICULTIES } from "@/lib/fanzeno";
 import { Chip, Label } from "@/components/game/ArcadeSetup";
 import { fetchHigherLowerCards } from "@/lib/arcadeContent";
 import { scoreQuestion } from "@/lib/arcadeQuiz";
-import { makeHigherLowerRun } from "@/lib/higherLower";
+import { makeHigherLowerRun, type ComparisonPair } from "@/lib/higherLower";
 
 export const Route = createFileRoute("/arcade_/higher-lower")({
   head: () => ({
@@ -124,6 +124,9 @@ function HigherLowerPage() {
   const [cards, setCards] = useState(CARDS);
   const [loadingCards, setLoadingCards] = useState(true);
   const [loadNotice, setLoadNotice] = useState<string | null>(null);
+  const [source, setSource] = useState<"bundled"|"catalogue">("bundled");
+  const [activeRun,setActiveRun]=useState<ComparisonPair<Card>[]|null>(null);
+  const [confirmRestart,setConfirmRestart]=useState(false);
   useEffect(() => {
     setRunSeed(Math.floor(Math.random() * 100_000));
   }, []);
@@ -137,24 +140,26 @@ function HigherLowerPage() {
         // Four unrelated cards cannot form a fair comparison round. Require a
         // real, like-for-like pair pool before switching away from offline play.
         const pairs = makeHigherLowerRun(next, difficulty, 1, 15);
-        if (pairs.length >= 4) setCards(next);
+        if (pairs.length >= 4) {setCards(next);setSource("catalogue");}
         else {
-          setCards(CARDS);
-          setLoadNotice("Not enough comparable verified records at this level; using offline practice cards.");
+          setCards(CARDS);setSource("bundled");
+          setLoadNotice("Not enough comparable catalogue records at this level; using offline practice cards.");
         }
         setRunSeed(Math.floor(Math.random() * 100_000));
       })
       .catch(() => {
         if (!live) return;
-        setCards(CARDS);
-        setLoadNotice("Offline practice records loaded; verified online comparisons are temporarily unavailable.");
+        setCards(CARDS);setSource("bundled");
+        setLoadNotice("Bundled practice records loaded; online comparisons are temporarily unavailable.");
       })
       .finally(() => live && setLoadingCards(false));
     return () => {
       live = false;
     };
   }, [difficulty]);
-  const run = useMemo(() => makeHigherLowerRun(cards, difficulty, runSeed), [cards, difficulty, runSeed]);
+  const preparedRun = useMemo(() => makeHigherLowerRun(cards, difficulty, runSeed), [cards, difficulty, runSeed]);
+  // Freeze the exact comparison set at Start, not at each render or late fetch.
+  const run=activeRun??preparedRun;
   const [round, setRound] = useState(0);
   const [lives, setLives] = useState(3);
   const [score, setScore] = useState(0);
@@ -170,10 +175,10 @@ function HigherLowerPage() {
   }, [difficulty]);
   const [lastCorrect, setLastCorrect] = useState<boolean | null>(null);
   const pair = run[round];
-  const finished = (lives === 0 && !revealed) || round >= run.length;
+  const finished = activeRun!==null && ((lives === 0 && !revealed) || round >= run.length);
 
   const choose = (guess: Guess) => {
-    if (!pair || revealed || loadingCards || finished || lives===0 || !gate.current.choose()) return;
+    if (!activeRun || !pair || revealed || loadingCards || finished || lives===0 || confirmRestart || !gate.current.choose()) return;
     const comparison = Math.sign(pair.b.value - pair.a.value);
     const correct =
       (guess === "higher" && comparison > 0) ||
@@ -195,7 +200,7 @@ function HigherLowerPage() {
   };
 
   const next = () => {
-    if(!revealed||!gate.current.next())return;
+    if(!activeRun||confirmRestart||!revealed||!gate.current.next())return;
     setRound((value) => value + 1);
     setRevealed(false);
     setLastCorrect(null);
@@ -203,6 +208,8 @@ function HigherLowerPage() {
 
   const reset = () => {
     gate.current.reset();
+    setActiveRun(null);
+    setConfirmRestart(false);
     setRound(0);
     setLives(3);
     setScore(0);
@@ -211,6 +218,9 @@ function HigherLowerPage() {
     setLastCorrect(null);
     setRunSeed(Math.floor(Math.random() * 100_000));
   };
+
+  const changeDifficulty=(level:number)=>{if(activeRun||level===difficulty)return;setLoadingCards(true);setDifficulty(level);reset();};
+  const startPractice=()=>{if(activeRun||loadingCards||!preparedRun.length)return;gate.current.reset();setActiveRun(preparedRun);};
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-8">
@@ -232,39 +242,26 @@ function HigherLowerPage() {
       <TopAdBanner placement="arcade-higher-lower" />
 
       {storageUnavailable&&<p role="status" className="mt-3 text-xs text-muted-foreground">Best streak is kept for this session only because device storage is unavailable.</p>}
-      {loadingCards&&!pair?<p role="status" className="mt-6 text-sm">Loading comparable records…</p>:!run.length?<div className="panel mt-6 p-5"><p role="alert">No comparable records are available for this level.</p><Button className="mt-3" onClick={()=>{setDifficulty(difficulty===2?1:2);reset();}}>Try another difficulty</Button><Button asChild variant="outline" className="mt-3 ml-2"><Link to="/arcade">Back to games</Link></Button></div>:!finished && pair ? (
+      {!activeRun ? <section className="panel mt-6 p-5 sm:p-6" aria-labelledby="higher-lower-setup">
+        <h2 id="higher-lower-setup" className="text-2xl">Set up your practice run</h2>
+        <p className="mt-2 text-sm text-muted-foreground">Compare the same sports statistic. Higher, Same or Lower — three mistakes end the run. This is local practice, not ranked play.</p>
+        <Label>Difficulty</Label>
+        <div role="group" aria-label="Comparison difficulty" className="flex flex-wrap gap-2">
+          {DIFFICULTIES.map(d=><Chip key={d.level} on={difficulty===d.level} onClick={()=>changeDifficulty(d.level)}>{d.label}</Chip>)}
+        </div>
+        <div role="status" className="mt-4 rounded-xl border border-border bg-background/40 p-4 text-sm">
+          {loadingCards?"Preparing comparable records…":preparedRun.length?source==="catalogue"?"Catalogue records ready.":"Bundled practice records ready.":"No comparable records for this level."}
+          {!loadingCards&&loadNotice&&<p className="mt-1 text-xs text-muted-foreground">{loadNotice}</p>}
+          {!loadingCards&&preparedRun.length>0&&<p className="mt-1 text-xs text-muted-foreground">{preparedRun.length} comparisons · Best streak at this level {best}</p>}
+        </div>
+        <Button type="button" className="mt-4 min-h-11 w-full" disabled={loadingCards||!preparedRun.length} onClick={startPractice}>Start practice</Button>
+      </section> : !finished && pair ? (
         <>
-          <div className="mt-5 flex items-end justify-between gap-3">
-            <div>
-              <Label>Difficulty</Label>
-              <div className="flex flex-wrap gap-1.5">
-                {DIFFICULTIES.map((d) => (
-                  <Chip
-                    key={d.level}
-                    on={difficulty === d.level}
-                    disabled={round!==0||revealed||loadingCards}
-                    onClick={() => {
-                      if (round === 0 && !revealed && !loadingCards && difficulty !== d.level) {
-                        setDifficulty(d.level);
-                        reset();
-                      }
-                    }}
-                  >
-                    {d.label}
-                  </Chip>
-                ))}
-              </div>
-              {loadNotice && (
-                <p className="mt-2 max-w-md text-xs text-muted-foreground">{loadNotice}</p>
-              )}
-            </div>
-            <div className="text-right">
-              <p className="font-display text-3xl text-primary">{score}</p>
-              <p className="text-[0.6rem] font-black uppercase tracking-wider text-muted-foreground">
-                Score
-              </p>
-            </div>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <div><p className="text-xs font-semibold text-muted-foreground">{DIFFICULTIES.find(d=>d.level===difficulty)?.label} · {source==="catalogue"?"Catalogue practice":"Bundled practice"}</p><p className="mt-1 text-sm font-semibold">Choose for the second athlete</p></div>
+            <div className="text-right"><p className="font-display text-3xl text-primary">{score}</p><p className="text-xs text-muted-foreground">Score</p></div>
           </div>
+          {confirmRestart?<div role="alert" className="panel mt-4 space-y-3 p-4"><p>End this run and discard the current score?</p><div className="flex flex-wrap gap-2"><Button type="button" variant="destructive" onClick={reset}>End run</Button><Button type="button" variant="outline" onClick={()=>setConfirmRestart(false)}>Keep playing</Button></div></div>:<Button type="button" variant="outline" className="mt-3 min-h-11" onClick={()=>setConfirmRestart(true)}>End run / change setup</Button>}
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             <StatCard card={pair.a} revealed />
             <StatCard card={pair.b} revealed={revealed} />
@@ -274,8 +271,8 @@ function HigherLowerPage() {
             <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
               <Button
                 size="lg"
-                className="h-16 px-2 font-display text-xl tracking-wide shadow-[0_6px_0_color-mix(in_oklab,var(--color-primary)_55%,black)] active:translate-y-1 active:shadow-none sm:text-2xl"
-                disabled={loadingCards}
+                className="h-16 min-w-0 px-1 font-display text-base tracking-wide sm:px-2 shadow-[0_6px_0_color-mix(in_oklab,var(--color-primary)_55%,black)] active:translate-y-1 active:shadow-none sm:text-2xl"
+                disabled={loadingCards||confirmRestart}
                 onClick={() => choose("higher")}
               >
                 <ArrowUp className="size-5" /> Higher
@@ -283,8 +280,8 @@ function HigherLowerPage() {
               <Button
                 size="lg"
                 variant="outline"
-                className="h-16 px-2 font-display text-xl tracking-wide active:translate-y-1 sm:text-2xl"
-                disabled={loadingCards}
+                className="h-16 min-w-0 px-1 font-display text-base tracking-wide sm:px-2 active:translate-y-1 sm:text-2xl"
+                disabled={loadingCards||confirmRestart}
                 onClick={() => choose("same")}
               >
                 Same
@@ -292,8 +289,8 @@ function HigherLowerPage() {
               <Button
                 size="lg"
                 variant="secondary"
-                className="h-16 px-2 font-display text-xl tracking-wide shadow-[0_6px_0_color-mix(in_oklab,var(--color-gold)_55%,black)] active:translate-y-1 active:shadow-none sm:text-2xl"
-                disabled={loadingCards}
+                className="h-16 min-w-0 px-1 font-display text-base tracking-wide sm:px-2 shadow-[0_6px_0_color-mix(in_oklab,var(--color-gold)_55%,black)] active:translate-y-1 active:shadow-none sm:text-2xl"
+                disabled={loadingCards||confirmRestart}
                 onClick={() => choose("lower")}
               >
                 <ArrowDown className="size-5" /> Lower
@@ -304,13 +301,14 @@ function HigherLowerPage() {
               className={`game-card mt-4 p-4 text-center ${lastCorrect ? "border-primary/60" : "border-destructive/60"}`}
             >
               <p className="font-display text-3xl">{lastCorrect ? "Correct!" : "Not this time"}</p>
-              <Button className="mt-3 w-full" onClick={next}>
+              <Button className="mt-3 w-full" disabled={confirmRestart} onClick={next}>
                 {lives===0||round+1>=run.length?"See results":"Next comparison"}
               </Button>
             </div>
           )}
           <div className="mt-4 flex items-center justify-between rounded-2xl border border-border bg-surface/60 px-4 py-3">
-            <span className="flex gap-1">
+            <span className="flex items-center gap-1" aria-label={`${lives} lives remaining`}>
+              <span className="sr-only">{lives} lives remaining</span>
               {[0, 1, 2].map((life) => (
                 <Heart
                   key={life}
@@ -331,9 +329,10 @@ function HigherLowerPage() {
           <p className="mt-2 text-sm text-muted-foreground">
             Best streak at this level {best} · {Math.min(round, run.length)} comparisons
           </p>
-          <Button className="mt-6 w-full" onClick={reset}>
-            <RotateCcw className="size-4" /> Play again
+          <Button className="mt-6 w-full min-h-11" onClick={reset}>
+            <RotateCcw className="size-4" /> Set up another run
           </Button>
+          <Button variant="outline" asChild className="mt-2 w-full min-h-11"><Link to="/arcade">Choose another game</Link></Button>
         </div>
       )}
     </div>

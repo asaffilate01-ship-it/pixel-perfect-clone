@@ -32,9 +32,9 @@ export function makeHigherLowerRun<T extends ComparisonCard>(
 ): ComparisonPair<T>[] {
   const random = randomFromSeed(seed + 1);
   const groups = new Map<string, T[]>();
-  for (const card of cards) {
-    if (!Number.isFinite(card.value) || card.value < 0 || !card.name.trim()) continue;
-    const key = `${card.sport.trim().toLowerCase()}::${card.metric.trim().toLowerCase()}`;
+  for (const card of cards.slice(0,100)) {
+    if (!card || !Number.isFinite(card.value) || card.value < 0 || typeof card.name!=="string" || !card.name.trim() || typeof card.sport!=="string" || !card.sport.trim() || typeof card.metric!=="string" || !card.metric.trim() || typeof card.display!=="string" || !card.display.trim()) continue;
+    const key = JSON.stringify([card.sport.trim().toLowerCase(),card.metric.trim().toLowerCase()]);
     const group = groups.get(key) ?? [];
     if (!group.some((item) => item.name.toLowerCase() === card.name.toLowerCase())) {
       group.push(card);
