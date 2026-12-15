@@ -84,7 +84,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "theme-color", content: "#101a18" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Fanzeno — The global sports grid" },
-      { name: "fanzeno-release", content: "2026-12-14-comparison-resume" },
+      { name: "fanzeno-release", content: "2026-12-15-connections-board-play" },
       {
         name: "description",
         content:
