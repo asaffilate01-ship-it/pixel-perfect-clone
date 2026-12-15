@@ -42,3 +42,23 @@ export function resolveConnection(groups:readonly ConnectionGroup[],selected:rea
  if(match)return {kind:"correct",label:match.label};
  return {kind:unsolved.some(g=>g.items.filter(i=>selected.includes(i)).length===3)?"one-away":"wrong"};
 }
+
+/** Shortest remaining legal path when every future answer is correct.
+ * A normal scoring dart cannot finish: only checkout may reach zero.
+ * This is guidance only, never scoring or automatic play. */
+export function recommendDart(remaining:number):DartChoice|null{
+ if(!Number.isInteger(remaining)||remaining<2||remaining>501)return null;
+ const paths=new Map<number,{steps:number;choice:DartChoice}>();
+ for(let n=2;n<=remaining;n++){
+  if(legalDoubleCheckout(n)){paths.set(n,{steps:1,choice:{kind:"checkout"}});continue;}
+  let best:{steps:number;choice:DartChoice}|undefined;
+  for(const value of [60,50,40,25,1] as const){
+   const route=paths.get(n-value);
+   if(!route)continue;
+   const candidate={steps:route.steps+1,choice:value===1?{kind:"setup"} as const:{kind:"score",value} as const};
+   if(!best||candidate.steps<best.steps)best=candidate;
+  }
+  if(best)paths.set(n,best);
+ }
+ return paths.get(remaining)?.choice??null;
+}
