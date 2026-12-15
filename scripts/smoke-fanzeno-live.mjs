@@ -14,9 +14,9 @@ const base = (process.env.FANZENO_LIVE_URL || "https://amerfangame.lovable.app")
 const requiredMarker = extractFanzenoReleaseMarker(
   fs.readFileSync(new URL("../src/routes/__root.tsx", import.meta.url), "utf8"),
 );
-const routes = ["/", "/arcade", "/arcade/rooms", "/compete", "/leaderboard", "/arcade/higher-lower", "/arcade/crossword", "/arcade/connect-four", "/competitions", "/upgrade"];
+const routes = ["/", "/arcade", "/arcade/rooms", "/compete", "/leaderboard", "/arcade/higher-lower", "/arcade/crossword", "/arcade/connect-four", "/arcade/connect-four?session=local&game=tic-tac-toe", "/arcade/quiz-race?game=ludo", "/arcade/quiz-race?game=snakes", "/arcade/mastermind", ...["territory","501","connections","draft","bingo","tower","cards"].map(mode=>"/arcade/board?mode="+mode), "/play/football", "/endless/football", "/clue/football", "/modes/football", "/competitions", "/upgrade"];
 const results = [];
-for (const path of routes) {
+async function checkRoute(path) {
   const url = `${base}${path}`;
   try {
     const started = Date.now();
@@ -27,7 +27,7 @@ for (const path of routes) {
       signal: AbortSignal.timeout(15_000),
     });
     const html = (await response.text()).slice(0, 250_000);
-    results.push({
+    return {
       path,
       status: response.status,
       ok: response.ok,
@@ -35,10 +35,15 @@ for (const path of routes) {
       has_fanzeno_brand: /Fanzeno/i.test(html),
       has_release_marker: html.includes(requiredMarker),
       final_url: response.url,
-    });
+    };
   } catch (error) {
-    results.push({ path, ok: false, error: String(error instanceof Error ? error.message : error) });
+    return { path, ok: false, error: String(error instanceof Error ? error.message : error) };
   }
+}
+
+// Bounded batches preserve report order and the existing five-minute workflow timeout.
+for (let offset=0; offset<routes.length; offset+=4) {
+  results.push(...await Promise.all(routes.slice(offset,offset+4).map(checkRoute)));
 }
 
 const reachable = results.every((item) => item.ok && item.has_fanzeno_brand);

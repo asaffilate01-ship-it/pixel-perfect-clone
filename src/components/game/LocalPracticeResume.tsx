@@ -8,9 +8,10 @@ import {decodeCrosswordSave,crosswordSaveKey} from "@/lib/crosswordCheckpoint";
 import {decodeMastermindSave,mastermindSaveKey,mastermindPhase,mastermindRemaining} from "@/lib/localMastermind";
 import {decodeComparisonSave,comparisonSaveKey} from "@/lib/comparisonSession";
 import {connectionsSaveKey,decodeConnectionsSave} from "@/lib/connectionsSession";
+import {QUESTION_BOARD_MODES,BOARD_MODE_NAMES,boardSaveKey,decodeBoardSave,boardResumeSummary,type BoardMode} from "@/lib/boardSession";
 import type {LocalTacticalMode} from "@/lib/localTactical";
 import type {LocalRaceMode} from "@/lib/localRaceSession";
-type Offer=({kind:"tactical";mode:LocalTacticalMode}|{kind:"race";mode:LocalRaceMode}|{kind:"crossword";mode:"crossword"}|{kind:"mastermind";mode:"mastermind"}|{kind:"comparison";mode:"comparison"}|{kind:"connections";mode:"connections"})&{savedAt:number;summary:string};
+type Offer=({kind:"tactical";mode:LocalTacticalMode}|{kind:"race";mode:LocalRaceMode}|{kind:"crossword";mode:"crossword"}|{kind:"mastermind";mode:"mastermind"}|{kind:"comparison";mode:"comparison"}|{kind:"connections";mode:"connections"}|{kind:"board";mode:BoardMode})&{savedAt:number;summary:string};
 /** Account/guest-scoped, read-only discovery. Saved names never enter the
  * resume cards. No storage writes or network. Entitlements checked at launch. */
 export function LocalPracticeResume({accountId}:{accountId?:string|undefined}){
@@ -35,6 +36,10 @@ export function LocalPracticeResume({accountId}:{accountId?:string|undefined}){
     if(comparison){const s=comparison.session;next.push({kind:"comparison",mode:"comparison",savedAt:comparison.savedAt,summary:s.finished?"Completed · "+s.score+" pts":"Comparison "+(s.round+1)+"/"+s.snapshot.pairs.length+" · "+s.lives+" lives"});}
     const connections=decodeConnectionsSave(window.localStorage.getItem(connectionsSaveKey(accountId)),now);
     if(connections){const s=connections.session;next.push({kind:"connections",mode:"connections",savedAt:connections.savedAt,summary:s.solved.length+"/4 groups · "+(s.finished?"Completed":(4-s.misses)+" tries left")});}
+    for(const mode of QUESTION_BOARD_MODES){
+     const item=decodeBoardSave(window.localStorage.getItem(boardSaveKey(accountId,mode)),mode,now);
+     if(item)next.push({kind:"board",mode,savedAt:item.savedAt,summary:boardResumeSummary(item.session)+" · "+item.session.snapshot.events.length+" questions"});
+    }
     setOffers(next.sort((a,b)=>b.savedAt-a.savedAt));
    }catch{setOffers([]);}
   };
@@ -44,10 +49,10 @@ export function LocalPracticeResume({accountId}:{accountId?:string|undefined}){
  if(!offers.length)return null;
  return <section aria-label="Resume local practice" className="panel mt-4 space-y-3 p-4 sm:p-5">
   <div className="flex items-center gap-2"><History className="size-5 text-primary" aria-hidden/><h2 className="text-lg font-semibold">Continue on this device</h2></div>
-  <p className="text-xs text-muted-foreground">Your saved local practice games and puzzles. Separate from account points and online matches. Ludo and Mastermind require existing Pro access.</p>
+  <p className="text-xs text-muted-foreground">Your saved local practice games and puzzles. Separate from account points and online matches. Pro games still require verified membership.</p>
   <div className="grid gap-2 sm:grid-cols-2">{offers.map(item=><div key={item.mode} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3">
-   <div><p className="font-semibold text-sm">{item.mode==="connect-four"?"Connect Four":item.mode==="tic-tac-toe"?"Tic-Tac-Toe":item.mode==="ludo"?"Quiz Ludo":item.mode==="snakes"?"Snakes & Ladders":item.mode==="mastermind"?"Sports Mastermind":item.mode==="comparison"?"Higher, Same or Lower":item.mode==="connections"?"Sports Connections":"Sports Crossword"}</p><p className="text-xs text-muted-foreground">{item.summary}</p></div>
-   <Button asChild variant="outline" className="min-h-11">{item.kind==="tactical"?<Link to="/arcade/connect-four" search={{session:"local",game:item.mode}}>Resume</Link>:item.kind==="race"?<Link to="/arcade/quiz-race" search={{game:item.mode}}>Resume</Link>:item.kind==="mastermind"?<Link to="/arcade/mastermind">Resume</Link>:item.kind==="comparison"?<Link to="/arcade/higher-lower">Resume</Link>:item.kind==="connections"?<Link to="/arcade/board" search={{mode:"connections"}}>Resume</Link>:<Link to="/arcade/crossword">Resume</Link>}</Button>
+   <div><p className="font-semibold text-sm">{item.kind==="board"?BOARD_MODE_NAMES[item.mode]:item.mode==="connect-four"?"Connect Four":item.mode==="tic-tac-toe"?"Tic-Tac-Toe":item.mode==="ludo"?"Quiz Ludo":item.mode==="snakes"?"Snakes & Ladders":item.mode==="mastermind"?"Sports Mastermind":item.mode==="comparison"?"Higher, Same or Lower":item.mode==="connections"?"Sports Connections":"Sports Crossword"}</p><p className="text-xs text-muted-foreground">{item.summary}</p></div>
+   <Button asChild variant="outline" className="min-h-11">{item.kind==="tactical"?<Link to="/arcade/connect-four" search={{session:"local",game:item.mode}}>Resume</Link>:item.kind==="race"?<Link to="/arcade/quiz-race" search={{game:item.mode}}>Resume</Link>:item.kind==="mastermind"?<Link to="/arcade/mastermind">Resume</Link>:item.kind==="comparison"?<Link to="/arcade/higher-lower">Resume</Link>:item.kind==="connections"?<Link to="/arcade/board" search={{mode:"connections"}}>Resume</Link>:item.kind==="board"?<Link to="/arcade/board" search={{mode:item.mode}}>Resume</Link>:<Link to="/arcade/crossword">Resume</Link>}</Button>
   </div>)}</div>
  </section>;
 }

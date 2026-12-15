@@ -106,7 +106,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "A miss or pass gives that zone to the rival.",
       "The first side to hold ten zones wins."
     ],
-    "scoring": "The captured zone count decides the match."
+    "scoring": "The captured zone count decides the match. Optional device saves restore completed board moves only. A run stops neutrally after 1,000 completed questions if still unfinished."
   },
   "sports-501": {
     name: "Sports 501",
@@ -119,7 +119,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "A single-point setup dart is available whenever more than two points remain. Use it to leave a legal double.",
       "A bust restores the start-of-visit score. Finish exactly on double 1–20 or bullseye 50.",
     ],
-    scoring: "Complete the checkout in as few questions as possible. This board shows remaining points and visit score.",
+    scoring: "Complete the checkout in as few questions as possible. This board shows remaining points and visit score. Optional device saves restore completed board moves only. A run stops neutrally after 1,000 completed questions if still unfinished.",
   },
   connections: {
     name: "Sports Connections",
@@ -143,7 +143,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "Correct answers sign the athlete; incorrect answers leave the slot available.",
       "Repeat until all five are signed."
     ],
-    "scoring": "Five signed athletes completes this practice challenge. No transfer fee or actual team draft is involved."
+    "scoring": "Five signed athletes completes this practice challenge. No transfer fee or actual team draft is involved. Optional device saves restore completed board moves only. A run stops neutrally after 1,000 completed questions if still unfinished."
   },
   bingo: {
     name: "Sports Bingo",
@@ -155,7 +155,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "Correct answers stamp the square.",
       "Plan the shortest route to a complete line.",
     ],
-    scoring: "Complete a line quickly with the fewest misses.",
+    scoring: "Complete a line quickly with the fewest misses. Optional device saves restore completed board moves only. A run stops neutrally after 1,000 completed questions if still unfinished.",
   },
   "category-tower": {
     "name": "Category Tower",
@@ -167,7 +167,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "A miss or pass costs one life.",
       "Eight correct answers wins; zero lives ends the run."
     ],
-    "scoring": "The number of completed levels is the match result."
+    "scoring": "The number of completed levels is the match result. Optional device saves restore completed board moves only. A run stops neutrally after 1,000 completed questions if still unfinished."
   },
   "stat-cards": {
     "name": "Stat Cards",
@@ -179,7 +179,7 @@ export const GAME_RULES: Record<string, GameRule> = {
       "A correct answer earns a card; a wrong answer costs one life.",
       "Collect ten cards to win."
     ],
-    "scoring": "Ten cards wins. Two misses end the deck; this is a quiz-card challenge, not the Higher or Lower comparison game."
+    "scoring": "Ten cards wins. Two misses end the deck; this is a quiz-card challenge, not the Higher or Lower comparison game. Optional device saves restore completed board moves only. A run stops neutrally after 1,000 completed questions if still unfinished."
   },
   "daily-nine": {
     "name": "Daily 9",
