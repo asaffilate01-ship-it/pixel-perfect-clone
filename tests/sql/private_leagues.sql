@@ -31,6 +31,8 @@ do $$ begin
  assert not has_table_privilege('authenticated','fanzeno_leagues_private.fixtures','UPDATE');
  assert not has_table_privilege('anon','fanzeno_leagues_private.attempts','SELECT');
  assert not has_function_privilege('authenticated','public.fz_private_league_action(uuid,text,jsonb)','EXECUTE');
+ assert not has_function_privilege('anon','fanzeno_leagues_private.advance_knockout(uuid)','EXECUTE');
+ assert not has_function_privilege('authenticated','fanzeno_leagues_private.advance_knockout(uuid)','EXECUTE');
 end $$;
 set local role service_role;
 do $league$
@@ -259,4 +261,96 @@ begin
  assert jsonb_array_length(x->'history')=0;
  assert public.fz_private_league_action(newcomer,'read_history',jsonb_build_object('clubId',cid,'seasonId',cursor_id))?'error';
 end $archive$;
+-- Run every bracket size through the real room ready/start/forfeit/settle path.
+-- Later fixtures must be created only when both previous winners exist.
+do $knockout$
+declare n int; owner_actor uuid; outsider uuid; cid uuid; sid uuid; member_actor uuid; h uuid; aw uuid; rid uuid;
+ sport uuid:='00000000-0000-4000-8000-000000000010'; f record; x jsonb; s jsonb; args jsonb; rv int; rrev int;
+ settled int; cap int; champion uuid; prior_count int; req uuid;
+begin
+ for n in 2..16 loop
+  owner_actor:=gen_random_uuid();outsider:=gen_random_uuid();req:=gen_random_uuid();
+  insert into fanzeno_clubs_private.clubs(owner,request_id,name,created_at,updated_at)
+   values(owner_actor,gen_random_uuid(),'Knockout size test',clock_timestamp(),clock_timestamp()) returning id into cid;
+  insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at) values(cid,owner_actor,'Host',clock_timestamp());
+  insert into fanzeno_clubs_private.members(club_id,actor,nickname,joined_at)
+   select cid,gen_random_uuid(),'Player '||i,clock_timestamp()+i*interval '1 second' from generate_series(2,n)i;
+  args:=jsonb_build_object('clubId',cid,'requestId',req,'format','knockout','sportId',sport,'difficulty',2);
+  x:=public.fz_private_league_action(owner_actor,'create',args);s:=x->'season';sid:=(s->>'id')::uuid;
+  assert s->>'format'='knockout' and s->>'state'='draft' and jsonb_array_length(s->'fixtures')=0;
+  assert public.fz_private_league_action(owner_actor,'create',args)->>'duplicate'='true';
+  assert public.fz_private_league_action(owner_actor,'create',args||'{"format":"single"}')?'error';
+  args:=jsonb_build_object('clubId',cid,'seasonId',sid,'revision',0);
+  assert public.fz_private_league_action(owner_actor,'activate',args)?'error';
+  rv:=0;
+  for member_actor in select p.actor from fanzeno_leagues_private.players p where p.season_id=sid order by p.ordinal loop
+   x:=public.fz_private_league_action(member_actor,'consent',args||jsonb_build_object('revision',rv,'consented',true));
+   rv:=(x->'season'->>'revision')::int;
+  end loop;
+  s:=public.fz_private_league_action(owner_actor,'activate',args||jsonb_build_object('revision',rv))->'season';
+  assert s->>'state'='active';
+  rv:=(s->>'revision')::int;cap:=2;
+  while cap<n loop cap:=cap*2;end loop;
+  assert (select count(*) from fanzeno_leagues_private.fixtures g where g.season_id=sid and g.round_no=1)=n-cap/2;
+  assert not exists(select 1 from fanzeno_leagues_private.fixtures g
+   join fanzeno_leagues_private.players hp on hp.season_id=sid and hp.member_id=g.home_member
+   join fanzeno_leagues_private.players ap on ap.season_id=sid and ap.member_id=g.away_member
+   where g.season_id=sid and g.round_no=1 and hp.ordinal+ap.ordinal<>cap+1);
+  assert not exists(select 1 from fanzeno_leagues_private.fixtures g where g.season_id=sid and g.outcome is not null);
+  assert public.fz_private_league_action(outsider,'read',jsonb_build_object('clubId',cid))?'error';
+  for settled in 1..n-1 loop
+   -- Resolve available fixtures in reverse round order so a valid branch can
+   -- progress while matches in another branch are still outstanding.
+   select g.* into f from fanzeno_leagues_private.fixtures g where g.season_id=sid and g.outcome is null order by g.round_no desc,g.match_no desc limit 1;
+   assert found;
+   select p.actor into h from fanzeno_leagues_private.players p where p.season_id=sid and p.member_id=f.home_member;
+   select p.actor into aw from fanzeno_leagues_private.players p where p.season_id=sid and p.member_id=f.away_member;
+   args:=jsonb_build_object('clubId',cid,'seasonId',sid,'revision',rv,'fixtureId',f.id);
+   assert public.fz_private_league_action(outsider,'launch',args)?'error';
+   assert public.fz_private_league_action(aw,'launch',args)?'error';
+   x:=public.fz_private_league_action(h,'launch',args);rv:=(x->'season'->>'revision')::int;
+   assert public.fz_private_league_action(h,'launch',args)->>'duplicate'='true';
+   select g.room_id into rid from fanzeno_leagues_private.fixtures g where g.id=f.id;
+   assert rid is not null;
+   args:=args||jsonb_build_object('revision',rv);
+   assert public.fz_private_league_action(h,'settle',args)?'error';
+   x:=public.fz_private_group_action(h,'ready',jsonb_build_object('roomId',rid,'revision',0,'ready',true));rrev:=(x->'room'->>'revision')::int;
+   x:=public.fz_private_group_action(aw,'ready',jsonb_build_object('roomId',rid,'revision',rrev,'ready',true));rrev:=(x->'room'->>'revision')::int;
+   x:=public.fz_private_group_action(h,'start',jsonb_build_object('roomId',rid,'revision',rrev));rrev:=(x->'room'->>'revision')::int;
+   assert x->'room'->>'status'='active';
+   -- Alternate actual room winner; the caller does not provide an outcome.
+   x:=public.fz_private_group_action(case when settled%2=0 then h else aw end,'leave',jsonb_build_object('roomId',rid,'revision',rrev));
+   assert x->'room'->>'winner'=case when settled%2=0 then '2' else '1' end;
+   s:=public.fz_private_league_action(aw,'settle',args)->'season';rv:=(s->>'revision')::int;
+   assert s->>'state'=case when settled=n-1 then 'complete' else 'active' end;
+   assert (select count(*) from fanzeno_leagues_private.fixtures g where g.season_id=sid and g.outcome is not null)=settled;
+   select count(*) into prior_count from fanzeno_leagues_private.fixtures g where g.season_id=sid;
+   assert public.fz_private_league_action(h,'settle',args)->>'duplicate'='true';
+   assert (select count(*) from fanzeno_leagues_private.fixtures g where g.season_id=sid)=prior_count;
+  end loop;
+  select case g.outcome when 'home' then g.home_member when 'away' then g.away_member end into champion
+   from fanzeno_leagues_private.fixtures g where g.season_id=sid order by g.round_no desc limit 1;
+  assert champion is not null;
+  assert (select count(*) from fanzeno_leagues_private.fixtures g where g.season_id=sid)=n-1;
+  assert (select count(distinct g.room_id) from fanzeno_leagues_private.fixtures g where g.season_id=sid)=n-1;
+  x:=public.fz_private_league_action(owner_actor,'read_history',jsonb_build_object('clubId',cid,'seasonId',sid));
+  assert x->'historyDetail'->>'format'='knockout' and jsonb_array_length(x->'historyDetail'->'fixtures')=n-1;
+  assert not exists(select 1 from jsonb_array_elements(x->'historyDetail'->'fixtures') q where q?'roomId');
+  if n=5 then
+   x:=public.fz_private_league_action(owner_actor,'create',jsonb_build_object('clubId',cid,'requestId',gen_random_uuid(),'format','knockout','sportId',sport,'difficulty',2));
+   sid:=(x->'season'->>'id')::uuid;rv:=0;
+   for member_actor in select p.actor from fanzeno_leagues_private.players p where p.season_id=sid order by p.ordinal loop
+    x:=public.fz_private_league_action(member_actor,'consent',jsonb_build_object('clubId',cid,'seasonId',sid,'revision',rv,'consented',true));
+    rv:=(x->'season'->>'revision')::int;
+   end loop;
+   args:=jsonb_build_object('clubId',cid,'seasonId',sid,'revision',rv);
+   x:=public.fz_private_league_action(owner_actor,'activate',args);
+   rv:=(x->'season'->>'revision')::int;
+   x:=public.fz_private_league_action(owner_actor,'cancel',args||jsonb_build_object('revision',rv));
+   assert x->'season'->>'state'='cancelled';
+   x:=public.fz_private_league_action(owner_actor,'read_history',jsonb_build_object('clubId',cid,'seasonId',sid));
+   assert x->'historyDetail'->>'state'='cancelled' and jsonb_array_length(x->'historyDetail'->'fixtures')<n-1;
+  end if;
+ end loop;
+end $knockout$;
 rollback;

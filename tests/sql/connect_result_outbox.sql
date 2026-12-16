@@ -124,5 +124,10 @@ begin
  update fanzeno_connect_private.integrations set enabled=false where integration_id=integration2;
  assert fanzeno_connect_private.authorize(tenant2,integration2,eid,lease) is null;
  assert (select o.state from fanzeno_connect_private.outbox o where o.id=eid)='cancelled';
+ -- A knockout is a new, separately reviewed competition format. Existing grants
+ -- cannot export it, even if the same players and valid result are present.
+ update fanzeno_leagues_private.seasons set format='knockout' where id=season_key;
+ assert not exists(select 1 from fanzeno_connect_private.own_result(h,fid,clock_timestamp()));
+ assert public.fz_connect_player_action(h,'share',jsonb_build_object('sessionId',sa,'fixtureId',fid))?'error';
 end $connect$;
 rollback;

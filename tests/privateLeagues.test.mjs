@@ -70,3 +70,40 @@ test("archive details reveal confirmed results but no private room or actor iden
  const cancelled=leagueHistoryDetailSchema.parse({...detail,state:"cancelled",fixtures:[{...detail.fixtures[0],outcome:null}]});
  assert.deepEqual(leagueStandings(cancelled).map(p=>p.points),[0,0]);
 });
+
+import {knockoutCreationEnabled} from "../src/lib/privateLeagues.ts";
+import {projectKnockout} from "../src/lib/knockoutResults.ts";
+test("knockout creation is explicitly gated and accepts only the server-owned setup contract",()=>{
+ assert.equal(knockoutCreationEnabled(true,"enabled"),true);
+ for(const [ready,flag] of [[false,"enabled"],[true,undefined],[true,"true"]])assert.equal(knockoutCreationEnabled(ready,flag),false);
+ const setup={action:"create",clubId:id(1),requestId:id(5),format:"knockout",sportId:id(10),difficulty:2};
+ assert.equal(leagueActionSchema.safeParse(setup).success,true);
+ for(const extra of [{roster:[id(2),id(3)]},{winner:id(2)},{seeds:[id(3),id(2)]}])assert.equal(leagueActionSchema.safeParse({...setup,...extra}).success,false);
+});
+test("knockout server responses validate actual bracket progress, including odd roster and archive",()=>{
+ const players=Array.from({length:5},(_,i)=>({id:id(30+i),nickname:"Player "+i,you:i===0,consented:true}));
+ const roster=players.map(p=>p.id),fixtures=[],receipts=[];
+ const snapshot=()=>({...base,format:"knockout",players,fixtures,state:receipts.length===4?"complete":"active"});
+ const archived=()=>({id:history.id,format:"knockout",sportId:history.sportId,difficulty:history.difficulty,createdAt:history.createdAt,state:receipts.length===4?"complete":"cancelled",players:players.map(({consented,...p})=>p),fixtures:fixtures.map(({id,round,home,away,outcome})=>({id,round,home,away,outcome}))});
+ while(true){
+  const view=projectKnockout(roster,receipts);
+  const ready=view.rounds.flat().filter(m=>m.status==="ready");
+  for(const m of ready)if(!fixtures.some(f=>f.home===m.home&&f.away===m.away)){
+   fixtures.push({id:id(50+fixtures.length),round:Number(m.id[1]),home:m.home,away:m.away,linked:false,roomId:null,outcome:null,attempt:0,roomState:"unlinked",retryVotes:[false,false]});
+  }
+  assert.equal(leagueSeasonSchema.safeParse(snapshot()).success,true);
+  assert.equal(leagueHistoryDetailSchema.safeParse(archived()).success,true);
+  assert.equal(leagueSeasonSchema.safeParse({...snapshot(),fixtures:fixtures.slice(1)}).success,false);
+  const summary={...history,format:"knockout",players:5,fixtures:fixtures.length,settled:receipts.length,state:receipts.length===4?"complete":"cancelled"};
+  assert.equal(leagueHistorySummarySchema.safeParse(summary).success,true);
+  if(view.champion){
+   assert.equal(leagueSeasonSchema.safeParse({...snapshot(),state:"active"}).success,false);
+   assert.equal(leagueHistoryDetailSchema.safeParse({...archived(),state:"cancelled"}).success,false);
+   break;
+  }
+  const m=ready.at(-1),f=fixtures.find(f=>f.home===m.home&&f.away===m.away);
+  const room=id(100+receipts.length);
+  Object.assign(f,{outcome:"away",linked:true,attempt:1,roomState:"settled",roomId:[f.home,f.away].includes(roster[0])?room:null});
+  receipts.push({fixtureId:m.id,roomId:room,home:m.home,away:m.away,winner:m.away});
+ }
+});
