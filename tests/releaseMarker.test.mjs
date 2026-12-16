@@ -50,7 +50,7 @@ test("501 canonical JSON query and numeric input resolve to the same logical mod
 });
 
 test("old, missing, duplicate and body-only markers cannot verify a release", () => {
-  for (const html of [document("Fanzeno",meta.replace(marker,"old")),document("Fanzeno","",meta),document("Fanzeno",meta+meta),document("Fanzeno",`<!-- ${meta} -->`),document("Fanzeno",`<script>const m = '${meta}';</script>`),document("Fanzeno",`<template>${meta}</template>`)]) {
+  for (const html of [document("Fanzeno",meta.replace(marker,"2026-12-15-question-board-recovery")),document("Fanzeno","",meta),document("Fanzeno",meta+meta),document("Fanzeno",`<!-- ${meta} -->`),document("Fanzeno",`<script>const m = '${meta}';</script>`),document("Fanzeno",`<template>${meta}</template>`)]) {
     assert.equal(inspect(html,"/").has_release_marker,false);
   }
   assert.equal(inspect(document("Fanzeno",`<meta content='${marker}' name='fanzeno-release' />`),"/").has_release_marker,true);
