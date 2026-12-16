@@ -40,6 +40,25 @@ jobs:
             cmp "public/$f" ".output/public/$f" || exit 1
           done
 
+  question-board-browser:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: Test six rendered question boards with synthetic data at three device sizes
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -x "$CHROME_BIN"
+          node scripts/smoke-question-boards-browser.mjs
+
   saved-grid-scoring:
     runs-on: ubuntu-latest
     timeout-minutes: 5

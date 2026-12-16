@@ -7,13 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       enforce_publication:
-        description: Fail if the public site does not show this release
+        description: Require exact public release and matching assets (read-only)
         required: false
-        default: false
+        default: true
         type: boolean
 
 jobs:
   live-probe:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -30,6 +32,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fanzeno-live-probe
+          name: fanzeno-live-probe-${{ github.run_attempt }}
           path: fanzeno-live-smoke.json
-          if-no-files-found: warn
+          if-no-files-found: error
