@@ -42,26 +42,43 @@ export function inspectPublishedRoute({ html, mime, requestedUrl, finalUrl, requ
     if (attrs.get("name") === "fanzeno-release") markers.push(duplicate ? null : attrs.get("content") ?? null);
   }
   const title = (head.match(/<title\b[^>]*>([^<]*)<\/title\s*>/i)?.[1] ?? "")
-    .replace(/&mdash;|&#8212;|&#x2014;/gi, "—").trim();
+    .replace(/&mdash;|&#8212;|&#x2014;/gi, "—")
+    .replace(/&middot;|&#183;|&#xb7;/gi, "·").replace(/&amp;|&#38;|&#x26;/gi, "&").trim();
   const requested = new URL(requestedUrl);
   const final = new URL(finalUrl);
   const cleanPath = (path) => path.replace(/\/$/, "") || "/";
   // TanStack's JSON search serializer quotes the string "501". Only accept
   // the exact logical value; no arbitrary quote stripping or default fallback.
   const normalize = (key, value) => key === "mode" && value === '"501"' ? "501" : value;
-  const matchesSearch = [...requested.searchParams].every(([key, value]) => {
+  const matchesSearch = requested.searchParams.size === final.searchParams.size && [...requested.searchParams].every(([key, value]) => {
     const values = final.searchParams.getAll(key);
-    return values.length === 1 && normalize(key, values[0]) === normalize(key, value);
+    return requested.searchParams.getAll(key).length === 1 && values.length === 1 && normalize(key, values[0]) === normalize(key, value);
   });
-  const isBoard = cleanPath(requested.pathname) === "/arcade/board";
+  const route = cleanPath(requested.pathname);
   const mode = normalize("mode", requested.searchParams.get("mode"));
-  const expectedTitle = isBoard && Object.hasOwn(boardTitles, mode) ? `${boardTitles[mode]} — Fanzeno arcade` : null;
+  const game = requested.searchParams.get("game");
+  const local = requested.searchParams.get("session") === "local";
+  let expectedTitle = null, titleRequired = false;
+  if (route === "/arcade/board") {
+    titleRequired = true;
+    if (Object.hasOwn(boardTitles, mode)) expectedTitle = `${boardTitles[mode]} — Fanzeno arcade`;
+  } else if (route === "/arcade/quiz-race") {
+    titleRequired = true;
+    if (game === "ludo") expectedTitle = "Quiz Ludo — Fanzeno Arcade";
+    if (game === "snakes") expectedTitle = "Quiz Snakes & Ladders — Fanzeno Arcade";
+  } else if (route === "/arcade/connect-four") {
+    titleRequired = true;
+    if (!local && !game) expectedTitle = "Connect Four — Fanzeno Arcade";
+    if (local && game === "connect-four") expectedTitle = "Connect Four · Same-device practice — Fanzeno Arcade";
+    if (local && game === "tic-tac-toe") expectedTitle = "Tic-Tac-Toe · Same-device practice — Fanzeno Arcade";
+  }
   return {
     is_html: /^text\/html(?:\s*;|$)/i.test(mime ?? ""),
     observed_release_marker: markers.length === 1 ? markers[0] : null,
     has_release_marker: markers.length === 1 && markers[0] === requiredMarker,
     route_matches: requested.origin === final.origin && cleanPath(requested.pathname) === cleanPath(final.pathname) && matchesSearch,
     observed_title: title,
-    has_expected_title: !isBoard || (expectedTitle !== null && title === expectedTitle),
+    expected_title: expectedTitle,
+    has_expected_title: !titleRequired || (expectedTitle !== null && title === expectedTitle),
   };
 }
