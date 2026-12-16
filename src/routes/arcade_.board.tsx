@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {canSetupDart,legalDoubleCheckout,createBoardActionGate,recommendDart} from "@/lib/boardPlaySafety";
 import {
   Award,
@@ -219,7 +219,7 @@ function BoardPage() {
   if(mode==="connections")return <ConnectionsArena key={user?.id??"guest"} accountId={user?.id}/>;
   return <BoardSession key={mode+":"+(user?.id??"guest")} mode={mode}/>;
 }
-function BoardSession({mode}:{mode:BoardMode}) {
+export function BoardSession({mode}:{mode:BoardMode}) {
   const c = CONFIG[mode];
   const Icon = c.icon;
   const { pro,loading:membershipLoading,error:membershipError,retry:retryMembership } = useEntitlements();
@@ -239,6 +239,7 @@ function BoardSession({mode}:{mode:BoardMode}) {
   const [run,setRun]=useState<BoardRun|null>(null);
   const [gameEpoch,setGameEpoch]=useState(0);
   const [confirmReset,setConfirmReset]=useState(false);
+  const [resetRemovalFailed,setResetRemovalFailed]=useState(false);
   const [confirmCheckpoint,setConfirmCheckpoint]=useState<"discard"|"disable"|null>(null);
   const [setupError,setSetupError]=useState("");
   const blocked=confirmReset||confirmCheckpoint!==null;
@@ -254,8 +255,9 @@ function BoardSession({mode}:{mode:BoardMode}) {
   const [transientFeedback,setTransientFeedback]=useState<string|null>(null);
   const eligible=!c.pro||(pro&&!membershipLoading&&!membershipError);
   const checkpoint=useDeviceCheckpoint(boardSaveKey(user?.id,mode),run?.snapshot??null,BOARD_CODECS[mode],eligible);
+  // Invalidate before delayed answer callbacks can run after this render commits.
   // A revoked/unverified entitlement must never remount an old pending question.
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!eligible&&pending){
       actionGate.current.reset();setGameEpoch(v=>v+1);setPending(null);
       setTransientFeedback("Membership was interrupted. Select a new question when access is verified.");
@@ -300,7 +302,7 @@ function BoardSession({mode}:{mode:BoardMode}) {
     setPending(null);setGameEpoch(v=>v+1);setTransientFeedback("Question selection cancelled. No local move was awarded.");
   };
   const resolve=(o:QuestionOutcome)=>{
-    if(!run||!pending||finished||!actionGate.current.resolve(questionKey,pending.target))return;
+    if(!run||!pending||!eligible||finished||!actionGate.current.resolve(questionKey,pending.target))return;
     const event={...pending,correct:o.correct},stamp=boardStamp(run);
     const next=applyBoardEvent(run,stamp,event);
     if(next===run){setTransientFeedback("This move could not be resolved. Choose another question.");setGameEpoch(v=>v+1);setPending(null);return;}
@@ -314,11 +316,14 @@ function BoardSession({mode}:{mode:BoardMode}) {
     setTransientFeedback(mode!=="501"&&o.answer?(o.correct?"Correct · ":"Not this time · ")+o.answer:null);
     setPending(null);
   };
-  const reset=()=>{
+  const reset=(keepCheckpoint=false)=>{
+    // Never promise deletion if another tab changed the save or storage is blocked.
+    if(!keepCheckpoint&&(!checkpoint.available||(checkpoint.hasPrevious&&!checkpoint.discard()))){
+      setResetRemovalFailed(true);return;
+    }
     actionGate.current.reset();setGameEpoch(v=>v+1);
-    if(checkpoint.hasPrevious)checkpoint.discard();
     checkpoint.setSave(false);
-    setConfirmReset(false);setConfirmCheckpoint(null);setLastBed(null);setDartThrow(0);
+    setConfirmReset(false);setResetRemovalFailed(false);setConfirmCheckpoint(null);setLastBed(null);setDartThrow(0);
     setRun(null);setPending(null);setTransientFeedback(null);setSetupError("");
   };
 
@@ -394,7 +399,7 @@ function BoardSession({mode}:{mode:BoardMode}) {
           <p className="text-xs text-muted-foreground">{user?"Signed-in questions use the exact sport and difficulty.":"Guest practice uses human-checked sport criteria; difficulty is not independently calibrated."}</p>
           {!questionReady&&<p role="status" className="text-sm">{sportsQuery.isPending||bankQuery.isPending||authLoading?"Loading available questions…":playableSports.length?"Choose an available sport to continue.":"No eligible sport questions loaded."} <button className="min-h-11 text-primary underline" onClick={()=>{void sportsQuery.refetch();void bankQuery.refetch();}}>Retry catalogue</button></p>}
           {!run?<><p className="text-sm">{c.rule}</p><Button className="min-h-11 w-full" disabled={!questionReady||blocked} onClick={start}>Start practice</Button>{setupError&&<p role="alert" className="text-sm text-destructive">{setupError}</p>}</>:
-            confirmReset?<div className="space-y-2"><p className="text-sm">End this board and remove its device checkpoint? Any account answer already submitted is unaffected.</p><div className="flex flex-wrap gap-2"><Button variant="destructive" onClick={reset}>Confirm reset</Button><Button variant="outline" onClick={()=>setConfirmReset(false)}>Keep playing</Button></div></div>:
+            confirmReset?<div className="space-y-2"><p className="text-sm">End this board and remove its device checkpoint? Any account answer already submitted is unaffected.</p>{resetRemovalFailed&&<p role="alert" className="text-sm text-destructive">The checkpoint was not removed. You can keep playing or end this board without deleting the previous save.</p>}<div className="flex flex-wrap gap-2"><Button variant="destructive" onClick={()=>reset(resetRemovalFailed)}>{resetRemovalFailed?"End without deleting checkpoint":"Confirm reset"}</Button><Button variant="outline" onClick={()=>{setConfirmReset(false);setResetRemovalFailed(false);}}>Keep playing</Button></div></div>:
             <Button variant="outline" disabled={blocked} onClick={()=>setConfirmReset(true)}>End practice</Button>}
         </div>
         <div className="panel mt-4 space-y-2 p-4">
@@ -865,7 +870,7 @@ function BoardSession({mode}:{mode:BoardMode}) {
           )}
 
           {target !== null && (
-            <div ref={questionPanel} tabIndex={-1} role="group" aria-label="Active board question" className="rounded-xl focus-visible:outline-2 focus-visible:outline-primary">
+            <div ref={questionPanel} tabIndex={-1} inert={blocked} role="group" aria-label="Active board question" className="rounded-xl focus-visible:outline-2 focus-visible:outline-primary">
             <QuestionCard
               modeSlug={
                 mode === "501"
