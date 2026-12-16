@@ -408,7 +408,9 @@ export function BoardSession({mode}:{mode:BoardMode}) {
             else if(checkpoint.hasPrevious)setConfirmCheckpoint("disable");else checkpoint.setSave(false);
           }}/>Save completed board moves on this device</label>
           <p className="text-xs text-muted-foreground">Optional seven-day checkpoint of completed moves, sport and difficulty. An unanswered or unconfirmed question is not restored. No account points or ranked result can be restored or awarded by this checkpoint.</p>
-          {checkpoint.save&&checkpoint.savedAt!==null&&<p role="status" className="text-xs text-primary">Last checkpoint saved on this device</p>}
+          {/* Reserve the saving status row as soon as the player opts in. A
+              first checkpoint completing must not shift the board under a pointer. */}
+          {checkpoint.save&&<p role="status" className="min-h-5 text-xs text-primary">{checkpoint.savedAt!==null?"Last checkpoint saved on this device":run?"Saving device checkpoint…":"Saving starts with practice."}</p>}
           {checkpoint.hasPrevious&&!checkpoint.save&&<Button variant="outline" disabled={blocked} onClick={()=>setConfirmCheckpoint("discard")}>Remove previous checkpoint</Button>}
         </div>
       </>}

@@ -8,12 +8,13 @@ import { resolve, join } from "node:path";
 import { createServer } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwind from "@tailwindcss/vite";
+import { stableControlPoint } from "./browser-control-target.mjs";
 
 const root=resolve(import.meta.dirname,"..");
 const profile=await mkdtemp(join(tmpdir(),"fanzeno-boards-"));
 const mock=join(root,"tests/browser/board-fixture/backend.ts");
 const fixtureAliases=["@/hooks/useAuth","@/lib/quizPrefs","@/integrations/supabase/client","@/lib/arcadeRooms.functions","@/components/game/ConnectionsArena"];
-let server,child,socket,seq=0,origin,touch=false,caseLabel="";
+let server,child,socket,seq=0,origin,touch=false,caseLabel="",lastClick=null;
 const pending=new Map(),exceptions=[],consoleErrors=[],externalRequests=[];
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(fn,label,timeout=15000){
@@ -37,7 +38,10 @@ const json=JSON.stringify;
 const active='[aria-label="Active board question"]';
 const controls=(selector,kind,name)=>`Array.from(document.querySelectorAll(${json(selector)})).find(e=>!e.disabled&&!e.closest('[inert]')&&e.getClientRects().length&&(${kind==="regex"?`new RegExp(${json(name)},'i').test(e.textContent.trim())`:`e.textContent.trim()===${json(name)}`}))`;
 async function clickExpression(expression){
- const point=await until(()=>evaluate(`(()=>{const e=${expression};if(!e||e.disabled||e.closest('[inert]'))return null;e.scrollIntoView({block:'center',inline:'center'});const r=e.getBoundingClientRect();return r.width&&r.height?{x:r.x+r.width/2,y:r.y+r.height/2}:null})()`),"visible control "+expression);
+ const point=await until(()=>evaluate(stableControlPoint(expression)),"stable, unobscured control "+expression);
+ // Record the point but dispatch only one real pointer action. If the UI
+ // fails to transition, the acceptance test still fails (no click retry).
+ lastClick={expression,...point};
  if(touch){await command("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point]});await command("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});}
  else{await command("Input.dispatchMouseEvent",{type:"mousePressed",...point,button:"left",clickCount:1});await command("Input.dispatchMouseEvent",{type:"mouseReleased",...point,button:"left",clickCount:1});}
 }
@@ -87,6 +91,9 @@ async function start(mode,account="signed"){
  await hasText(titles[mode],"h1");
  await hasButton("Start practice");
  await clickSelector('input[type="checkbox"]');
+ await hasText("Saving starts with practice.");
+ // Do not wait for persistence after starting: the immediate first move
+ // must remain usable while the first checkpoint finishes.
  await clickText("Start practice");
  await progress(0);
  await noOverflow();
@@ -199,7 +206,7 @@ try{
  assert.deepEqual(externalRequests,[],"Fixture attempted external network");
  console.log("PASS unavailable/retry/cancel, entitlement interruption, cross-tab deletion conflict");
 }catch(error){
- if(socket?.readyState===WebSocket.OPEN)try{console.error("Board fixture diagnostics",caseLabel,await evaluate("document.body.innerText.slice(0,3000)"));}catch{}
+ if(socket?.readyState===WebSocket.OPEN)try{console.error("Board fixture diagnostics",caseLabel,"last click",JSON.stringify(lastClick),await evaluate("document.body.innerText.slice(0,3000)"));}catch{}
  throw error;
 }finally{
  socket?.close();for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error("Browser closed"));}
