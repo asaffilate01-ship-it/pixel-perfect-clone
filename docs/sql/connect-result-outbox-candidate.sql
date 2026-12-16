@@ -43,7 +43,7 @@ language sql stable security invoker set search_path=pg_catalog,pg_temp as $$
  select case when (f.outcome='home' and p.member_id=f.home_member) or (f.outcome='away' and p.member_id=f.away_member)
  then 'win' else 'loss' end,f.settled_at
  from fanzeno_leagues_private.fixtures f
- join fanzeno_leagues_private.seasons z on z.id=f.season_id and z.state in ('active','complete')
+ join fanzeno_leagues_private.seasons z on z.id=f.season_id and z.state in ('active','complete') and z.format in ('single','double')
  join fanzeno_clubs_private.clubs c on c.id=z.club_id and c.state='active'
  join fanzeno_leagues_private.players p on p.season_id=z.id and p.actor=who and p.consented and p.member_id in (f.home_member,f.away_member)
  join fanzeno_clubs_private.members m on m.club_id=c.id and m.id=p.member_id and m.actor=who
