@@ -5,7 +5,7 @@ revoke all on schema fanzeno_leagues_private from public,anon,authenticated;
 grant usage on schema fanzeno_leagues_private to service_role;
 create table fanzeno_leagues_private.seasons(
  id uuid primary key default gen_random_uuid(),club_id uuid not null references fanzeno_clubs_private.clubs(id),
- request_id uuid not null,format text not null check(format in ('single','double')),
+ request_id uuid not null,format text not null check(format in ('single','double','knockout')),
  sport_id uuid not null,difficulty int not null check(difficulty between 1 and 4),
  state text not null default 'draft' check(state in ('draft','active','complete','cancelled')),
  revision int not null default 0,created_at timestamptz not null,activated_at timestamptz,
@@ -96,6 +96,60 @@ language sql volatile security invoker set search_path=pg_catalog,pg_temp as $$
  where s.id=sid
 $$;
 
+-- Reconcile the bracket under the same club/season transaction lock as activation
+-- or settlement. The fixed ordinal snapshot determines seeds. Only actual pairs
+-- become fixtures; a bye never creates a room or a fabricated match result.
+create function fanzeno_leagues_private.advance_knockout(p_season uuid) returns uuid
+language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
+declare roster uuid[]; seeds int[]:=array[1,2]; expanded int[]; slots uuid[]; next_slots uuid[];
+ cap int:=2; n int; r int:=1; j int; seed_no int; h uuid; a uuid; winner uuid;
+ fx fanzeno_leagues_private.fixtures%rowtype; recognised int:=0;
+begin
+ perform 1 from fanzeno_leagues_private.seasons s where s.id=p_season and s.format='knockout' and s.state in ('draft','active') for update;
+ if not found then raise exception 'Knockout season unavailable';end if;
+ select array_agg(p.member_id order by p.ordinal) into roster from fanzeno_leagues_private.players p where p.season_id=p_season;
+ n:=cardinality(roster);
+ if n is null or n not between 2 and 16 or exists(select 1 from fanzeno_leagues_private.players p where p.season_id=p_season and not p.consented) then raise exception 'Invalid or unconsented locked roster';end if;
+ while cap<n loop
+  cap:=cap*2;expanded:=array[]::int[];
+  foreach seed_no in array seeds loop expanded:=expanded||array[seed_no,cap+1-seed_no];end loop;
+  seeds:=expanded;
+ end loop;
+ slots:=array[]::uuid[];
+ foreach seed_no in array seeds loop slots:=array_append(slots,roster[seed_no]);end loop;
+ while cardinality(slots)>1 loop
+  next_slots:=array[]::uuid[];
+  for j in 1..cardinality(slots)/2 loop
+   h:=slots[2*j-1];a:=slots[2*j];winner:=null;
+   select * into fx from fanzeno_leagues_private.fixtures f where f.season_id=p_season and f.round_no=r and f.match_no=j;
+   if h is not null and a is not null then
+    if h=a then raise exception 'Invalid knockout pairing';end if;
+    if found then
+     if fx.home_member<>h or fx.away_member<>a then raise exception 'Unexpected knockout fixture';end if;
+     winner:=case fx.outcome when 'home' then h when 'away' then a else null end;
+    else
+     insert into fanzeno_leagues_private.fixtures(season_id,round_no,match_no,home_member,away_member)
+      values(p_season,r,j,h,a);
+    end if;
+    recognised:=recognised+1;
+   else
+    if found then raise exception 'Premature or bye knockout fixture';end if;
+    if r=1 then winner:=coalesce(h,a);end if;
+   end if;
+   next_slots:=array_append(next_slots,winner);
+  end loop;
+  slots:=next_slots;r:=r+1;
+ end loop;
+ if recognised<>(select count(*) from fanzeno_leagues_private.fixtures f where f.season_id=p_season) then
+  raise exception 'Unexpected knockout fixture count';
+ end if;
+ if slots[1] is not null and
+  (select count(*) from fanzeno_leagues_private.fixtures f where f.season_id=p_season and f.outcome is not null)<>n-1 then
+  raise exception 'Incomplete knockout result';
+ end if;
+ return slots[1];
+end $$;
+
 create function public.fz_private_league_action(p_actor uuid,p_action text,p_args jsonb default '{}'::jsonb) returns jsonb
 language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
 declare cl fanzeno_clubs_private.clubs%rowtype; s fanzeno_leagues_private.seasons%rowtype;
@@ -161,7 +215,7 @@ begin
  if p_action='create' then
   if cl.owner<>p_actor then return jsonb_build_object('error','Club owner required');end if;
   req:=(p_args->>'requestId')::uuid;fmt:=p_args->>'format';sport:=(p_args->>'sportId')::uuid;level_no:=(p_args->>'difficulty')::int;
-  if req is null or fmt is null or fmt not in ('single','double') or level_no is null or level_no not between 1 and 4 or
+  if req is null or fmt is null or fmt not in ('single','double','knockout') or level_no is null or level_no not between 1 and 4 or
    not exists(select 1 from public.sports t where t.id=sport and t.enabled) then return jsonb_build_object('error','Invalid league setup');end if;
   select * into s from fanzeno_leagues_private.seasons z where z.club_id=cid and z.request_id=req;
   if found then
@@ -206,6 +260,9 @@ begin
   if exists(select 1 from fanzeno_leagues_private.players p where p.season_id=s.id and not p.consented) then return jsonb_build_object('error','Every player must consent first');end if;
   if not exists(select 1 from public.sports t where t.id=s.sport_id and t.enabled) then return jsonb_build_object('error','Sport unavailable');end if;
   select array_agg(p.member_id order by p.ordinal) into seats from fanzeno_leagues_private.players p where p.season_id=s.id;
+  if s.format='knockout' then
+   perform fanzeno_leagues_private.advance_knockout(s.id);
+  else
   if cardinality(seats)%2=1 then seats:=array_append(seats,null::uuid);end if;
   cap:=cardinality(seats);total_rounds:=cap-1;
   for r in 1..total_rounds loop
@@ -222,6 +279,7 @@ begin
    end loop;
    seats:=array[seats[1],seats[cap]]||seats[2:cap-1];
   end loop;
+  end if;
   update fanzeno_leagues_private.seasons set state='active',activated_at=now_at where id=s.id;
  elsif p_action in ('launch','settle','retry_vote','retry') and s.state='active' then
   select p.actor into home_actor from fanzeno_leagues_private.players p where p.season_id=s.id and p.member_id=fx.home_member;
@@ -258,10 +316,14 @@ begin
    insert into fanzeno_leagues_private.attempts(fixture_id,attempt_no,room_id,created_at) values(fx.id,fx.attempt+1,rid,now_at);
    update fanzeno_leagues_private.fixtures set room_id=rid,attempt=attempt+1,home_retry=false,away_retry=false where id=fx.id;
   else
-   if room_state is distinct from 'result_ready' then return jsonb_build_object('error','No eligible final fixture result. No points awarded');end if;
+   if room_state is distinct from 'result_ready' then return jsonb_build_object('error','No eligible final fixture result. Nothing settled');end if;
    result_side:=case when rm.winner=1 then 'home' else 'away' end;
    update fanzeno_leagues_private.fixtures set outcome=result_side,settled_at=clock_timestamp(),home_retry=false,away_retry=false where id=fx.id;
-   if not exists(select 1 from fanzeno_leagues_private.fixtures f where f.season_id=s.id and f.outcome is null) then
+   if s.format='knockout' then
+    if fanzeno_leagues_private.advance_knockout(s.id) is not null then
+     update fanzeno_leagues_private.seasons set state='complete' where id=s.id;
+    end if;
+   elsif not exists(select 1 from fanzeno_leagues_private.fixtures f where f.season_id=s.id and f.outcome is null) then
     update fanzeno_leagues_private.seasons set state='complete' where id=s.id;
    end if;
   end if;
