@@ -5,7 +5,7 @@
  */
 import fs from "node:fs";
 import process from "node:process";
-import { extractFanzenoReleaseMarker, isExpectedReleaseOnAllRoutes } from "./release-marker.mjs";
+import { extractFanzenoReleaseMarker, isExpectedReleaseOnAllRoutes, inspectPublishedRoute } from "./release-marker.mjs";
 
 import { checkOfflinePublication } from "./check-offline-publication.mjs";
 import { checkPwaPublication } from "./check-pwa-publication.mjs";
@@ -23,7 +23,7 @@ async function checkRoute(path) {
     const response = await fetch(url, {
       method: "GET",
       redirect: "follow",
-      headers: { Accept: "text/html", "User-Agent": "Fanzeno-Release-Smoke/1.0" },
+      headers: { Accept: "text/html", "User-Agent": "Fanzeno-Release-Smoke/1.0", "Cache-Control": "no-cache" },
       signal: AbortSignal.timeout(15_000),
     });
     const html = (await response.text()).slice(0, 250_000);
@@ -33,7 +33,10 @@ async function checkRoute(path) {
       ok: response.ok,
       duration_ms: Date.now() - started,
       has_fanzeno_brand: /Fanzeno/i.test(html),
-      has_release_marker: html.includes(requiredMarker),
+      ...inspectPublishedRoute({ html, mime: response.headers.get("content-type"), requestedUrl: url, finalUrl: response.url, requiredMarker }),
+      cache_control: response.headers.get("cache-control"),
+      age: response.headers.get("age"),
+      etag: response.headers.get("etag"),
       final_url: response.url,
     };
   } catch (error) {
@@ -49,10 +52,13 @@ for (let offset=0; offset<routes.length; offset+=4) {
 const reachable = results.every((item) => item.ok && item.has_fanzeno_brand);
 const currentRelease = isExpectedReleaseOnAllRoutes(results);
 const practiceAssets = await checkOfflinePublication(base);
-const practicePublished = practiceAssets.every(asset => asset.matchesCheckout);
+const practicePublished = practiceAssets.length > 0 && practiceAssets.every(asset => asset.matchesCheckout);
 const pwaAssets = await checkPwaPublication(base);
-const pwaPublished = pwaAssets.every(asset => asset.matchesCheckout);
+const pwaPublished = pwaAssets.length > 0 && pwaAssets.every(asset => asset.matchesCheckout);
+const publicationVerified = reachable && currentRelease && practicePublished && pwaPublished;
 const summary = {
+  publication_verified: publicationVerified,
+  enforcement_enabled: process.env.ENFORCE_LIVE === "true",
   checked_at: new Date().toISOString(),
   target: base,
   checked_commit: process.env.GITHUB_SHA ?? null,
@@ -72,19 +78,22 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     "### Fanzeno published-site smoke check",
     `Target: \`${base}\``,
     `Required release: \`${requiredMarker}\``,
-    `Status: **${!reachable ? "SITE UNVERIFIED" : currentRelease ? "NEW RELEASE VISIBLE" : "SITE REACHABLE, OLD RELEASE"}**`,
+    `Status: **${!reachable ? "SITE UNVERIFIED" : publicationVerified ? "PUBLICATION VERIFIED" : "SITE REACHABLE, PUBLICATION NOT VERIFIED"}**`,
     "",
     `Offline practice assets matching this checkout: **${practiceAssets.filter(asset => asset.matchesCheckout).length}/${practiceAssets.length}**`,
     "",
     `PWA assets matching this checkout: **${pwaAssets.filter(asset => asset.matchesCheckout).length}/${pwaAssets.length}**`,
     "",
-    "| Route | HTTP | Fanzeno brand | Release marker |",
-    "|---|---:|---|---|",
+    "| Route | HTTP | Fanzeno brand | Release marker | Route identity | Board title |",
+    "|---|---:|---|---|---|---|",
     ...results.map((item) =>
-      `| \`${item.path}\` | ${item.status ?? "error"} | ${item.has_fanzeno_brand ? "yes" : "no"} | ${item.has_release_marker ? "yes" : "no"} |`),
+      `| \`${item.path}\` | ${item.status ?? "error"} | ${item.has_fanzeno_brand ? "yes" : "no"} | ${item.has_release_marker ? "yes" : "no"} | ${item.route_matches ? "yes" : "no"} | ${item.has_expected_title ? "yes" : "no"} |`),
     "",
     "This check does not deploy, publish, access private accounts or validate authenticated multiplayer.",
   ];
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
 }
-if (process.env.ENFORCE_LIVE === "true" && (!reachable || !currentRelease || !practicePublished || !pwaPublished)) process.exitCode = 1;
+if (!publicationVerified && process.env.GITHUB_ACTIONS === "true") {
+  console.log("::warning title=Fanzeno publication unverified::HTTP availability is not release evidence. Review the current attempt's smoke artifact.");
+}
+if (process.env.ENFORCE_LIVE === "true" && !publicationVerified) process.exitCode = 1;
