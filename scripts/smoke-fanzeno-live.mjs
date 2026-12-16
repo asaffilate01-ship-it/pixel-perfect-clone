@@ -93,4 +93,7 @@ if (process.env.GITHUB_STEP_SUMMARY) {
   ];
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
 }
+if (!publicationVerified && process.env.GITHUB_ACTIONS === "true") {
+  console.log("::warning title=Fanzeno publication unverified::HTTP availability is not release evidence. Review the current attempt's smoke artifact.");
+}
 if (process.env.ENFORCE_LIVE === "true" && !publicationVerified) process.exitCode = 1;
