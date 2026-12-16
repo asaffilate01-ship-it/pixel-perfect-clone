@@ -31,7 +31,9 @@ test("read-only probe distinguishes current, stale and partial releases in repor
       res.writeHead(302,{Location:"/arcade/board?mode=%22501%22"}); res.end(); return;
     }
     const mode = url.searchParams.get("mode") === '"501"' ? "501" : url.searchParams.get("mode");
-    const title = mode && titles[mode] ? `${wrongMode && mode === "draft" ? "Sports Bingo" : titles[mode]} — Fanzeno arcade` : "Fanzeno";
+    let title = mode && titles[mode] ? `${wrongMode && mode === "draft" ? "Sports Bingo" : titles[mode]} — Fanzeno arcade` : "Fanzeno";
+    if (url.pathname === "/arcade/quiz-race") title = url.searchParams.get("game") === "snakes" ? "Quiz Snakes &amp; Ladders — Fanzeno Arcade" : "Quiz Ludo — Fanzeno Arcade";
+    if (url.pathname === "/arcade/connect-four") title = url.searchParams.get("session") === "local" ? (url.searchParams.get("game") === "tic-tac-toe" ? "Tic-Tac-Toe" : "Connect Four") + " · Same-device practice — Fanzeno Arcade" : "Connect Four — Fanzeno Arcade";
     res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});
     res.end(`<html><head><meta name="fanzeno-release" content="${release}"><title>${title}</title></head><body>Fanzeno</body></html>`);
   });
@@ -52,7 +54,7 @@ test("read-only probe distinguishes current, stale and partial releases in repor
     };
     let result=await probe(true);
     assert.equal(result.status,0); assert.equal(result.report.publication_verified,true);
-    assert.equal(result.report.endpoints.length,25); assert.equal(result.report.current_release_published,true);
+    assert.equal(result.report.endpoints.length,26); assert.equal(result.report.current_release_published,true);
     release="old";
     result=await probe(false); assert.equal(result.status,0); assert.equal(result.report.publication_verified,false); assert.equal(result.report.current_release_published,false);
     result=await probe(true); assert.equal(result.status,1);
