@@ -84,7 +84,7 @@ test("knockout server responses validate actual bracket progress, including odd 
  const players=Array.from({length:5},(_,i)=>({id:id(30+i),nickname:"Player "+i,you:i===0,consented:true}));
  const roster=players.map(p=>p.id),fixtures=[],receipts=[];
  const snapshot=()=>({...base,format:"knockout",players,fixtures,state:receipts.length===4?"complete":"active"});
- const archived=()=>({...history,format:"knockout",state:receipts.length===4?"complete":"cancelled",players:players.map(({consented,...p})=>p),fixtures:fixtures.map(({id,round,home,away,outcome})=>({id,round,home,away,outcome}))});
+ const archived=()=>({id:history.id,format:"knockout",sportId:history.sportId,difficulty:history.difficulty,createdAt:history.createdAt,state:receipts.length===4?"complete":"cancelled",players:players.map(({consented,...p})=>p),fixtures:fixtures.map(({id,round,home,away,outcome})=>({id,round,home,away,outcome}))});
  while(true){
   const view=projectKnockout(roster,receipts);
   const ready=view.rounds.flat().filter(m=>m.status==="ready");
