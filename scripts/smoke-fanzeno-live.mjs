@@ -14,7 +14,7 @@ const base = (process.env.FANZENO_LIVE_URL || "https://amerfangame.lovable.app")
 const requiredMarker = extractFanzenoReleaseMarker(
   fs.readFileSync(new URL("../src/routes/__root.tsx", import.meta.url), "utf8"),
 );
-const routes = ["/", "/arcade", "/arcade/rooms", "/compete", "/leaderboard", "/arcade/higher-lower", "/arcade/crossword", "/arcade/connect-four", "/arcade/connect-four?session=local&game=tic-tac-toe", "/arcade/quiz-race?game=ludo", "/arcade/quiz-race?game=snakes", "/arcade/mastermind", ...["territory","501","connections","draft","bingo","tower","cards"].map(mode=>"/arcade/board?mode="+mode), "/play/football", "/endless/football", "/clue/football", "/modes/football", "/competitions", "/upgrade"];
+const routes = ["/", "/arcade", "/arcade/rooms", "/compete", "/leaderboard", "/arcade/higher-lower", "/arcade/crossword", "/arcade/connect-four", "/arcade/connect-four?session=local&game=connect-four", "/arcade/connect-four?session=local&game=tic-tac-toe", "/arcade/quiz-race?game=ludo", "/arcade/quiz-race?game=snakes", "/arcade/mastermind", ...["territory","501","connections","draft","bingo","tower","cards"].map(mode=>"/arcade/board?mode="+mode), "/play/football", "/endless/football", "/clue/football", "/modes/football", "/competitions", "/upgrade"];
 const results = [];
 async function checkRoute(path) {
   const url = `${base}${path}`;
@@ -84,7 +84,7 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     "",
     `PWA assets matching this checkout: **${pwaAssets.filter(asset => asset.matchesCheckout).length}/${pwaAssets.length}**`,
     "",
-    "| Route | HTTP | Fanzeno brand | Release marker | Route identity | Board title |",
+    "| Route | HTTP | Fanzeno brand | Release marker | Route identity | Game title |",
     "|---|---:|---|---|---|---|",
     ...results.map((item) =>
       `| \`${item.path}\` | ${item.status ?? "error"} | ${item.has_fanzeno_brand ? "yes" : "no"} | ${item.has_release_marker ? "yes" : "no"} | ${item.route_matches ? "yes" : "no"} | ${item.has_expected_title ? "yes" : "no"} |`),
