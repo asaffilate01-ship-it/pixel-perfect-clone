@@ -146,7 +146,7 @@ function ArcadeCatalogue() {
     });
   }, [data, filter, q, saved, gridSport, offlineOnly]);
 
-  const liveCount = (data ?? []).filter((m) => arcadeLaunch(m.slug,gridSport)).length;
+  const listedCount = new Set((data ?? []).filter((m) => arcadeLaunch(m.slug,gridSport) && (m.access_tier === "free" || m.access_tier === "pro")).map(m => m.slug)).size;
   const filtersActive = filter !== "all" || q.trim().length > 0;
   const catalogueFailed = isError && !data;
   const clearFilters = () => void navigate({search: {}, resetScroll: false});
@@ -158,7 +158,7 @@ function ArcadeCatalogue() {
           <p className="eyebrow">Fanzeno arcade</p>
           <h1 className="mt-3 text-5xl">Pick a game</h1>
           <p className="mt-3 max-w-lg text-sm text-muted-foreground">
-            {liveCount > 0 ? `Explore ${liveCount} arcade modes` : "Explore the arcade"}, from
+            {listedCount > 0 ? `Explore ${listedCount} listed arcade modes` : "Explore the arcade"}, from
             verified questions to casual practice puzzles.
           </p>
         </div>
@@ -268,12 +268,17 @@ function ArcadeCatalogue() {
             <AlertCircle className="mt-0.5 size-5 shrink-0 text-gold" aria-hidden />
             <div>
               <p className="font-semibold">Couldn&apos;t load the arcade catalogue</p>
-              <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again. Your game progress hasn&apos;t been changed.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again. Your game progress hasn&apos;t been changed. You can still open the two offline practice games without the catalogue.</p>
             </div>
           </div>
-          <Button variant="outline" disabled={isFetching} onClick={() => void refetch()}>
-            <RefreshCw className="size-4" aria-hidden /> Try again
-          </Button>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Button variant="outline" className="min-h-11" disabled={isFetching} onClick={() => void refetch()}>
+              <RefreshCw className="size-4" aria-hidden /> Try again
+            </Button>
+            <Button asChild className="min-h-11">
+              <Link to="/arcade" search={{category:"offline"}}>Offline practice <ArrowRight className="size-4" aria-hidden /></Link>
+            </Button>
+          </div>
         </div>
       )}
       {!offlineOnly && isError && data && (
@@ -384,7 +389,7 @@ function ArcadeCatalogue() {
                     </>
                   ) : (
                     <>
-                      <Play className="size-3.5 fill-current" /> Open game
+                      <Play className="size-3.5 fill-current" /> {secondary?.kind === "online" ? "Same-device setup" : mode.slug === "connect-four" ? "Play vs CPU" : mode.slug === "tic-tac-toe" ? "Open grid battle" : "Open game"}
                     </>
                   )}
                 </span>

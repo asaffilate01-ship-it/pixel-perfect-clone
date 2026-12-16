@@ -46,23 +46,27 @@ import { practiceSecondsRemaining, canPracticeAct, type PracticeClock } from "@/
 
 export const Route = createFileRoute("/arcade_/connect-four")({
   validateSearch:(raw:Record<string,unknown>):{session?:"local";game?:"connect-four"|"tic-tac-toe"}=>raw["session"]==="local"?{session:"local",game:raw["game"]==="tic-tac-toe"?"tic-tac-toe":"connect-four"}:{},
-  head: () => ({
-    meta: [
-      { title: "Connect Four — Fanzeno Arcade" },
-      {
-        name: "description",
-        content:
-          "Pick a column, answer its sports clue, drop your token. Connect four to win the match.",
-      },
-      { property: "og:title", content: "Connect Four — Fanzeno Arcade" },
-      {
-        property: "og:description",
-        content: "Answer, drop and connect four. Tactical sports trivia.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
+  head: ({ match }) => {
+    const local = match.search.session === "local";
+    const ticTacToe = local && match.search.game === "tic-tac-toe";
+    const name = ticTacToe ? "Tic-Tac-Toe" : "Connect Four";
+    const title = `${name}${local ? " · Same-device practice" : ""} — Fanzeno Arcade`;
+    const description = ticTacToe
+      ? "Two players share a device, answer sports prompts and claim three squares in a row."
+      : local
+        ? "Two players share a device and answer sports prompts to connect four tokens in a row."
+        : "Pick a column, answer its sports clue, drop your token. Connect four to win the match.";
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        { property: "og:description", content: description },
+        { property: "og:type", content: "website" },
+        { name: "twitter:card", content: "summary" },
+      ],
+    };
+  },
   component: ConnectFourPage,
 });
 

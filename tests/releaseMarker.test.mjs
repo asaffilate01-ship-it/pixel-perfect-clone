@@ -9,7 +9,7 @@ import {
 
 test("release marker is read from this exact checked-out app source", () => {
   const source = fs.readFileSync(new URL("../src/routes/__root.tsx", import.meta.url), "utf8");
-  assert.equal(extractFanzenoReleaseMarker(source), "2026-12-16-board-acceptance");
+  assert.equal(extractFanzenoReleaseMarker(source), "2026-12-16-arcade-publication-identity");
 });
 
 test("missing marker fails closed instead of accepting an older site", () => {
@@ -25,7 +25,7 @@ test("a release is verified only when every required public route has the new ma
   assert.equal(isExpectedReleaseOnAllRoutes([]), false);
 });
 
-const marker = "2026-12-16-board-acceptance";
+const marker = "2026-12-16-arcade-publication-identity";
 const origin = "https://amerfangame.lovable.app";
 const meta = `<meta name="fanzeno-release" content="${marker}">`;
 const document = (title, extra=meta, body="Fanzeno") => `<!doctype html><html><head><title>${title}</title>${extra}</head><body>${body}</body></html>`;
@@ -61,4 +61,29 @@ test("redirected shells, non-HTML responses and route identity mismatches fail c
   for(const result of [inspect(html,path,"/arcade"),inspect(html,path,"https://example.invalid/arcade/board?mode=bingo"),inspect(html,path,path,"application/json"),inspect(document("Fanzeno"),path)]) {
     assert.equal(isExpectedReleaseOnAllRoutes([{...result,ok:true,has_fanzeno_brand:true}]),false);
   }
+});
+
+test("race and tactical variants must expose distinct titles, including escaped ampersand", () => {
+  const cases = [
+    ["/arcade/quiz-race?game=ludo", "Quiz Ludo — Fanzeno Arcade"],
+    ["/arcade/quiz-race?game=snakes", "Quiz Snakes &amp; Ladders — Fanzeno Arcade"],
+    ["/arcade/connect-four", "Connect Four — Fanzeno Arcade"],
+    ["/arcade/connect-four?session=local&game=connect-four", "Connect Four · Same-device practice — Fanzeno Arcade"],
+    ["/arcade/connect-four?session=local&game=tic-tac-toe", "Tic-Tac-Toe &middot; Same-device practice — Fanzeno Arcade"],
+  ];
+  for (const [path, title] of cases) {
+    assert.equal(inspect(document(title),path).has_expected_title,true);
+    assert.equal(inspect(document("Fanzeno"),path).has_expected_title,false);
+  }
+  for (const path of ["/arcade/quiz-race?game=bogus","/arcade/connect-four?session=local&game=bogus"]) {
+    assert.equal(inspect(document("Fanzeno"),path).has_expected_title,false);
+  }
+});
+
+test("a redirect cannot add hidden room or mode query parameters", () => {
+  const path="/arcade/connect-four?session=local&game=tic-tac-toe";
+  const html=document("Tic-Tac-Toe · Same-device practice — Fanzeno Arcade");
+  assert.equal(inspect(html,path,path+"&room=other").route_matches,false);
+  assert.equal(inspect(html,path,"/arcade/connect-four?game=tic-tac-toe&session=local").route_matches,true);
+  assert.equal(inspect(html,path+"&game=tic-tac-toe",path+"&game=tic-tac-toe").route_matches,false);
 });
