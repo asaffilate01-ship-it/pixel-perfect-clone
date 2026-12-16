@@ -11,11 +11,13 @@ export function useDeviceCheckpoint<S,T>(key:string,snapshot:S|null,codec:Device
  useEffect(()=>{
   if(!enabled){setReady(false);setSave(false);setOffer(null);return;}
   setReady(false);setAvailable(true);setNotice("");setSave(false);
+  // Do not retain a stale offer or timestamp if a re-enabled scope cannot be read.
+  expected.current=null;setOffer(null);setSavedAt(null);setHasPrevious(false);
   try{
    const raw=window.localStorage.getItem(key);expected.current=raw;setHasPrevious(raw!==null);
    const item=codec.decode(raw,Date.now());setOffer(item);setSavedAt(item?.savedAt??null);
    if(raw&&!item)setNotice("The previous device checkpoint is invalid or expired. Clear or replace it.");
-  }catch{setAvailable(false);setNotice("Device storage unavailable. You can still play without saving.");}
+  }catch{setAvailable(false);setNotice("Device storage unavailable. You can still play without saving; existing checkpoints could not be checked.");}
   setReady(true);
   const onStorage=(event:StorageEvent)=>{
    if((event.key===key||event.key===null)&&event.newValue!==expected.current){
