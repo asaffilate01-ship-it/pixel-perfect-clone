@@ -75,7 +75,7 @@ export function Dartboard({
       const d = annulusPath(cx, cy, r1, r2, a1, a2);
       return (
         <path
-          key={`${ring}-${num}`}
+          key={`${ring}-${num}-${r1}`}
           d={d}
           fill={fill}
           stroke={hi ? "var(--color-gold)" : "transparent"}
