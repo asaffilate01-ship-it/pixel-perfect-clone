@@ -60,3 +60,51 @@ export function projectKnockout(roster: readonly string[], raw: unknown): Knocko
   if (receipts.size !== 0) return null;
   return { rounds, settled, total: roster.length - 1, champion: settled === roster.length - 1 ? rounds.at(-1)?.[0]?.winner ?? null : null };
 }
+
+/** Read-only view of persisted season fixtures. Unlike receipt projection, room
+ * IDs are not needed (nonparticipants must never see them). A ready pairing
+ * must have exactly one persisted fixture, even if no room has been opened yet.
+ * It does not authenticate a server response or award results. */
+export type SeasonKnockoutFixture = {
+  id: string; round: number; home: string; away: string; outcome: "home" | "away" | null;
+};
+export type SeasonKnockoutMatch = Omit<KnockoutMatch, "roomId"> & { fixtureId: string | null };
+export function projectSeasonKnockout(roster: readonly string[], fixtures: readonly SeasonKnockoutFixture[]) {
+  if (!Array.isArray(roster) || !Array.from(roster).every(memberId) || !Array.isArray(fixtures)) return null;
+  const plan = planKnockout(roster);
+  if (!plan || fixtures.length > roster.length - 1) return null;
+  const byPair = new Map<string, SeasonKnockoutFixture>(), ids = new Set<string>();
+  const key = (round: number, home: string, away: string) => JSON.stringify([round, home, away]);
+  for (const f of fixtures) {
+    if (!f || !memberId(f.id) || !Number.isInteger(f.round) || f.round < 1 || f.round > plan.rounds ||
+        !memberId(f.home) || !memberId(f.away) || ![null, "home", "away"].includes(f.outcome) ||
+        ids.has(f.id) || byPair.has(key(f.round, f.home, f.away))) return null;
+    ids.add(f.id); byPair.set(key(f.round, f.home, f.away), f);
+  }
+  const rounds: SeasonKnockoutMatch[][] = [];
+  let settled = 0;
+  for (let round = 1; round <= plan.rounds; round++) {
+    const matches: SeasonKnockoutMatch[] = [];
+    for (let i = 0; i < plan.size / 2 ** round; i++) {
+      const first = round === 1 ? plan.firstRound[i]! : null;
+      const previous = rounds[round - 2];
+      const home = first ? first.home : previous?.[2 * i]?.winner ?? null;
+      const away = first ? first.away : previous?.[2 * i + 1]?.winner ?? null;
+      let winner: string | null = first?.bye ?? null, fixtureId: string | null = null;
+      let status: SeasonKnockoutMatch["status"] = winner ? "bye" : "waiting";
+      if (home !== null && away !== null) {
+        const pair = key(round, home, away);
+        const f = byPair.get(pair);
+        if (!f) return null;
+        fixtureId = f.id; byPair.delete(pair);
+        winner = f.outcome === "home" ? home : f.outcome === "away" ? away : null;
+        status = winner !== null ? "settled" : "ready";
+        if (winner !== null) settled++;
+      }
+      matches.push({ id: `k${round}-m${i + 1}`, home, away, winner, status, fixtureId });
+    }
+    rounds.push(matches);
+  }
+  if (byPair.size) return null;
+  return { rounds, settled, total: roster.length - 1, champion: settled === roster.length - 1 ? rounds.at(-1)?.[0]?.winner ?? null : null };
+}
