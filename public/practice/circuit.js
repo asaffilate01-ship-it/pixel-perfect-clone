@@ -181,7 +181,11 @@ function menu() {
           " points</h2><p>Same draw · " +
           levels[level] +
           " · " +
-          (category < 0 ? game === 2 ? "Checkout targets" : "Mixed competitions" : competitions[category].title) +
+          (category < 0
+            ? game === 2
+              ? "Checkout targets"
+              : "Mixed competitions"
+            : competitions[category].title) +
           "</p><p>Asynchronous challenge. Your friend’s score is self-reported.</p>" +
           button("start", "Take challenge →", "primary") +
           button("leave", "Choose another game") +
@@ -206,7 +210,7 @@ function menu() {
             players === 2 ? "Start two-player match →" : "Play solo →",
             "primary",
           ) +
-          '</section>') +
+          "</section>") +
       (location.hash && !challenge
         ? '<p role="alert">Invalid or expired challenge. Start a fresh match.</p>'
         : ""),
@@ -289,7 +293,7 @@ function turn() {
     let hint = "";
     if (game === 1 && level === 1)
       hint =
-        "Initials · " +
+        "First letters · " +
         Object.keys(c.wins)
           .map((n) => n[0])
           .sort()
@@ -319,7 +323,10 @@ function turn() {
       "</h1><p>" +
       (game === 1 ? "Fewest titles scores highest. " : "") +
       (c.edition
-        ? "Edition years. Germany includes West Germany."
+        ? "Tournament edition years." +
+          (c.wins.Germany?.some((y) => y < 1990)
+            ? " Germany includes West Germany."
+            : "")
         : "Years refer to the final or season end.") +
       "</p>" +
       body +
@@ -366,6 +373,8 @@ function submit(answer) {
     const c = q.c;
     const winner = game === 0 ? q.name : match(c, answer);
     detail =
+      c.sport +
+      " · " +
       c.title +
       " · " +
       (q.year ?? c.period) +
@@ -373,6 +382,12 @@ function submit(answer) {
       (winner
         ? winner + " · " + c.wins[winner].join(", ")
         : "No matching champion");
+    if (game === 0) {
+      const chosen = match(c, answer);
+      detail +=
+        "<br>Your pick · " +
+        (chosen ?? (answer ? "No matching champion" : "Passed"));
+    }
     if (game === 1) {
       const min = Math.min(...Object.values(c.wins).map((a) => a.length));
       detail +=
@@ -381,7 +396,7 @@ function submit(answer) {
           .filter((n) => c.wins[n].length === min)
           .join(", ");
     }
-    if (c.source)
+    if (c.source && navigator.onLine)
       source =
         '<a target="_blank" rel="noopener noreferrer" href="' +
         c.source +

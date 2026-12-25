@@ -230,9 +230,24 @@ const series = [
     },
   ],
 ];
+const internationalSources = [
+  "https://rsssf.org/tablesw/worldcup.html",
+  "https://www.fifa.com/en/tournaments/womens/womensworldcup/articles/womens-world-cup-all-time-ranking-teams",
+  "https://www.icc-cricket.com/news/icc-mens-cricket-world-cup-the-story-so-far",
+  "https://www.reuters.com/sports/cricket/list-t20-world-cup-winners-2026-03-08/",
+  "https://www.rugbyworldcup.com/news/617532/tournament-history",
+  "https://www.uefa.com/news/0253-0d81c56ff408-45bf000cd5b6-1000--euro-roll-of-honour/",
+  "https://copaamerica.com/en/news/all-of-the-conmebol-copa-america-champions",
+  "https://www.cafonline.com/afcon2025/news/all-you-need-to-know-about-the-totalenergies-caf-africa-cup-of-nations-morocco-2025/",
+];
 export const competitions = [
   ...series,
-  ...cups.map(([sport, title, , wins]) => [sport, title, null, wins]),
+  ...cups.map(([sport, title, , wins], i) => [
+    sport,
+    title,
+    internationalSources[i],
+    wins,
+  ]),
 ].map(([sport, title, source, wins], id) => {
   const years = Object.values(wins)
     .flat()

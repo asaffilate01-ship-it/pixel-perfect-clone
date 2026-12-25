@@ -27,8 +27,8 @@ test("20 distinct competitions cover 425 decisions with one winner per year and 
       for (const year of years)
         assert.equal(grade({ c, year, name: n }, 0, n), 100);
     }
-    if (c.edition) continue;
     assert.ok(c.source.startsWith("https://"));
+    if (c.edition) continue;
     for (let y = c.years[0]; y <= c.years.at(-1); y++)
       assert.equal(
         c.years.includes(y),
