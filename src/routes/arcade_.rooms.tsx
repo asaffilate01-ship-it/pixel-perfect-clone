@@ -32,7 +32,7 @@ type Search = RoomLaunch & { code?: string; circuit?: "final"|"rare"|"oche" };
 export const Route = createFileRoute("/arcade_/rooms")({
   validateSearch: (raw: Record<string, unknown>): Search => ({
     ...parseRoomLaunch(raw),
-    ...(raw.circuit==="final"||raw.circuit==="rare"||raw.circuit==="oche"?{circuit:raw.circuit}:{}),
+    ...(raw["circuit"]==="final"||raw["circuit"]==="rare"||raw["circuit"]==="oche"?{circuit:raw["circuit"]}:{}),
     ...(typeof raw["code"] === "string" && raw["code"] ? { code: raw["code"].toUpperCase() } : {}),
   }),
   head: () => ({

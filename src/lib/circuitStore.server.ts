@@ -23,7 +23,7 @@ export const mode = "match-circuit-v1";
 // inserts must never count as matches. Bind every sealed snapshot to its row.
 function key() {
   const secret =
-    process.env.FANZENO_CIRCUIT_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env["FANZENO_CIRCUIT_SECRET"] || process.env["SUPABASE_SERVICE_ROLE_KEY"];
   if (!secret) throw Error("Circuit unavailable");
   return Buffer.from(hkdfSync("sha256", secret, "fanzeno", "circuit-v1", 32));
 }

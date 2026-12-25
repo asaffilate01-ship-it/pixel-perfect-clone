@@ -85,7 +85,7 @@ function Darts({
             .map((n) =>
               n <= 50
                 ? n
-                : ["", "S", "D", "T"][Math.floor(n / 100)] + (n % 100),
+                : ["", "S", "D", "T"][Math.floor(n / 100)]! + (n % 100),
             )
             .join(" · ") || "Choose your darts"}{" "}
           ·{" "}

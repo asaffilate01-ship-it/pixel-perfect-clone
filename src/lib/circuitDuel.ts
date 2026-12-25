@@ -55,12 +55,12 @@ const targets = [
   120, 124,
 ];
 const random = (n: number) =>
-  Math.floor((crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296) * n);
+  Math.floor((crypto.getRandomValues(new Uint32Array(1))[0]! / 4294967296) * n);
 function shuffled<T>(list: T[]) {
   const a = [...list];
   for (let i = a.length - 1; i > 0; i--) {
     const j = random(i + 1);
-    [a[i], a[j]] = [a[j], a[i]];
+    [a[i], a[j]] = [a[j]!, a[i]!];
   }
   return a;
 }
@@ -80,8 +80,8 @@ function question(r: Duel): Question {
     return { label: label + c.period, choices: Object.keys(c.wins).sort() };
   const names = Object.keys(c.wins);
   const years = Object.values(c.wins).flat();
-  const year = years[random(years.length)];
-  const correct = names.find((n) => c.wins[n].includes(year))!;
+  const year = years[random(years.length)]!;
+  const correct = names.find((n) => c.wins[n]!.includes(year))!;
   return {
     label: label + year,
     choices: shuffled([
@@ -126,14 +126,14 @@ export function judge(q: Question, g: Game, p: Pick) {
   const names = Object.keys(c.wins);
   if (g === "final") {
     const solution = names.find((n) =>
-      c.wins[n].includes(Number(q.label.slice(-4))),
+      c.wins[n]!.includes(Number(q.label.slice(-4))),
     )!;
     return { solution, points: solution === p ? 100 : 0 };
   }
-  const min = Math.min(...names.map((n) => c.wins[n].length));
+  const min = Math.min(...names.map((n) => c.wins[n]!.length));
   return {
-    solution: names.filter((n) => c.wins[n].length === min).join(", "),
-    points: p === null ? 0 : Math.max(20, 100 - 20 * (c.wins[p].length - min)),
+    solution: names.filter((n) => c.wins[n]!.length === min).join(", "),
+    points: p === null ? 0 : Math.max(20, 100 - 20 * (c.wins[p]!.length - min)),
   };
 }
 export function newDuel(host: string, game: Game, now: number): Duel {
@@ -192,7 +192,7 @@ export function step(prev: Duel, u: string, cmd: Command, now: number): Duel {
     r.pending[seat] === null
   ) {
     r.pending[seat] = judge(r.q!, r.game, cmd.pick ?? null).points;
-    if (cmd.pick != null) r.attempts[seat]++;
+    if (cmd.pick != null) r.attempts[seat] = (r.attempts[seat] ?? 0) + 1;
     r.version++;
   }
   if (r.pending.every((x) => x !== null) || now >= r.deadline) {
@@ -215,7 +215,7 @@ export function step(prev: Duel, u: string, cmd: Command, now: number): Duel {
   return r;
 }
 const total = (r: Duel, i: number) =>
-  r.history.reduce((s, h) => s + h.points[i], 0);
+  r.history.reduce((s, h) => s + h.points[i]!, 0);
 export function project(r: Duel, u: string, now: number): View {
   if (!u || (u !== r.host && u !== r.guest)) throw Error("Room unavailable");
   const i = u === r.host ? 0 : 1;
@@ -233,8 +233,8 @@ export function project(r: Duel, u: string, now: number): View {
     history: r.history.map((h) => ({
       label: h.label,
       solution: h.solution,
-      mine: h.points[i],
-      theirs: h.points[1 - i],
+      mine: h.points[i]!,
+      theirs: h.points[1 - i]!,
     })),
   };
 }
