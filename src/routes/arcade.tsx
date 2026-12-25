@@ -174,7 +174,7 @@ function ArcadeCatalogue() {
         <Link to="/play/$sport" params={{sport:gridSport}} className="play-lane"><Gamepad2 aria-hidden/><span><strong>Daily 9</strong><small>One puzzle · solo sports grid</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/modes/$sport" params={{sport:gridSport}} className="play-lane"><Gamepad2 aria-hidden/><span><strong>Grid battles</strong><small>Solo vs CPU or pass &amp; play</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/arcade" search={{category:"local"}} className="play-lane"><Users aria-hidden/><span><strong>Same-device games</strong><small>Choose a game for friends on one device</small></span><ArrowRight aria-hidden/></Link>
-        <Link to="/arcade" search={{category:"offline"}} className="play-lane"><WifiOff aria-hidden/><span><strong>Offline practice</strong><small>Kit Pairs · Score School</small></span><ArrowRight aria-hidden/></Link>
+        <Link to="/arcade" search={{category:"offline"}} className="play-lane"><WifiOff aria-hidden/><span><strong>Offline practice</strong><small>Podium Picks · Kit Pairs · Score School</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/compete" className="play-lane"><Users/><span><strong>Private tactical arena</strong><small>Check secure-room availability</small></span><ArrowRight/></Link>
         <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
       </nav>
@@ -292,6 +292,7 @@ function ArcadeCatalogue() {
           return <div key={slug} className="flex min-w-0 flex-col gap-1">
             <a href={href} className="panel group flex flex-1 flex-col gap-3 border-primary/25 bg-gradient-to-br from-primary/10 to-surface p-5 hover:border-primary">
               <div className="flex items-center justify-between gap-2 text-sm font-semibold text-primary"><Icon className="size-5" aria-hidden/>Offline practice</div>
+              {slug==="podium-picks" && <img src="/practice/podium.svg" alt="" className="h-24 w-full object-contain" />}
               <h2 className="font-display text-3xl">{title}</h2>
               <p className="flex-1 text-sm text-muted-foreground">{description}</p>
               <span className="flex items-center justify-between font-bold">Play free <ArrowRight className="size-4" aria-hidden/></span>

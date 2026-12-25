@@ -230,6 +230,17 @@ export const GAME_RULES: Record<string, GameRule> = {
     ],
     "scoring": "Human-checked local board only; no account XP or rating."
   },
+  "podium-picks": {
+    name: "Podium Picks",
+    players: "Solo · Free · Unranked",
+    goal: "Find champions with the fewest titles across three tournaments.",
+    steps: [
+      "Play today's UTC draw, a previous day from the archive or a random practice game.",
+      "Select three teams that won during the editions shown.",
+      "Star one pick for double points and lock in to see the winning years."
+    ],
+    scoring: "One title earns 30 points, two earn 20, three or more earn 10. Misses score zero. Daily progress stays in this browser."
+  },
   "kit-pairs": {
     "name": "Kit Pairs",
     "players": "Solo or two on one device",

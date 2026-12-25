@@ -59,11 +59,11 @@ export function prepareOffline(status) {
   function render() {
     status.textContent = ready
       ? navigator.onLine
-        ? "Both games are ready offline. Bookmark this page to play later."
-        : "You’re offline. Both practice games are available."
+        ? "All three games are ready offline. Bookmark this page to play later."
+        : "You’re offline. All three practice games are available."
       : pending
         ? "Checking offline games…"
-        : "Offline games aren’t ready. Reconnect and retry to save both games.";
+        : "Offline games aren’t ready. Reconnect and retry to save the games.";
     retry.hidden = ready || pending || !navigator.onLine || !("serviceWorker" in navigator);
     for (const link of document.querySelectorAll("header a[data-online-href]")) {
       if (navigator.onLine) {

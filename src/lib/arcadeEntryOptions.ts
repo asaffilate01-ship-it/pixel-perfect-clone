@@ -1,13 +1,14 @@
 import {arcadeGuide,arcadeLaunch,gameMatchesSearch} from "./gameGuide.ts";
 
 export const OFFLINE_PRACTICE = [
+  {slug:"podium-picks",title:"Podium Picks",href:"/practice/podium.html",description:"Pick three champions and double one score. Solo · 3 rounds · About 2 minutes.",tags:"football cricket rugby union daily trivia archive world cup",board:false},
   {slug:"kit-pairs",title:"Kit Pairs",href:"/practice/index.html",description:"Match the shirts. Play solo or share one device with a second player.",tags:"football memory two players pass and play board",board:true},
   {slug:"score-school",title:"Score School",href:"/practice/training.html",description:"Practise scoring in cricket, basketball and darts with three drills per pack.",tags:"solo training maths",board:false}
 ] as const;
 export type CatalogueFilter="all"|"free"|"pro"|"solo"|"board"|"local"|"live"|"new"|"offline"|"saved";
 export function practiceMatches(filter:CatalogueFilter,query:string,saved:readonly string[]){
  return OFFLINE_PRACTICE.filter(game=>
-  (["all","free","solo","offline"].includes(filter)||(filter==="saved"&&saved.includes(game.slug))||((filter==="board"||filter==="local")&&game.board))&&
+  ((filter==="new"&&game.slug==="podium-picks")||["all","free","solo","offline"].includes(filter)||(filter==="saved"&&saved.includes(game.slug))||((filter==="board"||filter==="local")&&game.board))&&
   gameMatchesSearch(query,game.title,game.description,game.tags,"offline practice free"));
 }
 export function accessDecision(tier:unknown,known:boolean,pro:boolean,pending:boolean,failed:boolean){
