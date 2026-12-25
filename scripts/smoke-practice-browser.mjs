@@ -10,7 +10,7 @@ import {join,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 const root=resolve(process.argv[2]??".output/public","practice");
 const chrome=process.env.CHROME_BIN??"google-chrome";
-const files=new Set(["index.html","training.html","practice.css","practice.js","kit-pairs.js","offline.js","training.js","drills.js","sw.js"]);
+const files=new Set(["index.html","training.html","practice.css","practice.js","kit-pairs.js","offline.js","training.js","drills.js","sw.js","podium.html","podium.js","podium-engine.js","podium.css","podium.svg"]);
 const profile=await mkdtemp(join(tmpdir(),"fanzeno-browser-"));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let networkEnabled=true,server,child,socket,seq=0;
@@ -78,7 +78,7 @@ try{
   if(!url.pathname.startsWith("/practice/")||!files.has(name)){res.writeHead(404);res.end();return;}
   try{
    const data=await readFile(join(root,name));
-   const type=name.endsWith(".js")?"text/javascript":name.endsWith(".css")?"text/css":"text/html";
+   const type=name.endsWith(".svg")?"image/svg+xml":name.endsWith(".js")?"text/javascript":name.endsWith(".css")?"text/css":"text/html";
    res.writeHead(200,{"Content-Type":type+"; charset=utf-8","Cache-Control":"no-store","Connection":"close"});
    res.end(data);
   }catch{res.writeHead(404);res.end();}
@@ -170,24 +170,55 @@ try{
   await click("#history summary");
   await waitFor("document.querySelector('#history').open && document.querySelector('#history-summary').textContent.includes('2 of 3')","rendered pack history");
   assert.match(await evaluate("document.querySelector('#history-summary').textContent"),/2 of 3/);
+  await visit("podium.html","#game");
+  // This disposable browser profile plays the daily draw anew at each width.
+  await evaluate("Object.keys(localStorage).filter(k=>k.startsWith('fanzeno:podium:v1:')).forEach(k=>localStorage.removeItem(k))");
+  await reload("[data-pick]");
+  await noOverflow();
+  await click("#help");await click("dialog[open] button");
+  for(let round=0;round<3;round++){
+   for(let j=0;j<3;j++)await click('[data-pick="'+j+'"]');
+   assert.equal(await evaluate("document.querySelector('#lock').disabled"),true);
+   await click('[data-star="1"]');
+   if(round===0){
+    await reload("#lock:not(:disabled)");
+    await click('[data-pick="1"]');
+    assert.equal(await evaluate("document.querySelector('#lock').disabled"),true);
+    await click('[data-pick="1"]');await click('[data-star="2"]');
+   }
+   await noOverflow();
+   await click("#lock");
+   await waitFor("document.querySelectorAll('#game .row').length===3","three scored picks");
+   if(round<2)await click("#next");
+  }
+  await noOverflow();
+  await click("#archive");
+  assert.equal(await evaluate("document.querySelectorAll('[data-day]').length"),7);
+  await click("[data-day]");await click("#daily");
+  await click("#again");await waitFor("document.querySelectorAll('[data-pick]').length===8","fresh practice");
+  console.log("PASS Podium Picks",config.width,"daily, double, resume, result, archive and practice");
   console.log("PASS Score School",config.width,config.sport,"three drills, refresh, retry and history");
  }
  await waitFor("navigator.serviceWorker.controller && document.querySelector('#offline').textContent.includes('ready offline')","complete offline pack");
  // Disable both the tab network and the loopback origin. A cache miss cannot
- // succeed via HTTP; the worker must serve the two actual packaged pages.
+ // succeed via HTTP; the worker must serve the three actual packaged pages.
  networkEnabled=false;
  await command("Network.emulateNetworkConditions",{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
  await visit("index.html","#board button:nth-child(12)");
- await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('Both practice games are available')","offline Kit Pairs");
+ await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('All three practice games are available')","offline Kit Pairs");
  assert.equal(await evaluate("document.querySelector('header a[data-online-href]').hasAttribute('href')"),false);
  await click("#board button[data-face=down]");
  await visit("training.html","#prompt");
- await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('Both practice games are available')","offline Score School");
+ await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('All three practice games are available')","offline Score School");
  assert.match(await evaluate("document.querySelector('#prompt').textContent"),/2 of 3 correct first time/);
  await click("#next");
  await waitFor("!document.querySelector('#entry').hidden","offline next pack");
+ await visit("podium.html","#share");
+ await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('All three practice games are available')","offline Podium Picks");
+ await click("#again");await click('[data-pick="0"]');
+ assert.equal(await evaluate("document.querySelectorAll('[data-pick][aria-pressed=true]').length"),1);
  assert.deepEqual(exceptions,[],"Uncaught browser exceptions");
- console.log("PASS offline cache recovery for both games");
+ console.log("PASS offline cache recovery for all three games");
 }catch(error){
  if(socket?.readyState===WebSocket.OPEN){
   try{console.error("Offline readiness diagnostics",JSON.stringify(await evaluate("(async()=>({secure:isSecureContext,online:navigator.onLine,status:document.querySelector('#offline')?.textContent,controller:navigator.serviceWorker?.controller?.state,registrations:navigator.serviceWorker? (await navigator.serviceWorker.getRegistrations()).map(r=>({scope:r.scope,active:r.active?.state,installing:r.installing?.state,waiting:r.waiting?.state})):[],caches:await caches.keys()}))()")));}catch{/* preserve original failure */}

@@ -19,7 +19,7 @@ test("HTML fallbacks cannot install or repair an offline game pack", async () =>
       const file = new URL(url).pathname.split("/").pop();
       downloads.push(file);
       if (file === badFile) return htmlFallback();
-      const type = file.endsWith(".js") ? "text/javascript" : file.endsWith(".css") ? "text/css" : "text/html";
+      const type = file.endsWith(".svg") ? "image/svg+xml" : file.endsWith(".js") ? "text/javascript" : file.endsWith(".css") ? "text/css" : "text/html";
       return new Response(readFileSync(new URL("../public/practice/" + file, import.meta.url)), {
         headers: { "Content-Type": type + "; charset=UTF-8" },
       });
@@ -42,6 +42,12 @@ test("HTML fallbacks cannot install or repair an offline game pack", async () =>
   await run("install");
   assert.equal(activated, true);
   assert.equal(await check(false), true);
+  cache.set(scope + "podium.svg", htmlFallback());
+  badFile = "podium.svg";
+  assert.equal(await check(true), false);
+  badFile = "";
+  assert.equal(await check(true), true);
+  assert.equal((await cache.get(scope + "podium.svg")).headers.get("Content-Type"), "image/svg+xml; charset=UTF-8");
   cache.set(scope + "training.html", htmlFallback());
   cache.delete(scope + "drills.js");
   downloads.length = 0;
