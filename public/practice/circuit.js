@@ -210,7 +210,11 @@ function menu() {
             players === 2 ? "Start two-player match →" : "Play solo →",
             "primary",
           ) +
-          "</section>") +
+          '<a class="live-link" href="/arcade/rooms?circuit=' +
+          art[game] +
+          '" data-online-href="/arcade/rooms?circuit=' +
+          art[game] +
+          '">Live duel · Play on separate devices →</a></section>') +
       (location.hash && !challenge
         ? '<p role="alert">Invalid or expired challenge. Start a fresh match.</p>'
         : ""),

@@ -418,3 +418,4 @@ nav {
   }
 }
 a[aria-disabled=true]{opacity:.55;pointer-events:none}
+.live-link{display:flex;justify-content:center;text-align:center;margin-top:12px;border:1px solid var(--line);border-radius:12px}

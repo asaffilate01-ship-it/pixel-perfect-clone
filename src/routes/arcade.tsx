@@ -131,6 +131,7 @@ function ArcadeCatalogue() {
   const setQ = (value: string) => void navigate({search: {category: filter, q: value}, replace: true, resetScroll: false});
   const offlineOnly = filter === "offline";
   const practice = practiceMatches(filter,q,saved);
+  const duels=filter==="live"?practiceMatches("new",q,saved).filter(g=>g.href.includes("circuit.html")):[];
 
   const modes = useMemo(() => {
     if (offlineOnly) return [];
@@ -254,7 +255,7 @@ function ArcadeCatalogue() {
       {(offlineOnly || (!catalogueFailed && !isLoading) || (filter==="saved"&&practice.length>0)) && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <p role="status" aria-live="polite" className="text-xs font-semibold text-muted-foreground">
-            Showing {modes.length + practice.length} of {filter === "saved" ? savedCatalogueCount(data??[],saved,gridSport) : OFFLINE_PRACTICE.length + (offlineOnly ? 0 : (data?.length ?? 0))} {filter === "saved" ? "saved games" : offlineOnly ? "offline games" : "games"}
+            Showing {modes.length + practice.length + duels.length} of {filter === "saved" ? savedCatalogueCount(data??[],saved,gridSport) : OFFLINE_PRACTICE.length + (offlineOnly ? 0 : (data?.length ?? 0))} {filter === "saved" ? "saved games" : offlineOnly ? "offline games" : "games"}
           </p>
           {filtersActive && (
             <button
@@ -292,6 +293,7 @@ function ArcadeCatalogue() {
       )}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {duels.map(({slug,title,href})=><a className="panel fz-practice p-5 hover:border-primary" key={slug} href={"/arcade/rooms?circuit="+href.split("=")[1]}><div className="fz-art"><img alt="" src={"/practice/"+practiceArt[slug][1]+".svg"}/></div><h2 className="mt-4 text-3xl">{title}</h2><p className="my-3 text-muted-foreground">2 players · 3 rounds · Circuit XP</p><strong className="text-primary">Live duel →</strong></a>)}
         {practice.map(({slug,title,href,description}) => {
           const [Icon,image]=practiceArt[slug];
           const circuit=href.includes("circuit.html");
@@ -439,7 +441,7 @@ function ArcadeCatalogue() {
             </Button>
           </div>;
         })}
-        {(offlineOnly || (!isLoading && !catalogueFailed)) && practice.length + modes.length === 0 && (
+        {(offlineOnly || (!isLoading && !catalogueFailed)) && practice.length + modes.length + duels.length === 0 && (
           <div className="col-span-full rounded-2xl border border-dashed border-border p-8 text-center sm:p-10">
             <p className="font-display text-2xl text-foreground">
               {filtersActive ? "No matching games" : "No games are available right now"}

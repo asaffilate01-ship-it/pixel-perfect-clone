@@ -1091,3 +1091,12 @@
 .fz-room-tabs a{display:grid;justify-items:center;align-content:center;gap:.5rem;min-height:5.5rem;background:var(--surface);border:1px solid var(--border);border-radius:1rem;font-weight:700;font-size:.9rem;text-align:center;padding:.4rem}
 .fz-room-tabs svg{color:var(--primary);width:1.4rem}
 .fz-room-tabs a:hover{border-color:var(--primary)}
+
+.fz-duel button,.duel-btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:46px;min-width:0;padding:.55rem .65rem;border-radius:.8rem;border:1px solid var(--border);background:var(--surface-strong);font-weight:700;overflow-wrap:anywhere}
+.fz-duel .go,.fz-duel [aria-pressed=true]{background:var(--primary);color:var(--primary-foreground)}
+.fz-duel button:enabled:hover,.duel-btn:hover{border-color:var(--primary)}
+.fz-duel button:disabled{opacity:.55}
+.fz-duel .board{width:100%;touch-action:manipulation}
+.fz-duel [data-hit]{cursor:crosshair}
+.fz-duel [data-hit]:hover{fill:var(--gold)}
+.fz-duel .board text{font-family:system-ui,sans-serif}

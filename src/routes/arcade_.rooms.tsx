@@ -1,3 +1,4 @@
+import {CircuitLive} from "@/components/arcade/CircuitLive";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -26,11 +27,12 @@ import { useEntitlements } from "@/lib/entitlements";
 import { useQuizPrefs } from "@/lib/quizPrefs";
 import { parseRoomLaunch, roomReturnPath, type RoomLaunch, type RoomMode } from "@/lib/playerJourney";
 
-type Search = RoomLaunch & { code?: string };
+type Search = RoomLaunch & { code?: string; circuit?: "final"|"rare"|"oche" };
 
 export const Route = createFileRoute("/arcade_/rooms")({
   validateSearch: (raw: Record<string, unknown>): Search => ({
     ...parseRoomLaunch(raw),
+    ...(raw.circuit==="final"||raw.circuit==="rare"||raw.circuit==="oche"?{circuit:raw.circuit}:{}),
     ...(typeof raw["code"] === "string" && raw["code"] ? { code: raw["code"].toUpperCase() } : {}),
   }),
   head: () => ({
@@ -71,7 +73,11 @@ const MODES = [
   },
 ] as const;
 
-function RoomsPage() {
+function RoomsPage(){
+ const {circuit}=Route.useSearch();
+ return circuit?<CircuitLive game={circuit}/>:<StandardRooms/>;
+}
+function StandardRooms() {
   const navigate = useNavigate();
   const { user, loading } = useAuth();
   const { pro, loading: membershipLoading, error: membershipError, retry: retryMembership } = useEntitlements();
@@ -227,6 +233,10 @@ function RoomsPage() {
         </span>
       </div>
 
+      <Link to="/arcade/rooms" search={{circuit:"final"}} className="panel mt-5 flex items-center gap-3 p-4 hover:border-primary">
+        <img src="/practice/oche.svg" alt="" className="size-16"/>
+        <span className="flex-1"><strong className="block">Match Circuit · Live duels</strong><small>Final Call, Rare Honour and Oche Rush · Join with a Circuit code</small></span><ArrowRight aria-hidden/>
+      </Link>
       <nav className="fz-room-tabs" aria-label="Room options">
         <a href="#join-room"><ArrowRight aria-hidden/>Join by code</a>
         <a href="#host-room"><Dices aria-hidden/>Host a game</a>
