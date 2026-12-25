@@ -1,7 +1,8 @@
 // This worker controls only the public practice directory. Account pages and API data never enter this cache.
-const cacheName = "fanzeno-kit-pairs-v10";
+const cacheName = "fanzeno-kit-pairs-v11";
 const files = [
   "index.html",
+  "circuit.html","circuit.js","circuit-engine.js","honours.js","board.js","circuit.css","final.svg","rare.svg","oche.svg",
   "practice.css",
   "practice.js",
   "kit-pairs.js",
@@ -21,7 +22,7 @@ async function validAsset(file, response) {
   if (file.endsWith(".js")) return /^(?:application|text)\/(?:javascript|ecmascript)$/.test(type);
   if (file.endsWith(".css")) return type === "text/css";
   if (file.endsWith(".svg")) return type === "image/svg+xml";
-  const title = file.endsWith("/podium.html") ? "Podium Picks" : file.endsWith("/index.html") ? "Kit Pairs" : "Score School";
+  const title = file.endsWith("/circuit.html") ? "Match Circuit" : file.endsWith("/podium.html") ? "Podium Picks" : file.endsWith("/index.html") ? "Kit Pairs" : "Score School";
   return type === "text/html" && (await response.clone().text()).includes("<title>" + title + " · Fanzeno practice</title>");
 }
 

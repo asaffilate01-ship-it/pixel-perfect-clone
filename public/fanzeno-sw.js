@@ -1,5 +1,5 @@
 /* Network-first navigation only. Do not cache authenticated pages, API calls, answers or user data. */
-const CACHE = "fanzeno-shell-v1";
+const CACHE = "fanzeno-shell-v2";
 const FALLBACK = "/fanzeno-offline.html";
 self.addEventListener("install", event => {
   event.waitUntil((async () => {

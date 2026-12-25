@@ -395,6 +395,7 @@ export function QuestionCard({
     ? observed?.question?.prompt ?? (observingError ? "Unable to refresh the live question" : "Waiting for the active player’s question…")
     : question?.prompt ?? fallback;
   const promptLoading = observing ? observingPending : loading;
+  const levelName = ["Easy","Medium","Hard","Expert"][difficulty-1];
   const borderAccent = accentClass.replace("text-", "border-");
   return (
     <div className={`game-card relative mt-4 overflow-hidden border-t-4 ${borderAccent} p-4 sm:p-5`}>
@@ -403,6 +404,7 @@ export function QuestionCard({
         <p
           className={`text-[0.62rem] font-black uppercase tracking-[0.16em] ${clue ? "text-gold" : accentClass}`}
         >
+          {!observing && levelName && <span className="mr-2 inline-flex rounded-lg bg-primary/10 px-2 py-1 text-xs tracking-normal text-primary">{levelName}</span>}
           {observing ? "Live question · read-only" : rewardLabel(clue)}
         </p>
         {(question || (observing && observed?.question)) && (
@@ -537,12 +539,12 @@ export function QuestionCard({
                     className="h-auto min-h-14 justify-start whitespace-normal px-3 py-3 text-left"
                     onClick={() => void resolveServer({ text: option, method: "typed", confidence: null })}
                   >
-                    <span className="mr-2 font-black text-primary">{String.fromCharCode(65 + index)}</span>
+                    <span className="mr-2 grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 font-black text-primary">{String.fromCharCode(65 + index)}</span>
                     {option}
                   </Button>
                 ))}
               </div>
-              <Button className="mt-3" type="button" variant="ghost" size="sm" disabled={busy || clueBusy || checkingSavedResult || incompleteReceipt}
+              <Button className="mt-3 min-h-11" type="button" variant="ghost" size="sm" disabled={busy || clueBusy || checkingSavedResult || incompleteReceipt}
                 onClick={() => void resolveServer(null)}>
                 Pass this question
               </Button>

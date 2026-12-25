@@ -123,10 +123,28 @@ function Home() {
         <GridDisplay />
       </section>
 
+      <section className="mt-7" aria-labelledby="circuit-heading">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="circuit-heading" className="text-3xl">Match circuit</h2>
+          <Link className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary" to="/arcade">All games <ArrowRight className="size-4" /></Link>
+        </div>
+        <p className="text-sm text-muted-foreground">Solo or pass &amp; play · Four difficulties · Earn XP on this device</p>
+        <div className="fz-spotlights">
+          {[
+            ["final","Final Call","Quiz · 20 competitions"],
+            ["rare","Rare Honour","Find the rarest champions"],
+            ["oche","Oche Rush","Finish on a double"]
+          ].map(([id,title,sub])=><a key={id} href={"/practice/circuit.html?game="+id} className={"fz-feature "+id}>
+            <img width="180" height="110" alt="" src={"/practice/"+id+".svg"}/>
+            <span><strong>{title}</strong><small>{sub}</small></span><ArrowRight aria-hidden/>
+          </a>)}
+        </div>
+      </section>
       {!authLoading&&<LocalPracticeResume key={user?.id??"guest"} accountId={user?.id}/>}
       {user && !authLoading && <><ResumePlay key={user.id} userId={user.id} /><ArcadeProgress key={"mission-"+user.id} userId={user.id} compact /></>}
 
       <nav aria-label="Choose how to play" className="play-lanes">
+        <Link to="/competitions" className="play-lane"><Sparkles aria-hidden/><span><strong>Competitions</strong><small>Monthly events and standings</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/compete" className="play-lane"><Users aria-hidden/><span><strong>Play together</strong><small>One screen or invite a friend online</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/arcade" search={{category:"saved"}} className="play-lane"><Heart aria-hidden /><span><strong>Saved games</strong><small>Return to your favourites</small></span><ArrowRight aria-hidden /></Link>
         <Link to="/clue/$sport" params={{ sport }} className="play-lane">

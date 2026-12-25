@@ -230,6 +230,21 @@ export const GAME_RULES: Record<string, GameRule> = {
     ],
     "scoring": "Human-checked local board only; no account XP or rating."
   },
+  "final-call": {
+    name:"Final Call",players:"Solo or two on one device",goal:"Name five champions.",
+    steps:["Choose a league or a mixed draw.","Pick from two, three or four answers, or type on Expert.","Share the finished solo draw to challenge a friend."],
+    scoring:"100 per correct answer. Local XP only. Challenge scores are self-reported."
+  },
+  "rare-honour": {
+    name:"Rare Honour",players:"Solo or two on one device",goal:"Find the winners with the fewest titles in the period shown.",
+    steps:["Check the competition and years.","Select or type a winner.","Review the best answers after both turns."],
+    scoring:"100 for a least frequent champion. Each additional title costs 20 down to 20. Misses earn zero."
+  },
+  "oche-rush": {
+    name:"Oche Rush",players:"Solo or two on one device",goal:"Complete five checkouts.",
+    steps:["Tap the board or use the number pad.","Confirm each dart.","Hit exactly zero on a double or inner bull in three darts."],
+    scoring:"100 per checkout. Going below zero, leaving one or finishing without a double busts the visit."
+  },
   "podium-picks": {
     name: "Podium Picks",
     players: "Solo · Free · Unranked",
