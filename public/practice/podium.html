@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#061910" />
+    <title>Podium Picks · Fanzeno practice</title>
+    <link rel="stylesheet" href="./podium.css" />
+    <script type="module" src="./podium.js"></script>
+  </head>
+  <body>
+    <a href="#game" class="skip">Skip to game</a>
+    <header>
+      <a href="/arcade" data-online-href="/arcade">‹ Arcade</a
+      ><b>FANZENO<span>.</span></b
+      ><button id="help">Rules</button>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <small>Free · Solo · Unranked</small>
+          <h1>Podium <em>Picks</em></h1>
+          <p>Pick three champions. The fewer titles, the bigger the score.</p>
+        </div>
+        <img src="./podium.svg" alt="" />
+      </section>
+      <nav aria-label="Game mode">
+        <button id="daily">Daily</button><button id="practice">Practice</button
+        ><button id="archive">Archive</button>
+      </nav>
+      <section id="game" tabindex="-1"></section>
+      <p id="feedback" role="status"></p>
+      <footer>
+        <p id="storage">
+          Progress on this browser only · Shared on this device
+        </p>
+        <p id="offline"></p>
+        <button id="retry-offline" hidden>Retry offline setup</button>
+        <a href="./index.html">Kit Pairs</a> ·
+        <a href="./training.html">Score School</a>
+      </footer>
+    </main>
+    <dialog aria-labelledby="rules">
+      <h2 id="rules">How to play</h2>
+      <p>
+        Each round covers the editions shown. Choose three different teams that
+        won the tournament in that period. Tap a pick again to remove it.
+      </p>
+      <p>
+        One title earns 30 points, two earn 20, three or more earn 10. A miss
+        scores zero. Select a star to double one pick before locking in. You can
+        move the star freely.
+      </p>
+      <p>
+        Dates refer to tournament editions. Germany includes West Germany. The
+        maximum depends on the teams drawn.
+      </p>
+      <p>
+        Everyone gets the same three rounds each UTC day. Return to the last
+        seven days in Archive or play unlimited practice. Practice resets when
+        you leave it.
+      </p>
+      <form method="dialog"><button class="primary">Got it</button></form>
+    </dialog>
+  </body>
+</html>

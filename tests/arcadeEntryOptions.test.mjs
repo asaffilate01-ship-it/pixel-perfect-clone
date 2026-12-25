@@ -2,7 +2,9 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {OFFLINE_PRACTICE,practiceMatches,accessDecision,secondaryArcadeLaunch,savedCatalogueCount} from "../src/lib/arcadeEntryOptions.ts";
 test("offline practice can be found and saved without relying on catalogue records",()=>{
- assert.deepEqual(practiceMatches("offline","",[]).map(g=>g.slug),["kit-pairs","score-school"]);
+ assert.deepEqual(practiceMatches("offline","",[]).map(g=>g.slug),["podium-picks","kit-pairs","score-school"]);
+ assert.equal(practiceMatches("new","podium",[])[0].href,"/practice/podium.html");
+ assert.equal(practiceMatches("saved","rugby",["podium-picks"]).length,1);
  assert.deepEqual(practiceMatches("saved","",["score-school"]).map(g=>g.slug),["score-school"]);
  assert.deepEqual(practiceMatches("local","",[]).map(g=>g.slug),["kit-pairs"]);
  assert.equal(practiceMatches("saved","maths",["kit-pairs"]).length,0);

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180">
+<defs>
+<linearGradient id="g"><stop stop-color="#cd8026"/><stop offset=".35" stop-color="#fff4ae"/><stop offset=".7" stop-color="#ffcd54"/><stop offset="1" stop-color="#a96415"/></linearGradient>
+<linearGradient id="m" x2=".2" y2="1"><stop stop-color="#68fbb8"/><stop offset="1" stop-color="#0a523c"/></linearGradient>
+<path id="s" d="M0-17 5-6 18-5 8 4 11 17 0 10-11 17-8 4-18-5-5-6Z"/>
+</defs>
+<g transform="translate(165 88) rotate(-9)">
+<g stroke="#76ffc8" fill="none" opacity=".46"><ellipse rx="142" ry="44"/><ellipse rx="150" ry="51" stroke-dasharray="3 6"/><circle r="78"/></g>
+<path d="M-94 74V29H-39V2H39V43H94V74Z" fill="url(#m)"/>
+<path d="M-39 74V2H39V74" fill="#084332" stroke="#64dfa5"/>
+<g fill="#fff" font-family="sans-serif" font-weight="900" font-size="27" text-anchor="middle"><text x="-67" y="61">2</text><text x="0" y="53" fill="#ffdb78" font-size="38">1</text><text x="67" y="69">3</text></g>
+<path d="M-28-57H-50Q-50-22-14-22M28-57H50Q50-22 14-22" fill="none" stroke="url(#g)" stroke-width="7"/>
+<path d="M-34-69H34Q32-24 6-16V-7L24-3V3H-24V-3L-6-7V-16Q-32-24-34-69" fill="url(#g)"/>
+<use href="#s" y="-46" fill="#8d5419"/><g fill="#ffdb78"><use href="#s" transform="translate(86 -34) scale(.55)"/><use href="#s" transform="translate(-98 -21) scale(.42)"/></g>
+</g></svg>
