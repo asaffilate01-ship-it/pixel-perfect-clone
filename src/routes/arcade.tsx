@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  LayoutGrid, Puzzle, User, Target, Medal, Shirt, Calculator, Zap, Trophy,
   AlertCircle,
   ArrowRight,
   BookOpen,
@@ -34,6 +35,11 @@ import {OFFLINE_PRACTICE,practiceMatches,accessDecision,secondaryArcadeLaunch,sa
 import { GAME_ART, GAME_FILTERS, TONE_GRADIENT, TONE_TEXT, type GameArt } from "@/lib/gameCatalog";
 import statCards from "@/assets/games/stat-cards.jpg";
 
+const categoryIcons={all:LayoutGrid,solo:User,local:Users,board:Puzzle,live:Radio,saved:Heart,offline:WifiOff,new:Sparkles,pro:Gem,free:Zap};
+const practiceArt={
+  "final-call":[Zap,"final"],"rare-honour":[Medal,"rare"],"oche-rush":[Target,"oche"],
+  "podium-picks":[Trophy,"podium"],"kit-pairs":[Shirt,""],"score-school":[Calculator,""]
+} as const;
 type ArcadeFilter = (typeof GAME_FILTERS)[number]["key"];
 type ArcadeSearch = { category?: ArcadeFilter; q?: string };
 
@@ -125,6 +131,7 @@ function ArcadeCatalogue() {
   const setQ = (value: string) => void navigate({search: {category: filter, q: value}, replace: true, resetScroll: false});
   const offlineOnly = filter === "offline";
   const practice = practiceMatches(filter,q,saved);
+  const duels=filter==="live"?practiceMatches("new",q,saved).filter(g=>g.href.includes("circuit.html")):[];
 
   const modes = useMemo(() => {
     if (offlineOnly) return [];
@@ -156,7 +163,7 @@ function ArcadeCatalogue() {
       <div className="flex items-end justify-between gap-4">
         <div>
           <p className="eyebrow">Fanzeno arcade</p>
-          <h1 className="mt-3 text-5xl">Pick a game</h1>
+          <h1 className="mt-3 text-5xl">Game centre</h1>
           <p className="mt-3 max-w-lg text-sm text-muted-foreground">
             {listedCount > 0 ? `Explore ${listedCount} listed arcade modes` : "Explore the arcade"}, from
             verified questions to casual practice puzzles.
@@ -174,8 +181,8 @@ function ArcadeCatalogue() {
         <Link to="/play/$sport" params={{sport:gridSport}} className="play-lane"><Gamepad2 aria-hidden/><span><strong>Daily 9</strong><small>One puzzle · solo sports grid</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/modes/$sport" params={{sport:gridSport}} className="play-lane"><Gamepad2 aria-hidden/><span><strong>Grid battles</strong><small>Solo vs CPU or pass &amp; play</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/arcade" search={{category:"local"}} className="play-lane"><Users aria-hidden/><span><strong>Same-device games</strong><small>Choose a game for friends on one device</small></span><ArrowRight aria-hidden/></Link>
-        <Link to="/arcade" search={{category:"offline"}} className="play-lane"><WifiOff aria-hidden/><span><strong>Offline practice</strong><small>Podium Picks · Kit Pairs · Score School</small></span><ArrowRight aria-hidden/></Link>
-        <Link to="/compete" className="play-lane"><Users/><span><strong>Private tactical arena</strong><small>Check secure-room availability</small></span><ArrowRight/></Link>
+        <Link to="/arcade" search={{category:"offline"}} className="play-lane"><WifiOff aria-hidden/><span><strong>Offline practice</strong><small>Six games · Play after download</small></span><ArrowRight aria-hidden/></Link>
+        <Link to="/compete" className="play-lane"><Users/><span><strong>Private arena</strong><small>Clubs, leagues and challenges</small></span><ArrowRight/></Link>
         <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
       </nav>
       {!authLoading&&!offlineOnly&&<LocalPracticeResume key={user?.id??"guest"} accountId={user?.id}/>}
@@ -184,15 +191,16 @@ function ArcadeCatalogue() {
       <SideAdRail placement="arcade" />
 
       {/* Filter bar */}
-      <div className="sticky top-16 z-20 -mx-4 mt-6 border-y border-border bg-background/85 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
+      <div className="relative z-10 -mx-4 mt-6 border-y border-border bg-background/85 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div
             role="group"
             aria-label="Filter arcade games"
-            className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0"
+            className="fz-filters"
           >
             {GAME_FILTERS.map((f) => {
               const on = f.key === filter;
+              const FilterIcon=categoryIcons[f.key];
               return (
                 <button
                   key={f.key}
@@ -207,8 +215,7 @@ function ArcadeCatalogue() {
                       : "border-border bg-surface/60 text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {f.key === "new" && <Sparkles className="mr-1 inline size-3" />}
-                  {f.key === "pro" && <Gem className="mr-1 inline size-3" />}
+                  <FilterIcon aria-hidden className="size-5" />
                   {f.label}
                 </button>
               );
@@ -248,7 +255,7 @@ function ArcadeCatalogue() {
       {(offlineOnly || (!catalogueFailed && !isLoading) || (filter==="saved"&&practice.length>0)) && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <p role="status" aria-live="polite" className="text-xs font-semibold text-muted-foreground">
-            Showing {modes.length + practice.length} of {filter === "saved" ? savedCatalogueCount(data??[],saved,gridSport) : OFFLINE_PRACTICE.length + (offlineOnly ? 0 : (data?.length ?? 0))} {filter === "saved" ? "saved games" : offlineOnly ? "offline games" : "games"}
+            Showing {modes.length + practice.length + duels.length} of {filter === "saved" ? savedCatalogueCount(data??[],saved,gridSport) : OFFLINE_PRACTICE.length + (offlineOnly ? 0 : (data?.length ?? 0))} {filter === "saved" ? "saved games" : offlineOnly ? "offline games" : "games"}
           </p>
           {filtersActive && (
             <button
@@ -286,16 +293,18 @@ function ArcadeCatalogue() {
       )}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {duels.map(({slug,title,href})=><a className="panel fz-practice p-5 hover:border-primary" key={slug} href={"/arcade/rooms?circuit="+href.split("=")[1]}><div className="fz-art"><img alt="" src={"/practice/"+practiceArt[slug][1]+".svg"}/></div><h2 className="mt-4 text-3xl">{title}</h2><p className="my-3 text-muted-foreground">2 players · 3 rounds · Circuit XP</p><strong className="text-primary">Live duel →</strong></a>)}
         {practice.map(({slug,title,href,description}) => {
-          const Icon=slug==="kit-pairs"?WifiOff:BookOpen;
+          const [Icon,image]=practiceArt[slug];
+          const circuit=href.includes("circuit.html");
           const favourite=saved.includes(slug);
           return <div key={slug} className="flex min-w-0 flex-col gap-1">
-            <a href={href} className="panel group flex flex-1 flex-col gap-3 border-primary/25 bg-gradient-to-br from-primary/10 to-surface p-5 hover:border-primary">
-              <div className="flex items-center justify-between gap-2 text-sm font-semibold text-primary"><Icon className="size-5" aria-hidden/>Offline practice</div>
-              {slug==="podium-picks" && <img src="/practice/podium.svg" alt="" className="h-24 w-full object-contain" />}
+            <a href={circuit&&filter==="local"?href+"&local=1":href} className="fz-practice panel group flex flex-1 flex-col gap-3 border-primary/25 bg-gradient-to-br from-primary/10 to-surface p-5 hover:border-primary">
+              <div className="flex items-center justify-between gap-2 text-sm font-semibold text-primary"><Icon className="size-5" aria-hidden/>{circuit?"1–2 players · Local XP":"Offline practice"}</div>
+              <div className={"fz-art "+image}>{image?<img src={"/practice/"+image+".svg"} alt="" />:<Icon aria-hidden className="size-20 text-primary"/>}</div>
               <h2 className="font-display text-3xl">{title}</h2>
               <p className="flex-1 text-sm text-muted-foreground">{description}</p>
-              <span className="flex items-center justify-between font-bold">Play free <ArrowRight className="size-4" aria-hidden/></span>
+              <span className="flex items-center justify-between font-bold">{circuit&&filter==="local"?"Pass & play":"Play free"} <ArrowRight className="size-4" aria-hidden/></span>
             </a>
             <Link to="/arcade/rules" hash={slug} className="inline-flex min-h-11 items-center gap-2 px-3 text-sm font-medium text-primary hover:underline"><BookOpen className="size-4" aria-hidden/>How to play {title}</Link>
             <Button type="button" variant="ghost" disabled={!savedReady||authLoading} aria-pressed={favourite} aria-label={(favourite?"Remove ":"Save ")+title} className="min-h-11 justify-start" onClick={()=>toggleFavourite(slug)}><Heart aria-hidden className={favourite?"size-4 fill-primary text-primary":"size-4"}/>{favourite?"Saved":"Save game"}</Button>
@@ -432,7 +441,7 @@ function ArcadeCatalogue() {
             </Button>
           </div>;
         })}
-        {(offlineOnly || (!isLoading && !catalogueFailed)) && practice.length + modes.length === 0 && (
+        {(offlineOnly || (!isLoading && !catalogueFailed)) && practice.length + modes.length + duels.length === 0 && (
           <div className="col-span-full rounded-2xl border border-dashed border-border p-8 text-center sm:p-10">
             <p className="font-display text-2xl text-foreground">
               {filtersActive ? "No matching games" : "No games are available right now"}

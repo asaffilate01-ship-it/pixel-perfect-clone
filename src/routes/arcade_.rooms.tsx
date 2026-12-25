@@ -1,3 +1,4 @@
+import {CircuitLive} from "@/components/arcade/CircuitLive";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -26,11 +27,12 @@ import { useEntitlements } from "@/lib/entitlements";
 import { useQuizPrefs } from "@/lib/quizPrefs";
 import { parseRoomLaunch, roomReturnPath, type RoomLaunch, type RoomMode } from "@/lib/playerJourney";
 
-type Search = RoomLaunch & { code?: string };
+type Search = RoomLaunch & { code?: string; circuit?: "final"|"rare"|"oche" };
 
 export const Route = createFileRoute("/arcade_/rooms")({
   validateSearch: (raw: Record<string, unknown>): Search => ({
     ...parseRoomLaunch(raw),
+    ...(raw["circuit"]==="final"||raw["circuit"]==="rare"||raw["circuit"]==="oche"?{circuit:raw["circuit"]}:{}),
     ...(typeof raw["code"] === "string" && raw["code"] ? { code: raw["code"].toUpperCase() } : {}),
   }),
   head: () => ({
@@ -71,7 +73,11 @@ const MODES = [
   },
 ] as const;
 
-function RoomsPage() {
+function RoomsPage(){
+ const {circuit}=Route.useSearch();
+ return circuit?<CircuitLive game={circuit}/>:<StandardRooms/>;
+}
+function StandardRooms() {
   const navigate = useNavigate();
   const { user, loading } = useAuth();
   const { pro, loading: membershipLoading, error: membershipError, retry: retryMembership } = useEntitlements();
@@ -227,6 +233,15 @@ function RoomsPage() {
         </span>
       </div>
 
+      <Link to="/arcade/rooms" search={{circuit:"final"}} className="panel mt-5 flex items-center gap-3 p-4 hover:border-primary">
+        <img src="/practice/oche.svg" alt="" className="size-16"/>
+        <span className="flex-1"><strong className="block">Match Circuit · Live duels</strong><small>Final Call, Rare Honour and Oche Rush · Join with a Circuit code</small></span><ArrowRight aria-hidden/>
+      </Link>
+      <nav className="fz-room-tabs" aria-label="Room options">
+        <a href="#join-room"><ArrowRight aria-hidden/>Join by code</a>
+        <a href="#host-room"><Dices aria-hidden/>Host a game</a>
+        <a href="#find-rival"><Search aria-hidden/>Find a rival</a>
+      </nav>
       {!loading && !user && (
         <div className="panel mt-6 p-5">
           <p className="text-sm text-muted-foreground">
@@ -244,21 +259,21 @@ function RoomsPage() {
       {user && !loading && <ResumePlay key={user.id} userId={user.id} roomsOnly />}
       <Link to="/compete" className="mt-5 flex items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4"><ShieldCheck className="size-5 shrink-0 text-primary" aria-hidden/><span className="flex-1"><strong className="block">Two-player tactical rooms</strong><small className="text-muted-foreground">For Connect Four and Tic-Tac-Toe, check private-room availability in the arena.</small></span><ArrowRight className="size-4" aria-hidden/></Link>
 
-      <div className="panel mt-6 p-5">
+      <div id="join-room" className="panel mt-6 scroll-mt-20 p-5">
         <p className="text-[0.62rem] font-black uppercase tracking-[0.18em] text-gold">
           Have an invite?
         </p>
         <h2 className="mt-1 text-2xl">Join with a room code</h2>
-        <form className="mt-4 flex flex-wrap gap-2" onSubmit={(event) => {
+        <form className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]" onSubmit={(event) => {
           event.preventDefault();
           if (!loading && !busy && !searching && !cancelling && !cancelFailed) void join();
         }}>
           <input
             value={code}
-            onChange={(e) => { setCode(e.target.value.toUpperCase()); setJoinError(""); }}
+            onChange={(e) => { setCode(e.target.value.toUpperCase().trim().replace(/^FZ[ ]?([A-Z0-9]{4})$/, "FZ-$1")); setJoinError(""); }}
             aria-invalid={!!joinError}
             aria-describedby={joinError ? "room-join-error" : undefined}
-            maxLength={9}
+            autoCapitalize="characters" spellCheck={false} maxLength={9}
             placeholder="FZ-9K2P"
             aria-label="Room code"
             className="h-12 min-w-0 flex-1 rounded-xl border border-border bg-background/60 px-4 font-display text-xl tracking-[0.2em] outline-none placeholder:text-muted-foreground focus:border-primary"
@@ -278,7 +293,8 @@ function RoomsPage() {
       </div>
 
       {requestedMode && <p role="status" className="mt-5 rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm">Previous game setup loaded. Creating a room starts a fresh match with a new invite code; previous opponents are not automatically added.</p>}
-      <Label>Create a room</Label>
+      <h2 id="host-room" className="mt-8 scroll-mt-20 text-3xl">Set up a match</h2>
+      <p className="my-3 text-sm text-muted-foreground">Choose a game for a private room or random match. Friends join on their own devices.</p>
       <div className="space-y-2">
         {MODES.map((m) => {
           const Icon = m.icon;
@@ -330,6 +346,12 @@ function RoomsPage() {
         ))}
       </div>
 
+      <p className="mt-2 text-sm text-muted-foreground" role="status">{DIFFICULTIES.find(d=>d.level===difficulty)?.description}</p>
+      <div id="find-rival" className="mt-5 scroll-mt-20 rounded-xl border border-primary/30 bg-primary/5 p-4">
+        <p className="font-semibold">{selected.name} · {DIFFICULTIES.find(d=>d.level===difficulty)?.label}</p>
+        <p className="text-sm text-muted-foreground">Private room for {players} players · {selected.pro?"Pro host":"Free host"}</p>
+        <a href="#host-room" className="inline-flex min-h-11 items-center text-sm font-bold text-primary">Change setup</a>
+      </div>
       <Label>Your sport for random matchmaking</Label>
       <select
         aria-label="Sport for random matchmaking"

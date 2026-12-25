@@ -2,11 +2,11 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {OFFLINE_PRACTICE,practiceMatches,accessDecision,secondaryArcadeLaunch,savedCatalogueCount} from "../src/lib/arcadeEntryOptions.ts";
 test("offline practice can be found and saved without relying on catalogue records",()=>{
- assert.deepEqual(practiceMatches("offline","",[]).map(g=>g.slug),["podium-picks","kit-pairs","score-school"]);
+ assert.deepEqual(practiceMatches("offline","",[]).map(g=>g.slug),["final-call","rare-honour","oche-rush","podium-picks","kit-pairs","score-school"]);
  assert.equal(practiceMatches("new","podium",[])[0].href,"/practice/podium.html");
  assert.equal(practiceMatches("saved","rugby",["podium-picks"]).length,1);
  assert.deepEqual(practiceMatches("saved","",["score-school"]).map(g=>g.slug),["score-school"]);
- assert.deepEqual(practiceMatches("local","",[]).map(g=>g.slug),["kit-pairs"]);
+ assert.deepEqual(practiceMatches("local","",[]).map(g=>g.slug),["final-call","rare-honour","oche-rush","kit-pairs"]);
  assert.equal(practiceMatches("saved","maths",["kit-pairs"]).length,0);
  assert.equal(practiceMatches("live","",[]).length,0);
  assert.equal(savedCatalogueCount([{slug:"connect-four"},{slug:"connect-four"},{slug:"not-a-game"}],["kit-pairs","connect-four","not-a-game"],"football"),2);

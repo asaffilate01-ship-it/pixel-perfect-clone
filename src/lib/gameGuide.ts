@@ -56,6 +56,9 @@ export function guideLaunchHref(slug:string,sport:unknown="football"):string|und
  if(slug==="daily-nine")return "/play/"+selected;
  if(slug==="endless-grid")return "/endless/"+selected;
  if(slug==="clue-ladder")return "/clue/"+selected;
+ if(slug==="final-call")return "/practice/circuit.html?game=final";
+ if(slug==="rare-honour")return "/practice/circuit.html?game=rare";
+ if(slug==="oche-rush")return "/practice/circuit.html?game=oche";
  if(slug==="podium-picks")return "/practice/podium.html";
  if(slug==="kit-pairs")return "/practice/index.html";
  if(slug==="score-school")return "/practice/training.html";

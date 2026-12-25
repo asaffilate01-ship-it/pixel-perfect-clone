@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 
 const directory = new URL("../public/practice/", import.meta.url);
 const mimeTypes = {
+  svg: /^image\/svg\+xml$/,
   js: /^(application|text)\/(javascript|ecmascript)$/,
   css: /^text\/css$/,
   html: /^text\/html$/,

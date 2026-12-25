@@ -10,7 +10,7 @@ import {join,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 const root=resolve(process.argv[2]??".output/public","practice");
 const chrome=process.env.CHROME_BIN??"google-chrome";
-const files=new Set(["index.html","training.html","practice.css","practice.js","kit-pairs.js","offline.js","training.js","drills.js","sw.js","podium.html","podium.js","podium-engine.js","podium.css","podium.svg"]);
+const files=new Set(["circuit.html","circuit.js","circuit-engine.js","honours.js","board.js","circuit.css","final.svg","rare.svg","oche.svg","index.html","training.html","practice.css","practice.js","kit-pairs.js","offline.js","training.js","drills.js","sw.js","podium.html","podium.js","podium-engine.js","podium.css","podium.svg"]);
 const profile=await mkdtemp(join(tmpdir(),"fanzeno-browser-"));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let networkEnabled=true,server,child,socket,seq=0;
@@ -201,24 +201,35 @@ try{
  }
  await waitFor("navigator.serviceWorker.controller && document.querySelector('#offline').textContent.includes('ready offline')","complete offline pack");
  // Disable both the tab network and the loopback origin. A cache miss cannot
- // succeed via HTTP; the worker must serve the three actual packaged pages.
+ // succeed via HTTP; the worker must serve the actual packaged pages.
  networkEnabled=false;
  await command("Network.emulateNetworkConditions",{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
  await visit("index.html","#board button:nth-child(12)");
- await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('All three practice games are available')","offline Kit Pairs");
+ await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('All six practice games are available')","offline Kit Pairs");
  assert.equal(await evaluate("document.querySelector('header a[data-online-href]').hasAttribute('href')"),false);
  await click("#board button[data-face=down]");
  await visit("training.html","#prompt");
- await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('All three practice games are available')","offline Score School");
+ await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('All six practice games are available')","offline Score School");
  assert.match(await evaluate("document.querySelector('#prompt').textContent"),/2 of 3 correct first time/);
  await click("#next");
  await waitFor("!document.querySelector('#entry').hidden","offline next pack");
  await visit("podium.html","#share");
- await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('All three practice games are available')","offline Podium Picks");
+ await waitFor("!navigator.onLine && document.querySelector('#offline').textContent.includes('All six practice games are available')","offline Podium Picks");
  await click("#again");await click('[data-pick="0"]');
  assert.equal(await evaluate("document.querySelectorAll('[data-pick][aria-pressed=true]').length"),1);
+ await visit("circuit.html?game=final","#start");
+ await click("#start");await click("#pick0");await click("#next");
+ await waitFor("document.querySelector('#pick0')","offline second Final Call question");
+ await visit("circuit.html?game=rare","#start");
+ await click("#start");await click("#pass");await click("#next");
+ await visit("circuit.html?game=oche","#start");
+ await click('[data-field="level"][data-index="0"]');await click("#start");
+ await waitFor("document.querySelectorAll('[data-hit]').length===82","rendered dartboard");
+ const double=Number((await evaluate("document.querySelector('#left').textContent")).split(" ")[0])/2;
+ await click('[data-field="ring"][data-index="1"]');await click("#bed"+double);await click("#throw");
+ await waitFor("document.querySelector('h1')?.textContent.includes('100')","double checkout");
  assert.deepEqual(exceptions,[],"Uncaught browser exceptions");
- console.log("PASS offline cache recovery for all three games");
+ console.log("PASS offline cache recovery for all six games");
 }catch(error){
  if(socket?.readyState===WebSocket.OPEN){
   try{console.error("Offline readiness diagnostics",JSON.stringify(await evaluate("(async()=>({secure:isSecureContext,online:navigator.onLine,status:document.querySelector('#offline')?.textContent,controller:navigator.serviceWorker?.controller?.state,registrations:navigator.serviceWorker? (await navigator.serviceWorker.getRegistrations()).map(r=>({scope:r.scope,active:r.active?.state,installing:r.installing?.state,waiting:r.waiting?.state})):[],caches:await caches.keys()}))()")));}catch{/* preserve original failure */}
