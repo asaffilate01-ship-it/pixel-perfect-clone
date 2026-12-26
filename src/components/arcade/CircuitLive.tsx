@@ -16,6 +16,19 @@ import {
 } from "@/lib/circuitDuel";
 import type { Request } from "@/lib/circuitStore.server";
 
+function matchesCompetition(label: string, query: string) {
+  const words = (s: string) =>
+    s
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+  const tokens = words(label);
+  return words(query).every((t) =>
+    tokens.some((word) => word === t || (t.length >= 3 && word.startsWith(t))),
+  );
+}
 const instructions: Record<Game, string> = {
   final: "Pick the champion for the year shown.",
   rare: "Find a champion with the fewest titles.",
@@ -25,9 +38,8 @@ const instructions: Record<Game, string> = {
   rewind: "Match the name to one of the listed years.",
   darts:
     "Choose an answer for 50 points. Hit the called bed for another 50 with a correct answer.",
-  spotlight:
-    "Identify the score, top batter, starting quarterback or Olympic gold medallist.",
-  clash: "Compare goals, runs, points or Olympic medals.",
+  spotlight: "Identify the score, driver, player or gold-winning delegation.",
+  clash: "Compare match stats, gold medals, opening goals or starting grids.",
 };
 export function CircuitLive({
   game,
@@ -68,7 +80,9 @@ export function CircuitLive({
           className="duel-btn"
           href={
             studioGame(game)
-              ? "/practice/studio.html?mode=" + game
+              ? "/practice/studio.html?mode=" +
+                game +
+                (pack >= 0 ? "&pack=" + pack : "")
               : "/practice/circuit.html?game=" + game
           }
         >
@@ -415,10 +429,7 @@ export function DuelPanel({
                     <option value={-1}>Mixed draw</option>
                     {packLabels.map((label, i) =>
                       acceptsPack(game, i >= archiveStart) &&
-                      (i === pack ||
-                        label
-                          .toLowerCase()
-                          .includes(filter.trim().toLowerCase())) ? (
+                      (i === pack || matchesCompetition(label, filter)) ? (
                         <option key={i} value={i}>
                           {label}
                         </option>
@@ -432,9 +443,7 @@ export function DuelPanel({
                       packLabels.filter(
                         (label, i) =>
                           acceptsPack(game, i >= archiveStart) &&
-                          label
-                            .toLowerCase()
-                            .includes(filter.trim().toLowerCase()),
+                          matchesCompetition(label, filter),
                       ).length
                     }{" "}
                     matching packs · select one above
@@ -650,7 +659,11 @@ export function DuelPanel({
             and OpenFootball (public domain). NFL data adapted from{" "}
             <a href="https://github.com/nflverse/nfldata">nflverse</a> (
             <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
-            ). Olympic results from rgriffin and Olympedia.{" "}
+            ). Olympic results from rgriffin and Olympedia. Opening goals via
+            martj42. Scores via ESPN. F1 results and grids adapted from{" "}
+            <a href="https://github.com/f1db/f1db">F1DB</a> (
+            <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+            ).{" "}
             <a className="underline" href="/practice/studio.html#sources">
               Data sources
             </a>

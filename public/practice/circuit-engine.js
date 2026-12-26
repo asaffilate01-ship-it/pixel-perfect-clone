@@ -204,3 +204,31 @@ export function decode(hash) {
     return;
   return { game, level, category, seed, goal, players: 1 };
 }
+
+// Challenge links must still reproduce the exact seeded draw on any device.
+export function freshDraw(config, recent, nextSeed) {
+  let best = null,
+    lowest = Infinity;
+  const ranks = new Map(recent.map((id, i) => [id, i + 1]));
+  for (let n = 0; n < 96; n++) {
+    const seed = nextSeed();
+    const deck = draw({ ...config, seed });
+    const keys = [
+      ...new Set(
+        deck.map((q) =>
+          q.target ? "target/" + q.target : q.c.id + "/" + (q.year ?? "rare"),
+        ),
+      ),
+    ];
+    const penalty = keys.reduce(
+      (s, k) => s + (ranks.has(k) ? recent.length + 1 + ranks.get(k) : 0),
+      0,
+    );
+    if (penalty < lowest) {
+      best = { seed, deck, keys };
+      lowest = penalty;
+    }
+    if (!penalty) break;
+  }
+  return best;
+}

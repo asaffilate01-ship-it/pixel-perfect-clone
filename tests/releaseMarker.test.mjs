@@ -9,7 +9,7 @@ import {
 
 test("release marker is read from this exact checked-out app source", () => {
   const source = fs.readFileSync(new URL("../src/routes/__root.tsx", import.meta.url), "utf8");
-  assert.equal(extractFanzenoReleaseMarker(source), "2026-12-26-player-stats");
+  assert.equal(extractFanzenoReleaseMarker(source), "2026-12-26-world-draws");
 });
 
 test("missing marker fails closed instead of accepting an older site", () => {
@@ -25,7 +25,7 @@ test("a release is verified only when every required public route has the new ma
   assert.equal(isExpectedReleaseOnAllRoutes([]), false);
 });
 
-const marker = "2026-12-26-player-stats";
+const marker = "2026-12-26-world-draws";
 const origin = "https://amerfangame.lovable.app";
 const meta = `<meta name="fanzeno-release" content="${marker}">`;
 const document = (title, extra=meta, body="Fanzeno") => `<!doctype html><html><head><title>${title}</title>${extra}</head><body>${body}</body></html>`;

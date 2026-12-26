@@ -4,6 +4,7 @@ import {
   multipliers,
   games,
   draw,
+  freshDraw,
   grade,
   match,
   label,
@@ -233,9 +234,30 @@ function menu() {
   );
 }
 function start() {
-  if (config.goal === undefined)
-    config.seed = crypto.getRandomValues(new Uint32Array(1))[0];
-  deck = draw(config);
+  if (config.goal === undefined) {
+    const k = "fz-circuit-seen-v1";
+    let recent = [];
+    try {
+      const list = JSON.parse(localStorage.getItem(k) || "[]");
+      if (Array.isArray(list)) recent = list.slice(-600);
+    } catch {}
+    const fresh = freshDraw(
+      config,
+      recent,
+      () => crypto.getRandomValues(new Uint32Array(1))[0],
+    );
+    config.seed = fresh.seed;
+    deck = fresh.deck;
+    try {
+      localStorage.setItem(
+        k,
+        JSON.stringify([
+          ...recent.filter((id) => !fresh.keys.includes(id)),
+          ...fresh.keys,
+        ]),
+      );
+    } catch {}
+  } else deck = draw(config);
   scores = Array(config.players).fill(0);
   review = [];
   index = 0;

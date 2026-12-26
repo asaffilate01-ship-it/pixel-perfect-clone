@@ -92,7 +92,7 @@ export function open(row: ReturnType<typeof seal> | Row): Duel | null {
     return null;
   }
 }
-import { drawStudio } from "./studioRounds.server.ts";
+import { drawStudio, reserve } from "./studioRounds.server.ts";
 import { studioGame, acceptsPack } from "./circuitDuel.ts";
 import { packLabels, archiveStart } from "./studioLabels.ts";
 export type Request =
@@ -103,7 +103,7 @@ export async function perform(
   u: string,
   input: Request,
 ): Promise<Reply> {
-  const history = async (status: string) => {
+  const history = async (status: string, account = u) => {
     const all: Duel[] = [];
     for (let offset = 0; ; offset += 100) {
       const { data, error } = await db
@@ -111,14 +111,14 @@ export async function perform(
         .select("*")
         .eq("mode_slug", mode)
         .eq("status", status)
-        .or("host_id.eq." + u + ",settings->>rival.eq." + u)
+        .or("host_id.eq." + account + ",settings->>rival.eq." + account)
         .order("created_at", { ascending: false })
         .order("id")
         .range(offset, offset + 99);
       if (error || !data) throw Error("Could not load your matches");
       for (const row of data) {
         const r = open(row);
-        if (!r || (r.host !== u && r.guest !== u))
+        if (!r || (r.host !== account && r.guest !== account))
           throw Error("Match history unavailable");
         all.push(r);
       }
@@ -178,6 +178,19 @@ export async function perform(
     if (error || !data) throw Error("Room unavailable");
     const prior = open(data);
     if (!prior) throw Error("Room unavailable");
+    if (
+      input.op === "join" &&
+      prior.stage === "waiting" &&
+      prior.host !== u &&
+      prior.deadline > Date.now() &&
+      studioGame(prior.game)
+    ) {
+      const matches = await Promise.all([
+        history("complete", prior.host),
+        history("complete", u),
+      ]);
+      prior.upcoming = reserve(prior, matches.flat());
+    }
     const r = step(prior, u, input, Date.now(), drawStudio);
     if (prior.version === r.version) return reply(r);
     const { settings, status, version, round_no, turn_ends_at } = seal(r);

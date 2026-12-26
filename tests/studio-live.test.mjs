@@ -16,11 +16,11 @@ import { packLabels } from "../src/lib/studioLabels.ts";
 process.env.FANZENO_CIRCUIT_SECRET = crypto.randomUUID();
 test("Offline and live sources agree, match questions always have a unique answer", () => {
   const all = [...packs, ...archives];
-  assert.equal(all.length, 202);
+  assert.equal(all.length, 362);
   assert.equal(liveData.length, all.length);
   assert.equal(
     archives.reduce((n, p) => n + p.rows.length, 0),
-    2837,
+    6359,
   );
   for (const p of all) {
     const [title, kind, rows] = liveData[p.id];
@@ -39,7 +39,7 @@ test("Offline and live sources agree, match questions always have a unique answe
       assert.ok(Date.parse(date) < Date.UTC(2026, 0, 1));
       assert.notEqual(home, away);
       assert.ok(stat >= 0 && result.length > 0);
-      if (p.sport === "Football")
+      if (p.kind === "90-minute score" || p.kind === "Final score")
         assert.equal(
           stat,
           result
@@ -141,13 +141,165 @@ test("Reviewed league scores and totals survive data refreshes without moving ex
     [133, "Stockport County", "Doncaster Rovers", 6, "4–2"],
     [134, "Walsall FC", "Oldham Athletic", 3, "1–2"],
   ]) {
-    const row = archives.find(p => p.id === id).rows.find(r => r[0] === "2025-12-29");
+    const row = archives
+      .find((p) => p.id === id)
+      .rows.find((r) => r[0] === "2025-12-29");
     assert.deepEqual(row, ["2025-12-29", home, away, total, result]);
-    assert.ok(liveData[id][2].some(([key, score, n]) =>
-      key === fixture(row) && score === result && n === total));
+    assert.ok(
+      liveData[id][2].some(
+        ([key, score, n]) =>
+          key === fixture(row) && score === result && n === total,
+      ),
+    );
   }
-  const spanish = archives.find(p => p.id === 153);
-  assert.deepEqual(spanish.rows.find(r => r[0] === "2019-06-09"),
-    ["2019-06-09", "CD Numancia", "UD Las Palmas", 2, "1–1"]);
+  const spanish = archives.find((p) => p.id === 153);
+  assert.deepEqual(
+    spanish.rows.find((r) => r[0] === "2019-06-09"),
+    ["2019-06-09", "CD Numancia", "UD Las Palmas", 2, "1–1"],
+  );
   assert.match(packLabels[149], /Premier League · 2019\/20/);
+});
+
+import { reserve } from "../src/lib/studioRounds.server.ts";
+import {
+  remaining,
+  resetDraw,
+  displayFixture,
+  accepts,
+} from "../public/practice/studio-engine.js";
+test("Full archive and title rotations give one correct offline and server answer per record", () => {
+  let total = 0;
+  for (const pack of [...packs, ...archives]) {
+    const seen = new Set(),
+      questions = new Set();
+    while (remaining([pack], "sprint", seen)) {
+      const deck = studioDeck([pack], "sprint", 2, () => 0.435, seen);
+      assert.ok(deck.length);
+      for (const q of deck) {
+        assert.ok(!seen.has(q.id));
+        seen.add(q.id);
+        assert.ok(!questions.has(q.prompt));
+        questions.add(q.prompt);
+        const key = pack.rows
+          ? fixture(pack.rows[Number(q.id.split(":").at(-1))])
+          : q.year;
+        const expected = pack.rows
+          ? pack.rows.find((r) => fixture(r) === key)[4]
+          : pack.results[key];
+        const game = "darts",
+          room = {
+            ...newDuel("a", game, 0),
+            pack: pack.id,
+            upcoming: [pack.id + "/" + key],
+          };
+        const live = drawStudio(room);
+        assert.equal(q.answer, expected);
+        assert.equal(room.privateResult.answer, expected);
+        assert.deepEqual(
+          q.choices.filter((c) => accepts(q, c)),
+          [expected],
+        );
+        assert.equal(live.choices.filter((c) => c === expected).length, 1);
+        total++;
+      }
+    }
+    assert.equal(seen.size, pack.years.length);
+    assert.deepEqual(studioDeck([pack], "darts", 1, Math.random, seen), []);
+    resetDraw([pack], "sprint", seen);
+    assert.equal(seen.size, 0);
+  }
+  assert.equal(total, 7359);
+});
+test("Every stat comparison excludes ties, scores correctly in both orders and never recycles the reversed pair", () => {
+  let total = 0;
+  for (const pack of archives) {
+    const seen = new Set(),
+      pairs = new Set();
+    const earlier = ["Opening goalscorer", "Gold delegation"].includes(
+      pack.kind,
+    );
+    const labels = pack.rows.map((r) => displayFixture(pack.kind, fixture(r)));
+    assert.equal(new Set(labels).size, labels.length);
+    const stats = new Map(pack.rows.map((r, i) => [labels[i], r[3]]));
+    const expected = pack.rows.reduce(
+      (n, row, i) =>
+        n +
+        pack.rows.slice(i + 1).filter((other) => other[3] !== row[3]).length,
+      0,
+    );
+    assert.equal(remaining([pack], "clash", seen, Infinity), expected);
+    while (seen.size < expected) {
+      const deck = matchDeck([pack], "clash", 2, () => 0.28, seen);
+      assert.ok(deck.length > 0);
+      for (const q of deck) {
+        const pair = [...q.choices].sort().join("|");
+        assert.ok(!pairs.has(pair));
+        pairs.add(pair);
+        seen.add(q.id);
+        for (const [a, b] of [q.choices, [...q.choices].reverse()]) {
+          assert.notEqual(stats.get(a), stats.get(b));
+          assert.equal(
+            q.answer,
+            stats.get(a) < stats.get(b) === earlier ? a : b,
+          );
+        }
+        const [i, j] = q.choices
+          .map((c) => labels.indexOf(c))
+          .sort((x, y) => x - y);
+        const room = {
+          ...newDuel("a", "clash", 0),
+          pack: pack.id,
+          upcoming: [pack.id + "/pair:" + i + ":" + j],
+        };
+        assert.deepEqual(
+          drawStudio(room).choices.sort(),
+          [...q.choices].sort(),
+        );
+        assert.equal(room.privateResult.answer, q.answer);
+        total++;
+      }
+    }
+    assert.equal(pairs.size, expected);
+  }
+  assert.ok(total > 70000);
+  console.log("All unequal pairs", total);
+});
+test("Rematches prefer facts neither player has seen, including across modes, and take oldest only when exhausted", () => {
+  for (const game of ["darts", "clash", "rewind"]) {
+    const pack = game === "rewind" ? 0 : 100;
+    const r = { ...newDuel("a", game, 0), pack };
+    const history = [{ played: reserve(r), finished: 100 }];
+    history.push({ played: reserve(r, history), finished: 200 });
+    const next = reserve(r, history);
+    assert.equal(
+      new Set([...history.flatMap((h) => h.played), ...next]).size,
+      9,
+    );
+  }
+  const short = packs.find((p) => p.years.length === 3);
+  const r = { ...newDuel("a", "sprint", 0), pack: short.id };
+  const keys = reserve(r);
+  assert.deepEqual(
+    reserve(
+      { ...r, game: "darts" },
+      keys.map((key, i) => ({ played: [key], finished: i + 1 })),
+    ),
+    keys,
+  );
+});
+
+import { matchesPack } from "../public/practice/studio-engine.js";
+test("competition search separates acronyms and does not join unrelated words", () => {
+  const matching = (query) =>
+    [...packs, ...archives]
+      .filter((p) => matchesPack(p, query))
+      .map((p) => p.title);
+  assert.deepEqual(matching("NBA"), ["NBA Finals", "NBA · 2024"]);
+  assert.deepEqual(matching("F1 2024"), [
+    "F1 Drivers’ Championship",
+    "F1 · 2024",
+  ]);
+  assert.deepEqual(matching("MLS"), ["MLS Cup", "MLS · 2024"]);
+  assert.ok(matching("mahomes").includes("NFL · Super Bowl"));
+  assert.deepEqual(matching("sao paulo"), matching("São Paulo"));
 });
