@@ -96,14 +96,22 @@ let level = ["0", "1", "2", "3"].includes(params.get("level"))
 const archival = () => mode === "clash" || mode === "spotlight";
 const all = [...packs, ...archives];
 const hybrid = () => ["darts", "sprint"].includes(mode);
-const catalogue = () => (hybrid() ? all : archival() ? archives : packs);
+let twoSources = params.get("sources") === "2" && (hybrid() || archival());
+const corroborated = archives.filter((p) => p.sourcePair);
+const catalogue = () =>
+  twoSources ? corroborated : hybrid() ? all : archival() ? archives : packs;
 const typed = () =>
   mode === "recall" ||
   (level === 3 &&
     mode !== "rewind" &&
     !archival() &&
     !selected().some((p) => p.rows));
-const sports = () => [...new Set(catalogue().map((p) => p.sport))].sort();
+const sports = () =>
+  [
+    ...new Set(
+      (hybrid() ? all : archival() ? archives : packs).map((p) => p.sport),
+    ),
+  ].sort();
 const pool = () =>
   catalogue().filter(
     (p) => (!sport || sport === p.sport) && matchesPack(p, search),
@@ -211,6 +219,7 @@ function lobby() {
         .join("") +
       "</select></div>" +
       '<div id="quick" aria-label="Quick sports">' +
+      (hybrid() || archival() ? btn("sources", "Two sources") : "") +
       sports()
         .filter((s) =>
           [
@@ -276,7 +285,11 @@ function list() {
   for (const chip of document.querySelectorAll("#quick button"))
     chip.setAttribute(
       "aria-pressed",
-      String(chip.dataset.act === "sport:" + sport),
+      String(
+        chip.dataset.act === "sources"
+          ? twoSources
+          : chip.dataset.act === "sport:" + sport,
+      ),
     );
   $("#found").textContent = rows.length + " packs";
   const oldScroll = $("#list").scrollTop;
@@ -286,7 +299,13 @@ function list() {
         ...rows.map((p) => [
           p,
           p.title,
-          p.sport + " · " + p.kind + " · " + available(p) + " new",
+          p.sport +
+            " · " +
+            p.kind +
+            " · " +
+            available(p) +
+            " new" +
+            (p.sourcePair ? " · " + p.sourcePair : ""),
         ]),
       ]
         .map(
@@ -318,6 +337,9 @@ function list() {
       : selectedPack
         ? available(selectedPack) + " unseen · on this device"
         : "New questions first";
+  if (selectedPack?.sourcePair)
+    $("#fresh").textContent += " · " + selectedPack.sourcePair;
+  else if (twoSources && count) $("#fresh").textContent += " · Two sources";
   $("#rules").textContent =
     count +
     " questions" +
@@ -344,7 +366,7 @@ function list() {
   else link.removeAttribute("href");
   link.textContent = navigator.onLine
     ? "Online duel · " +
-      (selectedPack ? "This pack" : "Mixed draw") +
+      (selectedPack ? "This pack" : twoSources ? "All packs" : "Mixed draw") +
       " · XP ↗"
     : "Online duels require internet";
   $("#chosen").textContent =
@@ -773,6 +795,15 @@ root.onclick = (e) => {
       list();
       $("#picker").close();
       return;
+    case "sources":
+      twoSources = !twoSources;
+      if (twoSources && !corroborated.some((p) => p.sport === sport))
+        sport = "";
+      $("#sport").value = sport;
+      $("#list").scrollTop = 0;
+      pack = null;
+      list();
+      return;
     case "sport":
       sport = sport === arg ? "" : arg;
       pack = null;
@@ -783,6 +814,7 @@ root.onclick = (e) => {
       list();
       return;
     case "reset":
+      twoSources = false;
       sport = search = "";
       pack = null;
       $("#find").value = $("#sport").value = "";
@@ -796,6 +828,7 @@ root.onclick = (e) => {
       break;
     case "mode":
       mode = arg;
+      if (!hybrid() && !archival()) twoSources = false;
       if ((pack && !catalogue().includes(pack)) || !pool().length) {
         pack = null;
         sport = search = "";

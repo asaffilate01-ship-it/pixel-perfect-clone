@@ -215,6 +215,7 @@ export function accepts(q, input) {
 
 import { records } from "./records.js";
 import { players } from "./players.js";
+import { checked } from "./checked.js";
 import { world } from "./world.js";
 // Prompt, comparison, stat units, lower wins, optional date convention.
 export const formats = {
@@ -277,7 +278,9 @@ export const fixture = (r) =>
       ? r[2] + " " + r[0] + " · " + r[1]
       : r[1] + " v " + r[2] + " · " + r[0];
 export const archives = [...records, ...players, ...world].map(
-  ([sport, title, rows, format], i) => ({
+  ([sport, title, rows, format, secondSource], i) => ({
+    secondSource,
+    sourcePair: checked[i + packs.length],
     id: i + packs.length,
     sport,
     title,

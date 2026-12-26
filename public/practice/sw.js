@@ -1,8 +1,8 @@
 // This worker controls only the public practice directory. Account pages and API data never enter this cache.
-const cacheName = "fanzeno-kit-pairs-v17";
+const cacheName = "fanzeno-kit-pairs-v18";
 const files = [
   "index.html",
-  "world.js","players.js","records.js","studio.html","studio.css","studio-engine.js","studio.js","seasons.js","circuit.html","circuit.js","circuit-engine.js","honours.js","board.js","circuit.css","final.svg","rare.svg","oche.svg",
+  "checked.js","world.js","players.js","records.js","studio.html","studio.css","studio-engine.js","studio.js","seasons.js","circuit.html","circuit.js","circuit-engine.js","honours.js","board.js","circuit.css","final.svg","rare.svg","oche.svg",
   "practice.css",
   "practice.js",
   "kit-pairs.js",
