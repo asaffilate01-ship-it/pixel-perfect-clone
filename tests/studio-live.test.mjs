@@ -17,11 +17,11 @@ import { packLabels } from "../src/lib/studioLabels.ts";
 process.env.FANZENO_CIRCUIT_SECRET = crypto.randomUUID();
 test("Offline and live sources agree, match questions always have a unique answer", () => {
   const all = [...packs, ...archives];
-  assert.equal(all.length, 454);
+  assert.equal(all.length, 530);
   assert.equal(liveData.length, all.length);
   assert.equal(
     archives.reduce((n, p) => n + p.rows.length, 0),
-    8472,
+    10701,
   );
   for (const p of all) {
     const [title, kind, rows] = liveData[p.id];
@@ -209,7 +209,7 @@ test("Full archive and title rotations give one correct offline and server answe
     resetDraw([pack], "sprint", seen);
     assert.equal(seen.size, 0);
   }
-  assert.equal(total, 9472);
+  assert.equal(total, 11701);
 });
 test("Every stat comparison excludes ties, scores correctly in both orders and never recycles the reversed pair", () => {
   let total = 0;
@@ -330,4 +330,54 @@ test("World expansion preserves all 362 existing room and history mappings", () 
     createHash("sha256").update(original).digest("hex"),
     "e011b1152ade74af80c793e6ae7def70a21b49a5ff8be7fd2b53b6d2772e94db",
   );
+});
+
+import { readFileSync } from "node:fs";
+
+test("Every archive entry has an audit position, and two-source packs have complete coverage", () => {
+  const read = (file) => readFileSync(new URL("../" + file, import.meta.url));
+  const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  const audit = JSON.parse(read("docs/studio-audit.json"));
+  const manifest = JSON.parse(read("docs/matched-inputs.json"));
+  assert.equal(digest(read("public/practice/world.js")), manifest.worldSHA256);
+  assert.equal(Object.keys(audit.packs).length, archives.length);
+  const reviewed = archives.filter((p) => p.secondSource);
+  assert.equal(reviewed.length, 76);
+  assert.equal(
+    reviewed.reduce((sum, p) => sum + p.rows.length, 0),
+    2229,
+  );
+  assert.equal(
+    digest(JSON.stringify(liveData.slice(0, 454))),
+    "cfa89223bba4c377245d39d91fe8d90d5c451c2a2f45b0bfc75941380af762d4",
+  );
+  const eventIds = new Set();
+  for (const p of archives) {
+    const item = audit.packs[p.id];
+    assert.equal(item.rows, digest(JSON.stringify(p.rows)), p.title);
+    assert.equal(new Set(item.matched).size, item.matched.length);
+    assert.ok(
+      item.matched.every(
+        (i) => Number.isInteger(i) && i >= 0 && i < p.rows.length,
+      ),
+    );
+    if (p.sourcePair) {
+      assert.equal(item.matched.length, p.rows.length);
+      assert.ok(p.sourcePair.endsWith(" + " + item.source));
+    }
+    if (p.secondSource) {
+      assert.ok(p.sourcePair);
+      assert.equal(item.source, p.secondSource);
+      assert.equal(item.matched.length, p.rows.length);
+      assert.ok(p.rows.length >= 10);
+    }
+    if (["Final score", "90-minute score"].includes(p.kind)) {
+      for (const r of p.rows) {
+        if (r[5]) {
+          if (p.secondSource) assert.ok(!eventIds.has(r[5]));
+          eventIds.add(r[5]);
+        }
+      }
+    }
+  }
 });
