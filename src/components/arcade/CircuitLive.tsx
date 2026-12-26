@@ -16,6 +16,19 @@ import {
 } from "@/lib/circuitDuel";
 import type { Request } from "@/lib/circuitStore.server";
 
+function matchesCompetition(label: string, query: string) {
+  const words = (s: string) =>
+    s
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+  const tokens = words(label);
+  return words(query).every((t) =>
+    tokens.some((word) => word === t || (t.length >= 3 && word.startsWith(t))),
+  );
+}
 const instructions: Record<Game, string> = {
   final: "Pick the champion for the year shown.",
   rare: "Find a champion with the fewest titles.",
@@ -416,10 +429,7 @@ export function DuelPanel({
                     <option value={-1}>Mixed draw</option>
                     {packLabels.map((label, i) =>
                       acceptsPack(game, i >= archiveStart) &&
-                      (i === pack ||
-                        label
-                          .toLowerCase()
-                          .includes(filter.trim().toLowerCase())) ? (
+                      (i === pack || matchesCompetition(label, filter)) ? (
                         <option key={i} value={i}>
                           {label}
                         </option>
@@ -433,9 +443,7 @@ export function DuelPanel({
                       packLabels.filter(
                         (label, i) =>
                           acceptsPack(game, i >= archiveStart) &&
-                          label
-                            .toLowerCase()
-                            .includes(filter.trim().toLowerCase()),
+                          matchesCompetition(label, filter),
                       ).length
                     }{" "}
                     matching packs · select one above

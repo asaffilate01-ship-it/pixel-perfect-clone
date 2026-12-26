@@ -287,3 +287,19 @@ test("Rematches prefer facts neither player has seen, including across modes, an
     keys,
   );
 });
+
+import { matchesPack } from "../public/practice/studio-engine.js";
+test("competition search separates acronyms and does not join unrelated words", () => {
+  const matching = (query) =>
+    [...packs, ...archives]
+      .filter((p) => matchesPack(p, query))
+      .map((p) => p.title);
+  assert.deepEqual(matching("NBA"), ["NBA Finals", "NBA · 2024"]);
+  assert.deepEqual(matching("F1 2024"), [
+    "F1 Drivers’ Championship",
+    "F1 · 2024",
+  ]);
+  assert.deepEqual(matching("MLS"), ["MLS Cup", "MLS · 2024"]);
+  assert.ok(matching("mahomes").includes("NFL · Super Bowl"));
+  assert.deepEqual(matching("sao paulo"), matching("São Paulo"));
+});

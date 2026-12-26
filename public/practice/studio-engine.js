@@ -60,10 +60,38 @@ export const packs = [
     wins,
     names,
     results,
-    search: clean([sport, title, tags, extra, ...names].join(" ")),
+    search: indexTerms(
+      [sport, title, tags, extra, ...years, ...names].join(" "),
+    ),
   };
 });
 
+function indexTerms(value) {
+  return [
+    ...new Set(
+      value
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean),
+    ),
+  ];
+}
+export function matchesPack(pack, query) {
+  const terms = indexTerms(query);
+  return terms.every((t) =>
+    pack.search.some(
+      (word) =>
+        word === t ||
+        (t.length >= 3 &&
+          !/^(nba|nhl|nfl|mlb|cfl|ipl|psl|mls|cpl|pga|wnba|ncaa|icc|fifa|uefa|afc)$/.test(
+            t,
+          ) &&
+          word.startsWith(t)),
+    ),
+  );
+}
 export function clean(s) {
   return s
     .normalize("NFD")
@@ -255,7 +283,7 @@ export const archives = [...records, ...players, ...world].map(
     title,
     rows,
     years: rows.map((r) => r[0].slice(0, 4)),
-    search: clean(
+    search: indexTerms(
       [
         sport,
         title,
@@ -271,7 +299,7 @@ export const archives = [...records, ...players, ...world].map(
                 : sport === "American football"
                   ? "quarterback QB"
                   : "gold medals",
-        ...rows.flatMap((r) => [r[1], r[2], r[4]]),
+        ...rows.flatMap((r) => [r[0].slice(0, 4), r[1], r[2], r[4]]),
       ].join(" "),
     ),
     kind:

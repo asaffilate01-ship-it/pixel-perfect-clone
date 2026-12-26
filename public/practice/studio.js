@@ -5,7 +5,7 @@ import {
   remaining,
   resetDraw,
   accepts,
-  clean,
+  matchesPack,
   archives,
 } from "./studio-engine.js";
 import { board } from "./board.js";
@@ -106,13 +106,7 @@ const typed = () =>
 const sports = () => [...new Set(catalogue().map((p) => p.sport))].sort();
 const pool = () =>
   catalogue().filter(
-    (p) =>
-      (!sport || sport === p.sport) &&
-      search
-        .trim()
-        .split(/\s+/)
-        .map(clean)
-        .every((t) => p.search.includes(t)),
+    (p) => (!sport || sport === p.sport) && matchesPack(p, search),
   );
 const selected = () => (pack ? [pack] : pool());
 const seenKey = "fz-studio-exposure-v1";
