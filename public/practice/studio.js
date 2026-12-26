@@ -65,12 +65,17 @@ try {
 } catch {}
 $("#type").onclick = () =>
   textSize(!document.documentElement.classList.contains("large"));
-$("#resume").onclick = () => $("#rest").close();
-$("#rest").onclose = () => {
+function resumeGame() {
   if (phase !== "paused") return;
   deadline += Date.now() - current().paused;
   phase = "question";
+  $("#rest").close();
   root.querySelector("input")?.focus();
+}
+$("#resume").onclick = resumeGame;
+$("#rest").oncancel = (event) => {
+  event.preventDefault();
+  resumeGame();
 };
 let level = ["0", "1", "2", "3"].includes(params.get("level"))
     ? Number(params.get("level"))

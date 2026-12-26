@@ -235,7 +235,7 @@ export function matchDeck(pool, mode, level, random = Math.random) {
         deck.push({
           pack,
           prompt: gold
-            ? "Whose gold medallist won more medals at those Games, including team events?"
+            ? "Which event’s gold medallist won more medals at those Games, including team events?"
             : qb
               ? "In which game did the first team listed score more points?"
               : football

@@ -235,7 +235,11 @@ try{
  await waitFor("document.querySelector('#rest').open","pause control");
  await click("#resume");
  await waitFor("!document.querySelector('#rest').open","resume control");
- for(let i=0;i<3;i++) await click('[data-act="skip"]');
+ for(let i=1;i<=3;i++){
+   await waitFor("document.querySelector('.round small')?.textContent.includes('"+i+" of 3')","question "+i+" active after resuming");
+   await click('[data-act="skip"]');
+ }
+ await waitFor("document.querySelector('.retry')","missed questions available");
  await click('[data-act="retry"]');
  await waitFor("document.querySelector('.round small')?.textContent.includes('1 of 3')","retry missed questions");
  await noOverflow();
