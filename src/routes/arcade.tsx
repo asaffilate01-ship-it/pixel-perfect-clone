@@ -1,3 +1,4 @@
+import { SportsStudio } from "@/components/arcade/SportsStudio";
 import {LocalPracticeResume} from "@/components/game/LocalPracticeResume";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -177,11 +178,14 @@ function ArcadeCatalogue() {
         </Button>
       </div>
 
+      {["all","offline","local","new","free","solo"].includes(filter) && (
+        <SportsStudio local={filter==="local"} query={q.trim()}/>
+      )}
       <nav className="play-lanes" aria-label="Play options">
         <Link to="/play/$sport" params={{sport:gridSport}} className="play-lane"><Gamepad2 aria-hidden/><span><strong>Daily 9</strong><small>One puzzle · solo sports grid</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/modes/$sport" params={{sport:gridSport}} className="play-lane"><Gamepad2 aria-hidden/><span><strong>Grid battles</strong><small>Solo vs CPU or pass &amp; play</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/arcade" search={{category:"local"}} className="play-lane"><Users aria-hidden/><span><strong>Same-device games</strong><small>Choose a game for friends on one device</small></span><ArrowRight aria-hidden/></Link>
-        <Link to="/arcade" search={{category:"offline"}} className="play-lane"><WifiOff aria-hidden/><span><strong>Offline practice</strong><small>Six games · Play after download</small></span><ArrowRight aria-hidden/></Link>
+        <Link to="/arcade" search={{category:"offline"}} className="play-lane"><WifiOff aria-hidden/><span><strong>Offline practice</strong><small>Studio & practice · Play after download</small></span><ArrowRight aria-hidden/></Link>
         <Link to="/compete" className="play-lane"><Users/><span><strong>Private arena</strong><small>Clubs, leagues and challenges</small></span><ArrowRight/></Link>
         <Link to="/arcade/rooms" className="play-lane"><Users /><span><strong>Online rooms</strong><small>Host, join by code or find a match</small></span><ArrowRight /></Link>
       </nav>

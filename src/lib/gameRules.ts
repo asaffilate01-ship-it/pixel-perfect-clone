@@ -241,9 +241,9 @@ export const GAME_RULES: Record<string, GameRule> = {
     scoring:"100 for a least frequent champion. Each additional title costs 20 down to 20. Misses earn zero."
   },
   "oche-rush": {
-    name:"Oche Rush",players:"Solo or two on one device",goal:"Complete five checkouts.",
-    steps:["Tap the board or use the number pad.","Confirm each dart.","Hit exactly zero on a double or inner bull in three darts."],
-    scoring:"100 per checkout. Going below zero, leaving one or finishing without a double busts the visit."
+    name:"Oche Rush",players:"Solo, pass & play or live duel",goal:"Answer sports questions to earn darts.",
+    steps:["Choose a competition and difficulty.","Answer correctly, then aim for the called bed.","For checkout practice, finish on a double or inner bull in three darts."],
+    scoring:"Quiz Darts awards answer and dart points plus 30 for the target. Live duels award 50 for a correct answer and another 50 for a valid checkout. Checkout practice awards 100 per finish."
   },
   "podium-picks": {
     name: "Podium Picks",

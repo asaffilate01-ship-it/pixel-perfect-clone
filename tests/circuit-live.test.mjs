@@ -31,7 +31,7 @@ function play(g, guest = "p2") {
     const q = r.q,
       pick =
         g === "oche"
-          ? route(q.target)
+          ? { answer: judge(q, "final", null).solution, darts: route(q.target) }
           : q.choices.find((x) => judge(q, g, x).points === 100);
     const cmd = { op: "answer", turn, pick };
     const prior = r;
@@ -50,15 +50,23 @@ for (const game of ["final", "rare", "oche"])
     const r = play(game);
     assert.equal(r.stage, "complete");
     assert.equal(project(r, "p2", 40).mine, 300);
-    assert.deepEqual(rewards([r, r, {...play(game),finished:r.finished+10}], "p2", 50, r.code), {
-      xp: 30,
-      rank: 1,
-      today: 1,
-      wins: 0,
-      count: 1,
-      earned: 30,
-      gain: 1,
-    });
+    assert.deepEqual(
+      rewards(
+        [r, r, { ...play(game), finished: r.finished + 10 }],
+        "p2",
+        50,
+        r.code,
+      ),
+      {
+        xp: 30,
+        rank: 1,
+        today: 1,
+        wins: 0,
+        count: 1,
+        earned: 30,
+        gain: 1,
+      },
+    );
     assert.equal(rewards([r], "outsider", 40).xp, 0);
   });
 test("room binding, participant isolation, opaque answers, expiry and award caps", () => {
@@ -109,4 +117,22 @@ test("illegal darts cannot earn credit", () => {
     assert.throws(() => judge(q, "oche", p));
   assert.equal(judge(q, "oche", [320, 210]).points, 100);
   assert.equal(judge(q, "oche", [320, 120]).points, 0);
+});
+test("new darts rooms require the quiz, old rooms keep their checkout rules", () => {
+  const q = joined("oche").q;
+  const answer = judge(q, "final", null).solution;
+  const darts = route(q.target);
+  assert.throws(() => judge(q, "oche", darts));
+  assert.equal(judge(q, "oche", { answer, darts }).points, 100);
+  assert.equal(judge(q, "oche", { answer, darts: [101, 101, 101] }).points, 50);
+  assert.equal(
+    judge(q, "oche", { answer: q.choices.find((n) => n !== answer), darts })
+      .points,
+    0,
+  );
+  assert.equal(judge(q, "oche", null).points, 0);
+  const old = newDuel("p1", "oche", 0);
+  delete old.quizDarts;
+  const prior = step(old, "p2", { op: "join" }, 1);
+  assert.equal(judge(prior.q, "oche", route(prior.q.target)).points, 100);
 });

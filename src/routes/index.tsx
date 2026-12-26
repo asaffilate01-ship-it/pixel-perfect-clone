@@ -1,3 +1,4 @@
+import { SportsStudio } from "@/components/arcade/SportsStudio";
 import {LocalPracticeResume} from "@/components/game/LocalPracticeResume";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -123,6 +124,7 @@ function Home() {
         <GridDisplay />
       </section>
 
+      <SportsStudio />
       <section className="mt-7" aria-labelledby="circuit-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="circuit-heading" className="text-3xl">Match circuit</h2>

@@ -414,7 +414,7 @@ export function QuestionCard({
         )}
       </div>
       <p
-        className={`relative mt-3 break-words font-display text-2xl leading-tight sm:text-4xl ${promptLoading ? "text-muted-foreground" : "text-foreground"}`}
+        className={`relative mt-4 break-words text-balance font-display text-2xl leading-tight sm:text-4xl ${promptLoading ? "text-muted-foreground" : "text-foreground"}`}
         aria-live="polite"
       >
         {promptLoading ? (
@@ -536,10 +536,10 @@ export function QuestionCard({
                     type="button"
                     variant="outline"
                     disabled={busy || clueBusy || checkingSavedResult || incompleteReceipt}
-                    className="h-auto min-h-14 justify-start whitespace-normal px-3 py-3 text-left"
+                    className="group h-auto min-h-16 justify-start whitespace-normal rounded-2xl border-border bg-background/50 px-3 py-3 text-left text-base leading-snug hover:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                     onClick={() => void resolveServer({ text: option, method: "typed", confidence: null })}
                   >
-                    <span className="mr-2 grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 font-black text-primary">{String.fromCharCode(65 + index)}</span>
+                    <span className="mr-2 grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 font-black text-primary group-hover:bg-primary group-hover:text-primary-foreground">{String.fromCharCode(65 + index)}</span>
                     {option}
                   </Button>
                 ))}

@@ -32,7 +32,7 @@ const card = (title, html) => {
 const intro = [
   "Pick the champion for each year. Up to five rounds. Aim for a perfect run.",
   "Name a winner in each of three competitions. The fewest titles in the period earns 100. Each extra title costs 20, down to 20.",
-  "Clear five targets. Use up to three darts per target and finish on a double or the inner bull.",
+  "Play Quiz Darts to earn throws with sports answers, or practise five double-out checkouts.",
 ];
 const instructions = [
   ["Two choices", "Three choices", "Four choices", "Type the winner"],
@@ -197,24 +197,36 @@ function menu() {
           (players === 2
             ? "Two players alternate on this screen."
             : "Share your draw after the match.") +
-          "</p></div><div><h2>Difficulty · ×" +
+          (game === 2
+            ? "</p></div><div><h2>Drill difficulty · ×"
+            : "</p></div><div><h2>Difficulty · ×") +
           multipliers[level] +
           " XP</h2>" +
           options(levels, level, "level") +
           "<p>" +
+          (game === 2 ? "Checkout practice · " : "") +
           instructions[game][level] +
           "</p></div></div>" +
           (game === 0 ? picker : "") +
-          button(
-            "start",
-            players === 2 ? "Start two-player match →" : "Play solo →",
-            "primary",
-          ) +
+          (game === 2 && params.get("drill") !== "1"
+            ? '<a class="primary quiz-link" id="start" href="./studio.html?mode=darts' +
+              (players === 2 ? "&local=1" : "") +
+              "&level=" +
+              level +
+              '">Play Quiz Darts →</a>' +
+              button("drill", "Practise checkouts only")
+            : button(
+                "start",
+                players === 2 ? "Start two-player match →" : "Play solo →",
+                "primary",
+              )) +
           '<a class="live-link" href="/arcade/rooms?circuit=' +
           art[game] +
           '" data-online-href="/arcade/rooms?circuit=' +
           art[game] +
-          '">Live duel · Play on separate devices →</a></section>') +
+          '">Live duel · ' +
+          (game === 2 ? "Quiz & checkout" : "Play on separate devices") +
+          " →</a></section>") +
       (location.hash && !challenge
         ? '<p role="alert">Invalid or expired challenge. Start a fresh match.</p>'
         : ""),
@@ -565,6 +577,7 @@ app.onclick = async (e) => {
     id,
     dataset: { field, index: i },
   } = b;
+  if (id === "drill") return start();
   if (field === "ring") {
     ring = Number(i) + 1;
     selected = selected >= 100 ? ring * 100 + (selected % 100) : null;

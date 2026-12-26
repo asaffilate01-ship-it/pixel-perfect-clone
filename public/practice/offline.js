@@ -59,8 +59,8 @@ export function prepareOffline(status) {
   function render() {
     status.textContent = ready
       ? navigator.onLine
-        ? "All six games are ready offline. Bookmark this page to play later."
-        : "You’re offline. All six practice games are available."
+        ? "Sports Studio and practice games are ready offline. Bookmark this page to play later."
+        : "You’re offline. Sports Studio and practice games are available."
       : pending
         ? "Checking offline games…"
         : "Offline games aren’t ready. Reconnect and retry to save the games.";

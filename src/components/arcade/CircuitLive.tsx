@@ -40,11 +40,14 @@ function Darts({
   submit,
   disabled,
   target,
+  choices,
 }: {
   submit: (p: Pick) => void;
   disabled: boolean;
   target: number;
+  choices: string[];
 }) {
+  const [answer, setAnswer] = useState("");
   const [marks, setMarks] = useState<number[]>([]);
   const [ring, setRing] = useState(1);
   const left = target - marks.reduce((s, n) => s + dartPoints(n), 0);
@@ -68,72 +71,100 @@ function Darts({
     if (!disabled && !ready) setMarks((m) => [...m, n]);
   }
   return (
-    <div className="grid items-center gap-3 sm:grid-cols-2">
-      {svg && (
-        <div
-          className="mx-auto w-full max-w-80"
-          onClick={(e) => {
-            const hit = (e.target as Element).closest("[data-hit]");
-            if (hit) add(Number(hit.getAttribute("data-hit")));
-          }}
-          dangerouslySetInnerHTML={{ __html: svg }}
-        />
-      )}
-      <div>
-        <div role="status" className="my-3 font-bold">
-          {marks
-            .map((n) =>
-              n <= 50
-                ? n
-                : ["", "S", "D", "T"][Math.floor(n / 100)]! + (n % 100),
-            )
-            .join(" · ") || "Choose your darts"}{" "}
-          ·{" "}
-          {left < 0 ||
-          left === 1 ||
-          (left === 0 &&
-            marks.at(-1) !== 50 &&
-            Math.floor(marks.at(-1)! / 100) !== 2)
-            ? "Bust"
-            : left + " left"}
-        </div>
-        <fieldset disabled={disabled || ready}>
-          <div className="grid grid-cols-3 gap-1">
-            {["Single", "Double", "Treble"].map((x, i) => (
+    <>
+      {choices.length > 0 && (
+        <fieldset disabled={disabled} className="mb-4">
+          <legend className="mb-2 font-semibold">Who won this edition?</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {choices.map((n) => (
               <button
-                key={x}
-                aria-pressed={ring === i + 1}
-                onClick={() => setRing(i + 1)}
+                key={n}
+                aria-pressed={answer === n}
+                className="min-h-12 break-words"
+                onClick={() => setAnswer(n)}
               >
-                {x}
+                {n}
               </button>
             ))}
           </div>
-          <div className="my-2 grid grid-cols-5 gap-1">
-            {Array.from({ length: 20 }, (_, i) => (
-              <button key={i} onClick={() => add(100 * ring + i + 1)}>
-                {i + 1}
-              </button>
-            ))}
-          </div>
-          <button onClick={() => add(25)}>Outer 25</button>{" "}
-          <button onClick={() => add(50)}>Bull 50</button>
         </fieldset>
-        <button
-          disabled={disabled || !marks.length}
-          onClick={() => setMarks((m) => m.slice(0, -1))}
-        >
-          Undo
-        </button>{" "}
-        <button
-          className="go"
-          disabled={disabled || !ready}
-          onClick={() => submit(marks)}
-        >
-          Lock visit
-        </button>
-      </div>
-    </div>
+      )}
+      {(!choices.length || answer) && (
+        <>
+          <h3 className="mb-2 text-xl">
+            Check out {target} · Double or inner bull
+          </h3>
+          <div className="grid items-center gap-3 sm:grid-cols-2">
+            {svg && (
+              <div
+                className="mx-auto w-full max-w-80"
+                onClick={(e) => {
+                  const hit = (e.target as Element).closest("[data-hit]");
+                  if (hit) add(Number(hit.getAttribute("data-hit")));
+                }}
+                dangerouslySetInnerHTML={{ __html: svg }}
+              />
+            )}
+            <div>
+              <div role="status" className="my-3 font-bold">
+                {marks
+                  .map((n) =>
+                    n <= 50
+                      ? n
+                      : ["", "S", "D", "T"][Math.floor(n / 100)]! + (n % 100),
+                  )
+                  .join(" · ") || "Choose your darts"}{" "}
+                ·{" "}
+                {left < 0 ||
+                left === 1 ||
+                (left === 0 &&
+                  marks.at(-1) !== 50 &&
+                  Math.floor(marks.at(-1)! / 100) !== 2)
+                  ? "Bust"
+                  : left + " left"}
+              </div>
+              <fieldset disabled={disabled || ready}>
+                <div className="grid grid-cols-3 gap-1">
+                  {["Single", "Double", "Treble"].map((x, i) => (
+                    <button
+                      key={x}
+                      aria-pressed={ring === i + 1}
+                      onClick={() => setRing(i + 1)}
+                    >
+                      {x}
+                    </button>
+                  ))}
+                </div>
+                <div className="my-2 grid grid-cols-5 gap-1">
+                  {Array.from({ length: 20 }, (_, i) => (
+                    <button key={i} onClick={() => add(100 * ring + i + 1)}>
+                      {i + 1}
+                    </button>
+                  ))}
+                </div>
+                <button onClick={() => add(25)}>Outer 25</button>{" "}
+                <button onClick={() => add(50)}>Bull 50</button>
+              </fieldset>
+              <button
+                disabled={disabled || !marks.length}
+                onClick={() => setMarks((m) => m.slice(0, -1))}
+              >
+                Undo
+              </button>{" "}
+              <button
+                className="go"
+                disabled={disabled || !ready}
+                onClick={() =>
+                  submit(choices.length ? { answer, darts: marks } : marks)
+                }
+              >
+                {choices.length ? "Lock answer and visit" : "Lock visit"}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </>
   );
 }
 export function DuelPanel({ initial }: { initial: Game }) {
@@ -388,11 +419,14 @@ export function DuelPanel({ initial }: { initial: Game }) {
                         ? "Choose the fewest titles in this period."
                         : selected === "final"
                           ? "Who won? Use edition years for international cups and final years for leagues."
-                          : "Finish exactly on a double or bull. Tap the board or use the keypad."}
+                          : match.question.choices.length
+                            ? "Pick a winner for 50 points. A correct pick unlocks another 50 for a double-out in three darts. Lock both together."
+                            : "Finish exactly on a double or bull. Tap the board or use the keypad."}
                     </p>
                     {match.question.target ? (
                       <Darts
                         target={match.question.target}
+                        choices={match.question.choices}
                         disabled={busy || !!error}
                         submit={submit}
                       />

@@ -358,10 +358,10 @@ export function BoardSession({mode}:{mode:BoardMode}) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-8">
+    <div className="mx-auto w-full max-w-2xl px-3 py-4 sm:px-4 sm:py-8">
       <SideAdRail placement="arcade" />
       <div
-        className={`game-card relative overflow-hidden flex items-center gap-4 p-4 border-t-4 ${c.accent.replace("text-", "border-")}`}
+        className={`game-card relative overflow-hidden flex items-center gap-2 p-3 sm:gap-4 sm:p-4 border-t-4 ${c.accent.replace("text-", "border-")}`}
       >
         <div className="stadium-line pointer-events-none absolute inset-0 opacity-30" />
         <Button variant="ghost" size="icon" aria-label="Back" asChild>
@@ -369,9 +369,9 @@ export function BoardSession({mode}:{mode:BoardMode}) {
             <ChevronLeft className="size-5" />
           </Link>
         </Button>
-        <div className="flex-1 relative">
+        <div className="min-w-0 flex-1 relative">
           <p className="eyebrow">Fanzeno arcade</p>
-          <h1 className="mt-1 text-3xl sm:text-4xl">{c.title}</h1>
+          <h1 className="mt-1 break-words text-2xl sm:text-4xl">{c.title}</h1>
         </div>
         <span className={`grid size-12 place-items-center rounded-xl ${c.tone}`}>
           <Icon className="size-6" />
@@ -379,6 +379,9 @@ export function BoardSession({mode}:{mode:BoardMode}) {
       </div>
 
       <QuickGameGuide game={c.slug}/>
+      {mode==="501" && !run && <a className="panel mt-3 flex min-h-12 items-center gap-3 p-3 text-sm font-semibold text-primary" href="/practice/studio.html?mode=darts">
+        <Target aria-hidden className="size-5 shrink-0"/>Try Quiz Darts · Answer first, then aim →
+      </a>}
       {checkpoint.notice&&<p role="status" className="panel mt-4 p-3 text-sm">{checkpoint.notice}</p>}
       {!checkpoint.ready?<p role="status" className="mt-5">Checking saved practice…</p>:!run&&checkpoint.offer?(
         <section className="panel mt-4 space-y-3 p-4">
@@ -547,7 +550,7 @@ export function BoardSession({mode}:{mode:BoardMode}) {
 
           {mode === "501" && (
             <div
-              className={`game-panel relative mt-6 p-6 text-center border-t-4 ${c.accent.replace("text-", "border-")}`}
+              className={`game-panel relative mt-4 p-3 sm:p-6 text-center border-t-4 ${c.accent.replace("text-", "border-")}`}
             >
               <div className="stadium-line pointer-events-none absolute inset-0 opacity-30" />
               <div className="board-stage relative mx-auto flex max-w-xs flex-col items-center">
@@ -579,7 +582,7 @@ export function BoardSession({mode}:{mode:BoardMode}) {
                   <p className="font-mono text-5xl font-black tabular-nums">{remaining}</p>
                 </div>
               </div>
-              <p className="mt-4 text-sm font-semibold">Choose a dart and question difficulty</p>
+              <p className="mt-4 text-sm font-semibold">Pick a dart, then answer a sports question</p>
               <div role="group" aria-label="Dart score and difficulty" className="mt-2 flex flex-wrap justify-center gap-2">
                 {DIFFICULTIES.map((level, index) => (
                   <Chip
