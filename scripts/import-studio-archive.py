@@ -74,6 +74,11 @@ for (sport,title),rows in sorted(groups.items()):
     if len(ordered)<10:continue
     n=min(len(ordered),48 if sport=='Cricket' else 20)
     picked=[ordered[round(i*(len(ordered)-1)/(n-1))] for i in range(n)]
+    # A walkover is not a 90-minute result. Keep the sample on the same date.
+    if title=="Spain Segunda División":
+        picked=[rows[("2019-06-09","CD Numancia","UD Las Palmas")]
+                if row[:3]==["2019-06-09","Rayo Majadahonda","CF Reus Deportiu"] else row
+                for row in picked]
     if len(set(m[4] for m in picked))<3:continue
     # Rename after sorting to retain the existing room and practice IDs.
     if title=="Russia 1. Division": title="Russia Premier League · 2019/20"

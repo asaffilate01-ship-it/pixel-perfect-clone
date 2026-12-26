@@ -136,7 +136,7 @@ test("mixed practice includes historical and player facts with unique options", 
   }
 });
 
-test("Reviewed EFL scores and totals survive data refreshes without moving existing IDs", () => {
+test("Reviewed league scores and totals survive data refreshes without moving existing IDs", () => {
   for (const [id, home, away, total, result] of [
     [133, "Stockport County", "Doncaster Rovers", 6, "4–2"],
     [134, "Walsall FC", "Oldham Athletic", 3, "1–2"],
@@ -146,5 +146,8 @@ test("Reviewed EFL scores and totals survive data refreshes without moving exist
     assert.ok(liveData[id][2].some(([key, score, n]) =>
       key === fixture(row) && score === result && n === total));
   }
+  const spanish = archives.find(p => p.id === 153);
+  assert.deepEqual(spanish.rows.find(r => r[0] === "2019-06-09"),
+    ["2019-06-09", "CD Numancia", "UD Las Palmas", 2, "1–1"]);
   assert.match(packLabels[149], /Premier League · 2019\/20/);
 });

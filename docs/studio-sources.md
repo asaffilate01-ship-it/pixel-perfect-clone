@@ -26,3 +26,5 @@ Rebuild with `python scripts/import-studio-extra.py DIRECTORY`, then `node scrip
 ### Reviewed feed corrections
 
 Two full-time fields in the pinned archive disagree with Football-Data and match reports on 29 December 2025. Corrected [Stockport County v Doncaster Rovers](https://www.skysports.com/football/stockport-county-vs-doncaster-rovers/6398158107001838232) to 4–2 and [Walsall v Oldham Athletic](https://www.skysports.com/football/walsall-vs-oldham-athletic/9221619919016159232) to 1–2. Pack 149 is the Russian Premier League 2019/20 season, not the second tier. Its original position is retained for room compatibility.
+
+A Rayo Majadahonda v Reus entry was unsuitable for a question about 90 minutes of play. Sample [Numancia v Las Palmas](https://www.laliga.com/en-GB/match/temporada-2018-2019-laliga-1-2-3-cd-numancia-ud-las-palmas-42) instead for that date, checked against LaLiga and Football-Data.
