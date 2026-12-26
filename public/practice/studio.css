@@ -549,3 +549,122 @@ dialog #list {
     padding: 12px;
   }
 }
+:root {
+  --muted: #c6d9dc;
+  --line: #416168;
+  font-size: 100%;
+}
+:root.large {
+  font-size: 120%;
+}
+h1,
+h2,
+small {
+  letter-spacing: normal;
+  line-height: 1.25;
+}
+small {
+  font-size: 0.875rem;
+  text-transform: none;
+}
+#type {
+  min-width: 68px;
+  min-height: 44px;
+  padding: 6px 10px;
+  color: var(--mint);
+}
+button span,
+.hero p,
+#hint,
+#rules,
+#recent button,
+.pack-trigger b {
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
+#list b,
+.choices button {
+  font-size: 1.05rem;
+  line-height: 1.45;
+}
+button,
+article,
+#chosen,
+.bar b {
+  overflow-wrap: anywhere;
+}
+.choices button {
+  text-align: left;
+}
+#find {
+  flex: 1 1 50%;
+  font-size: 1rem;
+}
+#rest {
+  max-width: min(90vw, 420px);
+}
+#rest::backdrop {
+  background: #031015fa;
+}
+.retry {
+  width: 100%;
+  margin-top: 1rem;
+  color: var(--gold);
+  border-color: var(--gold);
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+.large .bar,
+.large .tabs {
+  flex-wrap: wrap;
+}
+.large .tabs button {
+  flex-basis: 40%;
+}
+@media (max-width: 760px) {
+  .games button b {
+    font-size: 0.94rem;
+    line-height: 1.3;
+  }
+  .games button {
+    padding: 10px 4px;
+  }
+  .large .games {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .large .choices,
+  .large #list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings .tabs button {
+    min-height: 44px;
+  }
+  .bar {
+    gap: 6px;
+  }
+  .bar button {
+    padding: 9px;
+  }
+  header {
+    gap: 5px;
+  }
+  #list {
+    max-height: clamp(160px, 41dvh, 370px);
+  }
+}
+@media (max-width: 370px) {
+  .games {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tabs {
+    flex-wrap: wrap;
+  }
+  .tabs button {
+    flex-basis: 40%;
+  }
+}

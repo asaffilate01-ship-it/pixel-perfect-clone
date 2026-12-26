@@ -1,11 +1,11 @@
 // Server data is derived from the identical offline packs. Rebuild when sources change.
 import { writeFileSync } from "node:fs";
-import { packs, archives } from "../public/practice/studio-engine.js";
+import { packs, archives, fixture } from "../public/practice/studio-engine.js";
 const data = [...packs, ...archives].map((p) => [
   p.sport + " · " + p.title,
   p.kind,
   p.rows
-    ? p.rows.map((r) => [r[1] + " v " + r[2] + " · " + r[0], r[4], r[3]])
+    ? p.rows.map((r) => [fixture(r), r[4], r[3]])
     : p.years.map((y) => [y, p.results[y], 0]),
 ]);
 const header =

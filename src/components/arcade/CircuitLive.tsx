@@ -8,6 +8,7 @@ import {
   dartPoints,
   studioGame,
   archiveGame,
+  acceptsPack,
   titles,
   type Game,
   type Reply,
@@ -19,13 +20,14 @@ const instructions: Record<Game, string> = {
   final: "Pick the champion for the year shown.",
   rare: "Find a champion with the fewest titles.",
   oche: "Pick a winner, then finish on a double or inner bull.",
-  sprint: "Match the edition to its champion, medal winner or host.",
+  sprint: "Pick the champion, host, score or player.",
   recall: "Type the full name. Accents and punctuation are optional.",
   rewind: "Match the name to one of the listed years.",
   darts:
     "Choose an answer for 50 points. Hit the called bed for another 50 with a correct answer.",
-  spotlight: "Find the score in team order or the first innings top scorer.",
-  clash: "Choose the match with the higher statistic.",
+  spotlight:
+    "Identify the score, top batter, starting quarterback or Olympic gold medallist.",
+  clash: "Compare goals, runs, points or Olympic medals.",
 };
 export function CircuitLive({
   game,
@@ -38,7 +40,7 @@ export function CircuitLive({
     initialPack !== undefined &&
     studioGame(game) &&
     packLabels[initialPack] &&
-    initialPack >= archiveStart === archiveGame(game)
+    acceptsPack(game, initialPack >= archiveStart)
       ? initialPack
       : -1;
   const { user, loading } = useAuth();
@@ -230,6 +232,7 @@ export function DuelPanel({
   initialPack?: number;
 }) {
   const [pack, setPack] = useState(initialPack);
+  const [filter, setFilter] = useState("");
   const [game, setGame] = useState(initial),
     [code, setCode] = useState(""),
     [data, setData] = useState<Reply | null>(null),
@@ -384,7 +387,8 @@ export function DuelPanel({
                   aria-pressed={g === game}
                   onClick={() => {
                     setGame(g);
-                    setPack(-1);
+                    setFilter("");
+                    if (!acceptsPack(g, pack >= archiveStart)) setPack(-1);
                   }}
                 >
                   {titles[g]}
@@ -392,23 +396,51 @@ export function DuelPanel({
               ))}
             </div>
             {studioGame(game) && (
-              <label className="mt-4 block text-sm">
-                Competition
-                <select
-                  className="mt-1 block w-full min-w-0 rounded-xl border bg-background p-3"
-                  value={pack}
-                  onChange={(e) => setPack(Number(e.target.value))}
-                >
-                  <option value={-1}>Mixed draw</option>
-                  {packLabels.map((label, i) =>
-                    i >= archiveStart === archiveGame(game) ? (
-                      <option key={i} value={i}>
-                        {label}
-                      </option>
-                    ) : null,
-                  )}
-                </select>
-              </label>
+              <div className="mt-4">
+                <input
+                  type="search"
+                  aria-label="Filter competitions"
+                  className="w-full rounded-xl border bg-background p-3"
+                  placeholder="Filter by sport or competition"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                />
+                <label className="mt-2 block">
+                  Competition
+                  <select
+                    className="mt-1 block w-full min-w-0 rounded-xl border bg-background p-3"
+                    value={pack}
+                    onChange={(e) => setPack(Number(e.target.value))}
+                  >
+                    <option value={-1}>Mixed draw</option>
+                    {packLabels.map((label, i) =>
+                      acceptsPack(game, i >= archiveStart) &&
+                      (i === pack ||
+                        label
+                          .toLowerCase()
+                          .includes(filter.trim().toLowerCase())) ? (
+                        <option key={i} value={i}>
+                          {label}
+                        </option>
+                      ) : null,
+                    )}
+                  </select>
+                </label>
+                {filter.trim() && (
+                  <p role="status">
+                    {
+                      packLabels.filter(
+                        (label, i) =>
+                          acceptsPack(game, i >= archiveStart) &&
+                          label
+                            .toLowerCase()
+                            .includes(filter.trim().toLowerCase()),
+                      ).length
+                    }{" "}
+                    matching packs · select one above
+                  </p>
+                )}
+              </div>
             )}
             <p className="my-4">
               {instructions[game]} Three shared rounds · 60 seconds each.
@@ -602,7 +634,7 @@ export function DuelPanel({
             ))}
           </>
         )}
-        {archiveGame(selected) && (
+        {acceptsPack(selected, true) && (
           <p className="mt-4 text-xs text-muted-foreground">
             Match data from{" "}
             <a className="underline" href="https://cricsheet.org/">
@@ -615,7 +647,13 @@ export function DuelPanel({
             >
               ODC-By 1.0
             </a>{" "}
-            and OpenFootball (public domain).
+            and OpenFootball (public domain). NFL data adapted from{" "}
+            <a href="https://github.com/nflverse/nfldata">nflverse</a> (
+            <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+            ). Olympic results from rgriffin and Olympedia.{" "}
+            <a className="underline" href="/practice/studio.html#sources">
+              Data sources
+            </a>
           </p>
         )}
         <details className="mt-4 text-sm">

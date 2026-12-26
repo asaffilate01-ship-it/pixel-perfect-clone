@@ -45,9 +45,9 @@ header a {
 .brand {
   font-size: 1.2rem;
   font-weight: 950;
-  font-style: italic;
+  font-style: normal;
   color: white;
-  letter-spacing: -0.07em;
+  letter-spacing: -0.01em;
 }
 .brand span,
 em {
@@ -69,14 +69,14 @@ h1 {
   font-size: clamp(3.5rem, 7vw, 6.4rem);
   text-transform: uppercase;
   line-height: 0.92;
-  letter-spacing: -0.07em;
+  letter-spacing: -0.01em;
 }
 h1 em {
   display: block;
 }
 .eyebrow {
-  font-size: 0.75rem;
-  letter-spacing: 0.15em;
+  font-size: 0.875rem;
+  letter-spacing: 0.045em;
   color: var(--mint);
   text-transform: uppercase;
   font-weight: 800;
@@ -90,7 +90,7 @@ h1 em {
 #offline,
 #save-status,
 .footnote {
-  font-size: 0.78rem;
+  font-size: 0.875rem;
 }
 #offline {
   color: var(--mint);
@@ -401,3 +401,6 @@ header a[aria-disabled="true"] {
 .studio-entry,.quiz-link{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:14px;padding:10px 14px;margin:12px 0;text-align:center;font-weight:800;text-decoration:none;background:#87f1bd;color:#08251d}
 button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #ffcc76;outline-offset:2px}
 @media (pointer:coarse){input,select{font-size:16px}button{touch-action:manipulation}}
+
+h1,h2,button { overflow-wrap: anywhere; }
+input,select { font-size: max(1rem,16px); }

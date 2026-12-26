@@ -93,7 +93,7 @@ export function open(row: ReturnType<typeof seal> | Row): Duel | null {
   }
 }
 import { drawStudio } from "./studioRounds.server.ts";
-import { studioGame, archiveGame } from "./circuitDuel.ts";
+import { studioGame, acceptsPack } from "./circuitDuel.ts";
 import { packLabels, archiveStart } from "./studioLabels.ts";
 export type Request =
   | { op: "profile" | "create"; game?: Game; pack?: number | undefined }
@@ -158,7 +158,7 @@ export async function perform(
         !studioGame(r.game) ||
         !Number.isInteger(input.pack) ||
         !packLabels[input.pack] ||
-        input.pack >= archiveStart !== archiveGame(r.game)
+        !acceptsPack(r.game, input.pack >= archiveStart)
       )
         throw Error("Invalid pack");
       r.pack = input.pack;

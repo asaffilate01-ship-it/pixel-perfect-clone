@@ -10,7 +10,7 @@ import {join,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 const root=resolve(process.argv[2]??".output/public","practice");
 const chrome=process.env.CHROME_BIN??"google-chrome";
-const files=new Set(["records.js","studio.html","studio.css","studio-engine.js","studio.js","seasons.js","circuit.html","circuit.js","circuit-engine.js","honours.js","board.js","circuit.css","final.svg","rare.svg","oche.svg","index.html","training.html","practice.css","practice.js","kit-pairs.js","offline.js","training.js","drills.js","sw.js","podium.html","podium.js","podium-engine.js","podium.css","podium.svg"]);
+const files=new Set(["players.js","records.js","studio.html","studio.css","studio-engine.js","studio.js","seasons.js","circuit.html","circuit.js","circuit-engine.js","honours.js","board.js","circuit.css","final.svg","rare.svg","oche.svg","index.html","training.html","practice.css","practice.js","kit-pairs.js","offline.js","training.js","drills.js","sw.js","podium.html","podium.js","podium-engine.js","podium.css","podium.svg"]);
 const profile=await mkdtemp(join(tmpdir(),"fanzeno-browser-"));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let networkEnabled=true,server,child,socket,seq=0;
@@ -229,6 +229,24 @@ try{
  }
  await waitFor("document.querySelector('#studio h2')?.textContent.includes('30 pts · 3 / 3')","any-order recall skips duplicates and incorrect guesses");
  await noOverflow();
+ await visit("studio.html?mode=sprint&q=world%20test%20championship","#start");
+ await click("#type");await noOverflow();
+ await click("#start");await click('[data-act="pause"]');
+ await waitFor("document.querySelector('#rest').open","pause control");
+ await click("#resume");
+ await waitFor("!document.querySelector('#rest').open","resume control");
+ for(let i=1;i<=3;i++){
+   await waitFor("document.querySelector('.round small')?.textContent.includes('"+i+" of 3')","question "+i+" active after resuming");
+   await click('[data-act="skip"]');
+ }
+ await waitFor("document.querySelector('.retry')","missed questions available");
+ await click('[data-act="retry"]');
+ await waitFor("document.querySelector('.round small')?.textContent.includes('1 of 3')","retry missed questions");
+ await noOverflow();
+ await visit("studio.html?mode=darts&q=alpine%20skiing","#start");
+ assert.equal(await evaluate("document.documentElement.classList.contains('large')"),true);
+ await click("#type");await click("#start");
+ await waitFor("document.querySelector('.round h2')?.textContent.includes('Who won gold')","Olympic Quiz Darts");
  await visit("circuit.html?game=oche","#start");
  await click("#start");
  await waitFor("document.querySelector('#studio #start')","offline Quiz Darts");

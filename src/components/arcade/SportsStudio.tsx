@@ -1,3 +1,4 @@
+import { packLabels } from "@/lib/studioLabels";
 import {
   ArrowRight,
   Clock,
@@ -13,8 +14,8 @@ const games = [
   ["sprint", "Flash Round", "Race the clock", Clock],
   ["recall", "Name Drop", "Type from memory", Keyboard],
   ["rewind", "Rewind", "Find the year", History],
-  ["spotlight", "Spotlight", "Uncover match facts", ScanSearch],
-  ["clash", "Stat Clash", "Compare match stats", ChartColumn],
+  ["spotlight", "Spotlight", "Find scores and star players", ScanSearch],
+  ["clash", "Stat Clash", "Compare players and teams", ChartColumn],
 ] as const;
 
 export function SportsStudio({
@@ -29,7 +30,7 @@ export function SportsStudio({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-3xl">Sports Studio</h2>
         <span className="text-sm text-muted-foreground">
-          162 packs · Solo, pass &amp; play or online
+          {packLabels.length} packs · Solo, pass &amp; play or online
         </span>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3">

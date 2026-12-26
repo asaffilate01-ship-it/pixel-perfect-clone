@@ -6,6 +6,8 @@ import { seal, open } from "../src/lib/circuitStore.server.ts";
 import {
   packs,
   archives,
+  fixture,
+  studioDeck,
   matchDeck,
 } from "../public/practice/studio-engine.js";
 import { liveData } from "../src/lib/liveData.server.ts";
@@ -14,11 +16,11 @@ import { packLabels } from "../src/lib/studioLabels.ts";
 process.env.FANZENO_CIRCUIT_SECRET = crypto.randomUUID();
 test("Offline and live sources agree, match questions always have a unique answer", () => {
   const all = [...packs, ...archives];
-  assert.equal(all.length, 162);
+  assert.equal(all.length, 202);
   assert.equal(liveData.length, all.length);
   assert.equal(
     archives.reduce((n, p) => n + p.rows.length, 0),
-    1690,
+    2837,
   );
   for (const p of all) {
     const [title, kind, rows] = liveData[p.id];
@@ -28,7 +30,7 @@ test("Offline and live sources agree, match questions always have a unique answe
     assert.deepEqual(
       rows,
       p.rows
-        ? p.rows.map((r) => [r[1] + " v " + r[2] + " · " + r[0], r[4], r[3]])
+        ? p.rows.map((r) => [fixture(r), r[4], r[3]])
         : p.years.map((y) => [y, p.results[y], 0]),
     );
     assert.equal(new Set(rows.map((r) => r[0])).size, rows.length);
@@ -68,7 +70,11 @@ for (const game of [
       " · two accounts, every pack, reconnect, expiry, scoring and duplicate protection",
     () => {
       const options =
-        game === "spotlight" || game === "clash" ? archives : packs;
+        game === "darts" || game === "sprint"
+          ? [...packs, ...archives]
+          : game === "spotlight" || game === "clash"
+            ? archives
+            : packs;
       for (const p of options) {
         const room = { ...newDuel("host", game, 0), pack: p.id };
         let r = step(room, "guest", { op: "join" }, 1, drawStudio);
@@ -117,3 +123,31 @@ for (const game of [
       }
     },
   );
+
+test("mixed practice includes historical and player facts with unique options", () => {
+  for (const mode of ["darts", "sprint"]) {
+    const deck = studioDeck([...packs, ...archives], mode, 2);
+    assert.equal(deck.length, 10);
+    assert.equal(deck.filter((q) => q.pack.rows).length, 5);
+    for (const q of deck) {
+      assert.equal(q.choices.filter((c) => c === q.answer).length, 1);
+      assert.ok(q.choices.every((c) => c.length <= 100));
+    }
+  }
+});
+
+test("Reviewed league scores and totals survive data refreshes without moving existing IDs", () => {
+  for (const [id, home, away, total, result] of [
+    [133, "Stockport County", "Doncaster Rovers", 6, "4–2"],
+    [134, "Walsall FC", "Oldham Athletic", 3, "1–2"],
+  ]) {
+    const row = archives.find(p => p.id === id).rows.find(r => r[0] === "2025-12-29");
+    assert.deepEqual(row, ["2025-12-29", home, away, total, result]);
+    assert.ok(liveData[id][2].some(([key, score, n]) =>
+      key === fixture(row) && score === result && n === total));
+  }
+  const spanish = archives.find(p => p.id === 153);
+  assert.deepEqual(spanish.rows.find(r => r[0] === "2019-06-09"),
+    ["2019-06-09", "CD Numancia", "UD Las Palmas", 2, "1–1"]);
+  assert.match(packLabels[149], /Premier League · 2019\/20/);
+});
