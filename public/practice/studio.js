@@ -1,10 +1,9 @@
 import {
   packs,
-  makeDeck,
+  studioDeck,
   accepts,
   clean,
   archives,
-  matchDeck,
 } from "./studio-engine.js";
 import { board } from "./board.js";
 import { label, hits, value } from "./circuit-engine.js";
@@ -15,12 +14,12 @@ const root = $("#studio");
 const modes = {
   spotlight: [
     "Spotlight",
-    "Find a match score or the top batter.",
+    "Find the score or name the player.",
     "M12 3a9 9 0 1 0 .1 0 M12 6v6l4 2 M3 3l3 3 M21 3l-3 3",
   ],
   clash: [
     "Stat Clash",
-    "Compare two matches. Find the bigger number.",
+    "Compare goals, runs, points or medals.",
     "M4 21V9h5v12zM15 21V3h5v18z",
   ],
   darts: [
@@ -51,7 +50,28 @@ let mode = Object.hasOwn(modes, params.get("mode"))
   ? params.get("mode")
   : "darts";
 let players = params.get("local") === "1" ? 2 : 1;
-let sweep = false;
+let sweep = false,
+  reviewing = false;
+function textSize(large) {
+  document.documentElement.classList.toggle("large", large);
+  $("#type").setAttribute("aria-pressed", String(large));
+  $("#type").textContent = large ? "Aa −" : "Aa +";
+  try {
+    localStorage.setItem("fz-large", large ? "1" : "0");
+  } catch {}
+}
+try {
+  textSize(localStorage.getItem("fz-large") === "1");
+} catch {}
+$("#type").onclick = () =>
+  textSize(!document.documentElement.classList.contains("large"));
+$("#resume").onclick = () => $("#rest").close();
+$("#rest").onclose = () => {
+  if (phase !== "paused") return;
+  deadline += Date.now() - current().paused;
+  phase = "question";
+  root.querySelector("input")?.focus();
+};
 let level = ["0", "1", "2", "3"].includes(params.get("level"))
     ? Number(params.get("level"))
     : 1,
@@ -66,9 +86,15 @@ let level = ["0", "1", "2", "3"].includes(params.get("level"))
   deadline,
   phase;
 const archival = () => mode === "clash" || mode === "spotlight";
-const catalogue = () => (archival() ? archives : packs);
+const all = [...packs, ...archives];
+const hybrid = () => ["darts", "sprint"].includes(mode);
+const catalogue = () => (hybrid() ? all : archival() ? archives : packs);
 const typed = () =>
-  mode === "recall" || (level === 3 && mode !== "rewind" && !archival());
+  mode === "recall" ||
+  (level === 3 &&
+    mode !== "rewind" &&
+    !archival() &&
+    !selected().some((p) => p.rows));
 const sports = () => [...new Set(catalogue().map((p) => p.sport))].sort();
 const pool = () =>
   catalogue().filter(
@@ -116,12 +142,16 @@ function lobby() {
   clearInterval(interval);
   phase = "lobby";
   render(
-    '<div class="hero"><div><small>Sports Studio</small><h1>Game night</h1><p>' +
+    '<div class="hero"><div><small>Sports Studio</small><h1>Fanzeno</h1><p>' +
       catalogue().length +
       " packs · " +
       sports().length +
       " categories · " +
-      (archival() ? "Match archive" : "Sports history") +
+      (hybrid()
+        ? "All sports"
+        : archival()
+          ? "Match archive"
+          : "Sports history") +
       '</p></div><img alt="" src="./' +
       (mode === "darts"
         ? "oche"
@@ -153,12 +183,12 @@ function lobby() {
       '<div class="layout"><section class="selection"><small>Competition</small><button class="pack-trigger" id="choose" data-act="choose" aria-haspopup="dialog"><span id="chosen"></span><b>Change ›</b></button><div id="recent"></div><p id="hint"></p>' +
       '<dialog aria-labelledby="picktitle" id="picker"><div class="bar"><h2 id="picktitle">Find a pack</h2>' +
       btn("close", "Done") +
-      '</div><div class="filters"><input type="search" aria-label="Find a competition" placeholder="Search NFL, FIFA, IPL…" id="find"><select aria-label="Sport" id="sport"><option value="">All sports</option>' +
+      '</div><div class="filters"><input type="search" aria-label="Find a competition" placeholder="Team, player or league" id="find"><select aria-label="Sport" id="sport"><option value="">All sports</option>' +
       sports()
         .map((s) => "<option>" + s + "</option>")
         .join("") +
       "</select></div>" +
-      '<div id="list" aria-label="Competition packs"></div><p>Selected records. Edition or season end year for historical titles. Match start date for archive games.</p></dialog></section>' +
+      '<div id="list" aria-label="Competition packs"></div><p>Selected records. Edition or season end year for historical titles. Archive games use match start dates or Olympic years. Search matches whole packs.</p></dialog></section>' +
       '<section class="settings"><small>Match settings</small>' +
       (mode === "recall"
         ? toggles("order", ["One at a time", "Any order"], +sweep)
@@ -265,8 +295,9 @@ function list() {
   $("#recent").innerHTML = "";
   try {
     const ids = JSON.parse(localStorage.getItem("fz-recent-packs") || "[]");
-    const recent = catalogue()
-      .filter((p) => ids.includes(p.id) && p !== pack)
+    const recent = ids
+      .map((id) => catalogue().find((p) => p.id === id))
+      .filter((p) => p && p !== pack)
       .slice(0, 3);
     if (recent.length)
       $("#recent").innerHTML =
@@ -278,10 +309,10 @@ function list() {
       count +
       " comparisons · " +
       (duration() ? duration() + " seconds" : "No timer") +
-      " · Two matches each";
+      " · Two choices each";
   if (mode === "spotlight" && count)
     $("#hint").textContent =
-      "Pick the 90-minute score in team order or the first innings top scorer. A hint halves the base points.";
+      "Find the score, batter, quarterback or gold medallist. A hint costs 5 points on a correct answer.";
 }
 const current = () => runs[player];
 const question = () => deck[current().answers.length];
@@ -290,6 +321,7 @@ function scorebar() {
   return (
     '<div class="bar">' +
     btn("exit", "‹ Exit") +
+    (phase === "question" ? btn("pause", "Pause") : "") +
     "<b>" +
     (players === 2 ? "P" + (player + 1) + " · " : "") +
     current().score +
@@ -540,8 +572,9 @@ function finish() {
     return;
   }
   phase = "result";
-  let best = "";
-  if (players === 1) {
+  let best = reviewing ? "Practice review · Personal best unchanged" : "";
+  const missed = deck.filter((q, i) => !runs[0].answers[i]?.correct);
+  if (players === 1 && !reviewing) {
     try {
       const key = [
         "fz-studio-v1",
@@ -589,6 +622,13 @@ function finish() {
             " correct</h2>",
         )
         .join("") +
+      (players === 1 && missed.length && !(mode === "recall" && sweep)
+        ? btn(
+            "retry",
+            "Practise missed questions (" + missed.length + ")",
+            "retry",
+          )
+        : "") +
       '<div class="tabs">' +
       btn("again", "Play again", "primary") +
       btn("exit", "Change game") +
@@ -613,7 +653,9 @@ function finish() {
                 (r, j) =>
                   (players === 2 ? "P" + (j + 1) + " " : "") +
                   (r.answers[i]
-                    ? "+" + r.answers[i].points + " pts"
+                    ? r.answers[i].correct
+                      ? "Correct · +" + r.answers[i].points + " pts"
+                      : "Missed"
                     : "Unanswered"),
               )
               .join(" / ") +
@@ -628,6 +670,21 @@ root.onclick = (e) => {
   if (!button || !root.contains(button)) return;
   const [action, arg] = button.dataset.act.split(":");
   switch (action) {
+    case "pause":
+      if (phase !== "question") return;
+      if (duration() && !timer()) return finish();
+      phase = "paused";
+      current().paused = Date.now();
+      $("#rest").showModal();
+      return;
+    case "retry":
+      if (phase !== "result" || players !== 1) return;
+      deck = deck.filter((q, i) => !runs[0].answers[i]?.correct);
+      if (!deck.length) return;
+      reviewing = true;
+      runs = [{ score: 0, streak: 0, answers: [] }];
+      player = 0;
+      return begin();
     case "choose":
       $("#picker").showModal();
       $("#find").focus();
@@ -660,11 +717,11 @@ root.onclick = (e) => {
       sweep = arg === "1";
       break;
     case "mode":
-      if (archival() !== ["spotlight", "clash"].includes(arg)) {
+      mode = arg;
+      if ((pack && !catalogue().includes(pack)) || !pool().length) {
         pack = null;
         sport = search = "";
       }
-      mode = arg;
       break;
     case "players":
       players = Number(arg) + 1;
@@ -677,6 +734,7 @@ root.onclick = (e) => {
       break;
     case "again":
     case "start":
+      reviewing = false;
       if (pack)
         try {
           const key = "fz-recent-packs",
@@ -688,13 +746,11 @@ root.onclick = (e) => {
             ),
           );
         } catch {}
-      deck = (archival() ? matchDeck : makeDeck)(selected(), mode, level).map(
-        (q) => ({
-          ...q,
-          target:
-            [100, 200, 300, 300][level] + 1 + Math.floor(Math.random() * 20),
-        }),
-      );
+      deck = studioDeck(selected(), mode, level).map((q) => ({
+        ...q,
+        target:
+          [100, 200, 300, 300][level] + 1 + Math.floor(Math.random() * 20),
+      }));
       if (mode === "recall" && sweep) {
         const p = deck[0].pack;
         deck = p.years.map((year) => ({
@@ -750,6 +806,7 @@ root.onclick = (e) => {
       ?.focus({ preventScroll: true });
 };
 lobby();
+if (location.hash === "#sources") $("#sources").open = true;
 for (const event of ["online", "offline"])
   window.addEventListener(event, () => {
     if (phase === "lobby") list();

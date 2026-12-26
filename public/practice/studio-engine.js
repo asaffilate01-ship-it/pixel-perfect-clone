@@ -60,7 +60,7 @@ export const packs = [
     wins,
     names,
     results,
-    search: clean([sport, title, tags, extra].join(" ")),
+    search: clean([sport, title, tags, extra, ...names].join(" ")),
   };
 });
 
@@ -163,17 +163,41 @@ export function accepts(q, input) {
 }
 
 import { records } from "./records.js";
-export const archives = records.map(([sport, title, rows], i) => ({
-  id: i + packs.length,
-  sport,
-  title,
-  rows,
-  years: rows.map((r) => r[0].slice(0, 4)),
-  search: clean(
-    [sport, title, sport === "Football" ? "soccer" : "batting runs"].join(" "),
-  ),
-  kind: sport === "Football" ? "90-minute score" : "First innings top scorer",
-}));
+import { players } from "./players.js";
+export const fixture = (r) =>
+  r[0].length === 4
+    ? r[2] + " " + r[0] + " · " + r[1]
+    : r[1] + " v " + r[2] + " · " + r[0];
+export const archives = [...records, ...players].map(
+  ([sport, title, rows], i) => ({
+    id: i + packs.length,
+    sport,
+    title,
+    rows,
+    years: rows.map((r) => r[0].slice(0, 4)),
+    search: clean(
+      [
+        sport,
+        title,
+        sport === "Football"
+          ? "soccer"
+          : sport === "Cricket"
+            ? "batting runs"
+            : sport === "American football"
+              ? "quarterback QB"
+              : "gold medals",
+        ...rows.flatMap((r) => [r[1], r[2], r[4]]),
+      ].join(" "),
+    ),
+    kind: title.startsWith("Olympics")
+      ? "Gold medallist"
+      : sport === "American football"
+        ? "Starting QB for the first team"
+        : sport === "Football"
+          ? "90-minute score"
+          : "First innings top scorer",
+  }),
+);
 export function matchDeck(pool, mode, level, random = Math.random) {
   const queues = shuffled(pool, random).map((pack) =>
     shuffled(pack.rows, random).map((row) => ({ pack, row })),
@@ -185,9 +209,22 @@ export function matchDeck(pool, mode, level, random = Math.random) {
       const { pack, row } = queue.pop(),
         football = pack.sport === "Football";
       const [date, home, away, stat, result] = row;
-      const fixture = (r) => r[1] + " v " + r[2] + " · " + r[0];
+      const gold = pack.kind === "Gold medallist",
+        qb = pack.sport === "American football";
       const detail = (r) =>
-        fixture(r) + " · " + r[4] + (football ? "" : " (" + r[3] + " runs)");
+        fixture(r) +
+        " · " +
+        r[4] +
+        (football
+          ? ""
+          : " (" +
+            r[3] +
+            (gold
+              ? " total medals at these Games"
+              : qb
+                ? " team points"
+                : " runs") +
+            ")");
       if (mode === "clash") {
         const rival = shuffled(
           pack.rows.filter((r) => r[3] !== stat),
@@ -197,9 +234,13 @@ export function matchDeck(pool, mode, level, random = Math.random) {
         const answer = fixture(stat > rival[3] ? row : rival);
         deck.push({
           pack,
-          prompt: football
-            ? "Which match had more goals in 90 minutes?"
-            : "Which first innings had the higher individual batting score?",
+          prompt: gold
+            ? "Whose gold medallist won more medals at those Games, including team events?"
+            : qb
+              ? "In which game did the first team listed score more points?"
+              : football
+                ? "Which match had more goals in 90 minutes?"
+                : "Which first innings had the higher individual batting score?",
           choices,
           answer,
           name: detail(row) + " / " + detail(rival),
@@ -220,19 +261,42 @@ export function matchDeck(pool, mode, level, random = Math.random) {
         );
         const prompt =
           fixture(row) +
-          (football
-            ? " · What was the score after 90 minutes, in this order?"
-            : " · Who top-scored for " + home + " in the first innings?");
+          (gold
+            ? " · Who won gold?"
+            : qb
+              ? " · Who started at quarterback for " + home + "?"
+              : football
+                ? " · What was the score after 90 minutes, in this order?"
+                : " · Who top-scored for " + home + " in the first innings?");
         deck.push({
           pack,
           prompt,
           choices,
           answer: result,
           name: detail(row),
-          year: football ? "Full time" : "First innings",
+          year: gold
+            ? "Gold"
+            : qb
+              ? "Starting QB"
+              : football
+                ? "Full time"
+                : "First innings",
         });
       }
     }
   }
   return deck;
+}
+
+export function studioDeck(pool, mode, level, random = Math.random) {
+  const history = pool.filter((p) => !p.rows);
+  const archive = pool.filter((p) => p.rows);
+  if (!history.length) return matchDeck(archive, mode, level, random);
+  if (!archive.length) return makeDeck(history, mode, level, random);
+  // Draw a balanced selection, filling any shortfall from the other list.
+  const a = makeDeck(history, mode, level, random),
+    b = matchDeck(archive, mode, level, random);
+  const n = Math.max(5, 10 - b.length);
+  const first = a.slice(0, n);
+  return shuffled([...first, ...b.slice(0, 10 - first.length)], random);
 }

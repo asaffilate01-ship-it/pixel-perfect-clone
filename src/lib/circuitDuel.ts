@@ -13,6 +13,9 @@ export const gameIds = [
 export type Game = (typeof gameIds)[number];
 export const studioGame = (g: Game) => !["final", "rare", "oche"].includes(g);
 export const archiveGame = (g: Game) => g === "spotlight" || g === "clash";
+export const acceptsPack = (game: Game, archive: boolean) =>
+  studioGame(game) &&
+  (game === "sprint" || game === "darts" || archiveGame(game) === archive);
 export type Pick =
   | string
   | number[]

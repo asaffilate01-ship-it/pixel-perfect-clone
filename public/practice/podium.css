@@ -16,7 +16,7 @@ body {
     radial-gradient(ellipse at 50% 0, #174b38, transparent 580px), #05150f;
   color: #f5fff9;
   font:
-    16px/1.4 Barlow,
+    16px/1.4
     system-ui,
     sans-serif;
 }
@@ -42,10 +42,10 @@ header {
 }
 header b,
 h1 {
-  font-family: "Bebas Neue", Impact, "Arial Narrow", sans-serif;
-  font-weight: 1000;
-  font-style: italic;
-  letter-spacing: -0.045em;
+  font-family: system-ui, sans-serif;
+  font-weight: 800;
+  font-style: normal;
+  letter-spacing: -0.01em;
 }
 header b {
   font-size: 22px;
@@ -147,7 +147,7 @@ small {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.09em;
-  font-size: 0.78rem;
+  font-size: 0.875rem;
 }
 nav {
   margin: 10px 0;
@@ -337,7 +337,7 @@ details p {
     font-size: 0.86rem;
   }
   .key {
-    font-size: 0.79rem;
+    font-size: 0.875rem;
     margin: 10px 0;
   }
   small {
@@ -390,3 +390,6 @@ details p {
 .studio-entry,.quiz-link{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:14px;padding:10px 14px;margin:12px 0;text-align:center;font-weight:800;text-decoration:none;background:#87f1bd;color:#08251d}
 button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #ffcc76;outline-offset:2px}
 @media (pointer:coarse){input,select{font-size:16px}button{touch-action:manipulation}}
+
+h1,h2,button { overflow-wrap: anywhere; }
+input,select { font-size: max(1rem,16px); }

@@ -1,6 +1,6 @@
 import { liveData } from "./liveData.server.ts";
 import { archiveStart } from "./studioLabels.ts";
-import type { Duel, Question } from "./circuitDuel.ts";
+import { acceptsPack, type Duel, type Question } from "./circuitDuel.ts";
 const pick = <T>(items: T[]) =>
   items[
     Math.floor(
@@ -19,11 +19,12 @@ const mix = <T>(items: T[]) => {
   return result;
 };
 export function drawStudio(r: Duel): Question {
-  const archival = r.game === "spotlight" || r.game === "clash";
   const available = liveData
     .map((_, i) => i)
     .filter(
-      (i) => i >= archiveStart === archival && (r.pack == null || r.pack === i),
+      (i) =>
+        acceptsPack(r.game, i >= archiveStart) &&
+        (r.pack == null || r.pack === i),
     );
   if (!available.length) throw Error("Choose a compatible competition");
   const id = pick(available);
@@ -43,19 +44,46 @@ export function drawStudio(r: Duel): Question {
     label = title + " · " + name + " · Which edition? (" + kind + ")";
     alternatives = rows.filter((row) => row[1] !== name).map((row) => row[0]);
   }
-  if (r.game === "spotlight" && kind !== "90-minute score")
-    detail = name + " · " + stat + " runs";
+  const gold = kind === "Gold medallist",
+    qb = kind.startsWith("Starting QB");
+  const unit = gold
+    ? " medals at those Games"
+    : qb
+      ? " points for the first team listed"
+      : kind === "90-minute score"
+        ? " goals"
+        : " runs";
+  if (id >= archiveStart && kind !== "90-minute score")
+    detail = name + " · " + stat + unit;
   if (r.game === "clash") {
     const other = pick(rows.filter((row) => row[2] !== stat));
     const goals = kind === "90-minute score";
     label =
       title +
-      (goals
-        ? " · More goals in 90 minutes?"
-        : " · Higher individual score in the first innings?");
+      (gold
+        ? " · Which event’s gold medallist won more medals at those Games, including team events?"
+        : qb
+          ? " · In which game did the first listed team score more points?"
+          : goals
+            ? " · More goals in 90 minutes?"
+            : " · Higher individual score in the first innings?");
     answer = stat > other[2] ? key : other[0];
     alternatives = [stat > other[2] ? other[0] : key];
-    detail = key + " (" + stat + ") / " + other[0] + " (" + other[2] + ")";
+    detail =
+      key +
+      " · " +
+      name +
+      " (" +
+      stat +
+      unit +
+      ") / " +
+      other[0] +
+      " · " +
+      other[1] +
+      " (" +
+      other[2] +
+      unit +
+      ")";
   }
   r.privateResult = { answer, detail };
   const choices =
