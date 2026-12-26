@@ -135,3 +135,16 @@ test("mixed practice includes historical and player facts with unique options", 
     }
   }
 });
+
+test("Reviewed EFL scores and totals survive data refreshes without moving existing IDs", () => {
+  for (const [id, home, away, total, result] of [
+    [133, "Stockport County", "Doncaster Rovers", 6, "4–2"],
+    [134, "Walsall FC", "Oldham Athletic", 3, "1–2"],
+  ]) {
+    const row = archives.find(p => p.id === id).rows.find(r => r[0] === "2025-12-29");
+    assert.deepEqual(row, ["2025-12-29", home, away, total, result]);
+    assert.ok(liveData[id][2].some(([key, score, n]) =>
+      key === fixture(row) && score === result && n === total));
+  }
+  assert.match(packLabels[149], /Premier League · 2019\/20/);
+});

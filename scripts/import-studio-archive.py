@@ -36,6 +36,11 @@ for key in ['football','wc']:
             if not isinstance(a,str) or not isinstance(b,str):continue
             title="FIFA men’s World Cup" if key=='wc' else re.sub(r' \d{4}(/\d+)?$','',obj['name']).replace(' | ',' · ')
             title={"Primera División de España":"Spain Primera División","Segunda División de España":"Spain Segunda División","Österr. Erste Liga":"Österr. 2. Liga"}.get(title,title)
+            # Reviewed corrections to the pinned feed. Evidence in docs/studio-sources.md.
+            score={
+                ("2025-12-29","Stockport County","Doncaster Rovers"):[4,2],
+                ("2025-12-29","Walsall FC","Oldham Athletic"):[1,2],
+            }.get((date,a,b),score)
             add('Football',title,[date,a,b,sum(score),str(score[0])+"–"+str(score[1])])
 
 codes={'tests':'Tests','odis':'ODI','t20s':'T20I','ipl':'IPL','psl':'PSL','cpl':'CPL','bbl':'Big Bash','wpl':'WPL','wbb':'Women’s Big Bash','cch':'County Championship','ssh':'Sheffield Shield','ntb':'T20 Blast','rlc':'One-Day Cup · England & Wales','odc':'One-Day Cup · Australia'}
@@ -70,6 +75,8 @@ for (sport,title),rows in sorted(groups.items()):
     n=min(len(ordered),48 if sport=='Cricket' else 20)
     picked=[ordered[round(i*(len(ordered)-1)/(n-1))] for i in range(n)]
     if len(set(m[4] for m in picked))<3:continue
+    # Rename after sorting to retain the existing room and practice IDs.
+    if title=="Russia 1. Division": title="Russia Premier League · 2019/20"
     data.append([sport,title,picked])
 print(len(data),sum(len(g[2]) for g in data))
 out=Path('public/practice/records.js')
