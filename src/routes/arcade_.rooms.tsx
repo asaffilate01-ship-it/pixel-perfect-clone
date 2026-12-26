@@ -27,12 +27,15 @@ import { useEntitlements } from "@/lib/entitlements";
 import { useQuizPrefs } from "@/lib/quizPrefs";
 import { parseRoomLaunch, roomReturnPath, type RoomLaunch, type RoomMode } from "@/lib/playerJourney";
 
-type Search = RoomLaunch & { code?: string; circuit?: "final"|"rare"|"oche" };
+import {gameIds,type Game} from "@/lib/circuitDuel";
+type Search = RoomLaunch & { code?: string; circuit?: Game; pack?:number };
+const studioSearch=(value:unknown)=>gameIds.find(id=>id===value);
 
 export const Route = createFileRoute("/arcade_/rooms")({
   validateSearch: (raw: Record<string, unknown>): Search => ({
     ...parseRoomLaunch(raw),
-    ...(raw["circuit"]==="final"||raw["circuit"]==="rare"||raw["circuit"]==="oche"?{circuit:raw["circuit"]}:{}),
+    ...(studioSearch(raw["circuit"])?{circuit:studioSearch(raw["circuit"])!}:{}),
+    ...(/^\d{1,3}$/.test(String(raw["pack"]))?{pack:Number(raw["pack"])}:{}),
     ...(typeof raw["code"] === "string" && raw["code"] ? { code: raw["code"].toUpperCase() } : {}),
   }),
   head: () => ({
@@ -74,8 +77,8 @@ const MODES = [
 ] as const;
 
 function RoomsPage(){
- const {circuit}=Route.useSearch();
- return circuit?<CircuitLive game={circuit}/>:<StandardRooms/>;
+ const {circuit,pack}=Route.useSearch();
+ return circuit?<CircuitLive game={circuit} initialPack={pack}/>:<StandardRooms/>;
 }
 function StandardRooms() {
   const navigate = useNavigate();
@@ -235,7 +238,7 @@ function StandardRooms() {
 
       <Link to="/arcade/rooms" search={{circuit:"final"}} className="panel mt-5 flex items-center gap-3 p-4 hover:border-primary">
         <img src="/practice/oche.svg" alt="" className="size-16"/>
-        <span className="flex-1"><strong className="block">Match Circuit · Live duels</strong><small>Final Call, Rare Honour and Oche Rush · Join with a Circuit code</small></span><ArrowRight aria-hidden/>
+        <span className="flex-1"><strong className="block">Match Circuit · Live duels</strong><small>Nine games · Join with a Circuit code or host your own duel</small></span><ArrowRight aria-hidden/>
       </Link>
       <nav className="fz-room-tabs" aria-label="Room options">
         <a href="#join-room"><ArrowRight aria-hidden/>Join by code</a>

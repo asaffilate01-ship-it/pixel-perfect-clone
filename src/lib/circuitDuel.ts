@@ -1,5 +1,18 @@
 import { bank } from "./circuitBank.ts";
-export type Game = "final" | "rare" | "oche";
+export const gameIds = [
+  "final",
+  "rare",
+  "oche",
+  "sprint",
+  "recall",
+  "rewind",
+  "darts",
+  "spotlight",
+  "clash",
+] as const;
+export type Game = (typeof gameIds)[number];
+export const studioGame = (g: Game) => !["final", "rare", "oche"].includes(g);
+export const archiveGame = (g: Game) => g === "spotlight" || g === "clash";
 export type Pick =
   | string
   | number[]
@@ -9,6 +22,12 @@ export const titles = {
   final: "Final Call",
   rare: "Rare Honour",
   oche: "Oche Rush",
+  sprint: "Flash Round",
+  recall: "Name Drop",
+  rewind: "Rewind",
+  darts: "Quiz Darts",
+  spotlight: "Spotlight",
+  clash: "Stat Clash",
 };
 export type Question = { label: string; choices: string[]; target?: number };
 type Round = { label: string; solution: string; points: number[] };
@@ -23,6 +42,9 @@ export type Duel = {
   version: number;
   history: Round[];
   quizDarts?: boolean;
+  pack?: number;
+  played?: string[];
+  privateResult?: { answer: string; detail: string };
   q: Question | null;
   pending: (number | null)[];
   attempts: number[];
@@ -69,7 +91,12 @@ function shuffled<T>(list: T[]) {
   }
   return a;
 }
-function question(r: Duel): Question {
+type Draw = (r: Duel) => Question;
+function question(r: Duel, draw?: Draw): Question {
+  if (studioGame(r.game)) {
+    if (!draw) throw Error("Studio bank unavailable");
+    return draw(r);
+  }
   const used = (s: string) => r.history.some((h) => h.label.startsWith(s));
   if (r.game === "oche") {
     const target = shuffled(targets).find(
@@ -192,7 +219,46 @@ export type Command = {
   turn?: number;
   pick?: Pick;
 };
-export function step(prev: Duel, u: string, cmd: Command, now: number): Duel {
+function gradeRoom(r: Duel, p: Pick) {
+  if (!studioGame(r.game)) return judge(r.q!, r.game, p);
+  if (!r.privateResult) throw Error("Question unavailable");
+  const { answer, detail } = r.privateResult;
+  if (p === null) return { points: 0, solution: detail };
+  const choice =
+    typeof p === "string" ? p : !Array.isArray(p) ? p.answer : null;
+  if (
+    typeof choice !== "string" ||
+    !choice.trim() ||
+    (r.game !== "recall" && !r.q!.choices.includes(choice))
+  )
+    throw Error("Invalid answer");
+  if (r.game === "darts") {
+    if (typeof p === "string" || Array.isArray(p) || p.darts.length !== 1)
+      throw Error("One dart required");
+    const hit = p.darts[0]!;
+    dartPoints(hit);
+    return {
+      points: choice === answer ? (hit === r.q!.target ? 100 : 50) : 0,
+      solution: detail,
+    };
+  }
+  if (typeof p !== "string") throw Error("Invalid pick");
+  const norm = (s: string) =>
+    s
+      .normalize("NFD")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+  const ok =
+    r.game === "recall" ? norm(choice) === norm(answer) : choice === answer;
+  return { points: ok ? 100 : 0, solution: detail };
+}
+export function step(
+  prev: Duel,
+  u: string,
+  cmd: Command,
+  now: number,
+  draw?: Draw,
+): Duel {
   const r = structuredClone(prev);
   if (
     cmd.op === "join" &&
@@ -203,7 +269,7 @@ export function step(prev: Duel, u: string, cmd: Command, now: number): Duel {
     r.guest = u;
     r.stage = "playing";
     r.deadline = now + 60000;
-    r.q = question(r);
+    r.q = question(r, draw);
     r.version++;
     return r;
   }
@@ -225,23 +291,24 @@ export function step(prev: Duel, u: string, cmd: Command, now: number): Duel {
     now < r.deadline &&
     r.pending[seat] === null
   ) {
-    r.pending[seat] = judge(r.q!, r.game, cmd.pick ?? null).points;
+    r.pending[seat] = gradeRoom(r, cmd.pick ?? null).points;
     if (cmd.pick != null) r.attempts[seat] = (r.attempts[seat] ?? 0) + 1;
     r.version++;
   }
   if (r.pending.every((x) => x !== null) || now >= r.deadline) {
     r.history.push({
       label: r.q!.label,
-      solution: judge(r.q!, r.game, null).solution,
+      solution: gradeRoom(r, null).solution,
       points: r.pending.map((p) => p ?? 0),
     });
+    delete r.privateResult;
     r.pending = [null, null];
     if (r.history.length === 3) {
       r.stage = "complete";
       r.finished = now;
       r.q = null;
     } else {
-      r.q = question(r);
+      r.q = question(r, draw);
       r.deadline = now + 60000;
     }
     r.version = prev.version + 1;

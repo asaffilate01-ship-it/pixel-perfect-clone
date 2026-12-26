@@ -1,10 +1,20 @@
-import { ArrowRight, Clock, History, Keyboard, Target } from "lucide-react";
+import {
+  ArrowRight,
+  Clock,
+  History,
+  Keyboard,
+  Target,
+  ChartColumn,
+  ScanSearch,
+} from "lucide-react";
 
 const games = [
   ["darts", "Quiz Darts", "Answer to earn a throw", Target],
   ["sprint", "Flash Round", "Race the clock", Clock],
   ["recall", "Name Drop", "Type from memory", Keyboard],
   ["rewind", "Rewind", "Find the year", History],
+  ["spotlight", "Spotlight", "Uncover match facts", ScanSearch],
+  ["clash", "Stat Clash", "Compare match stats", ChartColumn],
 ] as const;
 
 export function SportsStudio({
@@ -19,10 +29,10 @@ export function SportsStudio({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-3xl">Sports Studio</h2>
         <span className="text-sm text-muted-foreground">
-          100 packs · Solo or pass &amp; play · Free practice
+          162 packs · Solo, pass &amp; play or online
         </span>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3">
         {games.map(([id, title, caption, Icon]) => (
           <a
             key={id}
