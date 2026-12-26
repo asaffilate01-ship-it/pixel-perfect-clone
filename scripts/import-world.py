@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import yaml
 
 root=Path(sys.argv[1])
+more=Path(sys.argv[2])
 sources={}
 groups=defaultdict(dict)
 def source(name):
@@ -39,17 +40,18 @@ events=defaultdict(set)
 names={}
 with source('olympics.csv').open() as f:
     for r in csv.DictReader(f):
-        if r['year']<'1972' or r['medal']!='Gold':continue
+        if r['year']<'1924' or r['medal']!='Gold':continue
         sport=r['sport']
         event=r['event'].removeprefix(sport+' ')
         events[r['year'],sport,event,r['city']].add(r['noc'])
         names[r['noc']]=re.sub(r'-\d+$','',r['team'])
-names.update(USA='United States',GBR='Great Britain',FRG='West Germany',GDR='East Germany',EUN='Unified Team',URS='Soviet Union',KOR='South Korea',PRK='North Korea',TPE='Chinese Taipei')
+names.update(GRE='Greece',USA='United States',GBR='Great Britain',FRG='West Germany',GDR='East Germany',EUN='Unified Team',URS='Soviet Union',KOR='South Korea',PRK='North Korea',TPE='Chinese Taipei')
 for (year,sport,event,city),winners in events.items():
     if len(winners)!=1 or gold[year,sport,norm(event)]!=winners:continue
     noc=next(iter(winners))
     team=names[noc]
     sport={'Hockey':'Field hockey','Ice Hockey':'Ice hockey'}.get(sport,sport)
+    if year<'1972':continue
     add(sport,'Olympic nations · '+sport,'Gold delegation',[year,event,city,int(year),team,noc])
 
 # Cross-check the first scorer against both team totals, including own goals.
@@ -95,12 +97,14 @@ with ZipFile(source('f1.zip')) as z:
 # Only completed games. Reject inconsistent linescores or goal logs.
 original=json.loads(Path('public/practice/records.js').read_text().split('export const records = ')[1].rstrip(';\n'))
 prior={(r[0],r[4]) for sport,_,rows in original if sport=='Football' for r in rows}
-for path in sorted((root/'espn').glob('*.json')):
-    data=json.loads(source('espn/'+path.name).read_bytes())
+def ingest(folder,year):
+  for path in sorted((folder/'espn').glob('*.json')):
+    sources[('espn/' if year==2024 else '2025/espn/')+path.name]=hashlib.sha256(path.read_bytes()).hexdigest()
+    data=json.loads(path.read_bytes())
     if not data.get('events'):continue
     code=path.stem.split('-')[0]
-    sport={'soccer':'Football','baseball':'Baseball','basketball':'Basketball','football':'American football','hockey':'Ice hockey','rugby':'Rugby union'}[code]
-    title={'basketball-nba':'NBA','basketball-wnba':'WNBA','hockey-nhl':'NHL','baseball-mlb':'MLB','football-college-football':'NCAA football'}.get(path.stem,data['leagues'][0]['name'])
+    sport={'soccer':'Football','baseball':'Baseball','basketball':'Basketball','football':'American football','hockey':'Ice hockey','rugby':'Rugby union','lacrosse':'Lacrosse','softball':'Softball'}[code]
+    title={'basketball-nbl':'Australian NBL','football-nfl':'NFL','football-ufl':'UFL','basketball-nba':'NBA','basketball-wnba':'WNBA','hockey-nhl':'NHL','baseball-mlb':'MLB','football-college-football':'NCAA football'}.get(path.stem,data['leagues'][0]['name'])
     for e in data['events']:
         status=e['status']['type']
         if not status['completed'] or status['detail'] not in ('FT','Final','Final/OT','Final/2OT'):continue
@@ -126,18 +130,40 @@ for path in sorted((root/'espn').glob('*.json')):
             if not all(checked(t) for t in (a,b)):continue
             if x==y0:continue
             kind='Final score'
-        date=datetime.fromisoformat(e['date'].replace('Z','+00:00')).astimezone(ZoneInfo('UTC' if code in ('soccer','rugby') else 'America/New_York')).date().isoformat()
+        date=datetime.fromisoformat(e['date'].replace('Z','+00:00')).astimezone(ZoneInfo('UTC' if code in ('soccer','rugby') or path.stem=='basketball-nbl' else 'America/New_York')).date().isoformat()
         if code=='soccer' and (date,f'{x}–{y0}') in prior:continue
-        add(sport,title+' · 2024',kind,[date,home,away,x+y0,f'{x}–{y0}',e['id']])
+        if year==2025 and (not date.startswith('2025') or (date,home,away) in existing):continue
+        add(sport,title+' · '+str(year),kind,[date,home,away,x+y0,f'{x}–{y0}',e['id']])
 
+ingest(root,2024)
 packs=[]
-for (sport,title,kind),group in sorted(groups.items()):
+def sample_groups():
+  for (sport,title,kind),group in sorted(groups.items()):
     rows=sorted(r for r in group.values() if r)
     if len(rows)<10:continue
+    if kind=='Gold delegation':
+        rows=list({(r[1],r[2]):r for r in rows}.values())
+        rows.sort()
+        if len(rows)<10:continue
     n=min(24,len(rows))
     sample=[rows[round(i*(len(rows)-1)/(n-1))] for i in range(n)]
     if len({r[3] for r in sample})<2 or len({r[4] for r in sample})<3:continue
     packs.append([sport,title,sample,kind])
+sample_groups()
+assert len(packs)==160
+existing={tuple(r[:3]) for _,_,rows,_ in packs for r in rows}
+groups.clear()
+ingest(more,2025)
+# Split by era so that repeated host cities cannot reveal ambiguous pairs.
+for (year,sport,event,city),winners in events.items():
+    if len(winners)!=1 or gold[year,sport,norm(event)]!=winners:continue
+    if (year,event,city) in existing:continue
+    noc=next(iter(winners))
+    if noc in {'MIX','ZZX'} or (noc=='GER' and '1956'<=year<='1964'):continue
+    sport={'Hockey':'Field hockey','Ice Hockey':'Ice hockey'}.get(sport,sport)
+    era='1924–1968' if year<'1972' else '1972–1992' if year<'1994' else '1994–2016'
+    add(sport,'Olympic nations · '+sport+' · '+era,'Gold delegation',[year,event,city,int(year),names[noc],noc])
+sample_groups()
 print(len(packs),sum(len(p[2]) for p in packs),Counter(p[3] for p in packs))
 print(sorted({p[0] for p in packs}))
 Path('public/practice/world.js').write_text('// Sources and attribution in docs/studio-sources.md\nexport const world = [\n'+',\n'.join(json.dumps(p,ensure_ascii=False,separators=(',',':')) for p in packs)+'\n];\n')

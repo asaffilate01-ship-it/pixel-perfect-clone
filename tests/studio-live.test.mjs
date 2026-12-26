@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { step, project, newDuel, rewards } from "../src/lib/circuitDuel.ts";
@@ -16,11 +17,11 @@ import { packLabels } from "../src/lib/studioLabels.ts";
 process.env.FANZENO_CIRCUIT_SECRET = crypto.randomUUID();
 test("Offline and live sources agree, match questions always have a unique answer", () => {
   const all = [...packs, ...archives];
-  assert.equal(all.length, 362);
+  assert.equal(all.length, 454);
   assert.equal(liveData.length, all.length);
   assert.equal(
     archives.reduce((n, p) => n + p.rows.length, 0),
-    6359,
+    8472,
   );
   for (const p of all) {
     const [title, kind, rows] = liveData[p.id];
@@ -208,7 +209,7 @@ test("Full archive and title rotations give one correct offline and server answe
     resetDraw([pack], "sprint", seen);
     assert.equal(seen.size, 0);
   }
-  assert.equal(total, 7359);
+  assert.equal(total, 9472);
 });
 test("Every stat comparison excludes ties, scores correctly in both orders and never recycles the reversed pair", () => {
   let total = 0;
@@ -302,4 +303,31 @@ test("competition search separates acronyms and does not join unrelated words", 
   assert.deepEqual(matching("MLS"), ["MLS Cup", "MLS · 2024"]);
   assert.ok(matching("mahomes").includes("NFL · Super Bowl"));
   assert.deepEqual(matching("sao paulo"), matching("São Paulo"));
+});
+
+test("Olympic answers name delegations and remain distinct after hiding years", () => {
+  const questions = new Set();
+  const teams = new Map([["GRE", "Greece"]]);
+  for (const pack of archives.filter((p) => p.kind === "Gold delegation")) {
+    const labels = new Set();
+    for (const [year, event, city, stat, team, code] of pack.rows) {
+      assert.equal(Number(year), stat);
+      assert.equal(teams.get(code) ?? team, team);
+      teams.set(code, team);
+      const key = JSON.stringify([pack.sport, year, event]);
+      assert.ok(!questions.has(key), key);
+      questions.add(key);
+      const label = JSON.stringify([city, event]);
+      assert.ok(!labels.has(label), label);
+      labels.add(label);
+    }
+  }
+});
+
+test("World expansion preserves all 362 existing room and history mappings", () => {
+  const original = JSON.stringify(liveData.slice(0, 362));
+  assert.equal(
+    createHash("sha256").update(original).digest("hex"),
+    "e011b1152ade74af80c793e6ae7def70a21b49a5ff8be7fd2b53b6d2772e94db",
+  );
 });
