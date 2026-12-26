@@ -1,6 +1,9 @@
 import {
   packs,
   studioDeck,
+  identity,
+  remaining,
+  resetDraw,
   accepts,
   clean,
   archives,
@@ -19,7 +22,7 @@ const modes = {
   ],
   clash: [
     "Stat Clash",
-    "Compare goals, runs, points or medals.",
+    "Compare scores, drivers, goals and Olympic events.",
     "M4 21V9h5v12zM15 21V3h5v18z",
   ],
   darts: [
@@ -112,6 +115,31 @@ const pool = () =>
         .every((t) => p.search.includes(t)),
   );
 const selected = () => (pack ? [pack] : pool());
+const seenKey = "fz-studio-exposure-v1";
+let seen = new Set(),
+  size = 10;
+function loadSeen() {
+  try {
+    const a = JSON.parse(localStorage.getItem(seenKey) || "[]");
+    if (Array.isArray(a))
+      for (const id of a) if (typeof id === "string") seen.add(id);
+  } catch {}
+}
+function remember(items) {
+  if (reviewing) return;
+  const before = seen.size;
+  for (const q of items) if (q.id) seen.add(q.id);
+  if (before !== seen.size)
+    try {
+      localStorage.setItem(seenKey, JSON.stringify([...seen]));
+    } catch {}
+}
+const anyOrder = () => mode === "recall" && sweep;
+const available = (p) => remaining([p], mode, seen, Infinity);
+const exhausted = () => !remaining(selected(), mode, seen, 1);
+loadSeen();
+if (params.has("pack"))
+  pack = catalogue().find((p) => p.id === Number(params.get("pack"))) || null;
 const duration = () => (timed ? [120, 90, 60, 45][level] : 0);
 const render = (html) => {
   root.innerHTML = html;
@@ -151,12 +179,7 @@ function lobby() {
       catalogue().length +
       " packs · " +
       sports().length +
-      " categories · " +
-      (hybrid()
-        ? "All sports"
-        : archival()
-          ? "Match archive"
-          : "Sports history") +
+      " categories" +
       '</p></div><img alt="" src="./' +
       (mode === "darts"
         ? "oche"
@@ -185,7 +208,7 @@ function lobby() {
         )
         .join("") +
       "</div>" +
-      '<div class="layout"><section class="selection"><small>Competition</small><button class="pack-trigger" id="choose" data-act="choose" aria-haspopup="dialog"><span id="chosen"></span><b>Change ›</b></button><div id="recent"></div><p id="hint"></p>' +
+      '<div class="layout"><section class="selection"><small>Competition</small><button class="pack-trigger" id="choose" data-act="choose" aria-haspopup="dialog"><span id="chosen"></span><b>Change ›</b></button><div id="fresh" aria-live="polite"></div><div id="recent"></div><p id="hint"></p>' +
       '<dialog aria-labelledby="picktitle" id="picker"><div class="bar"><h2 id="picktitle">Find a pack</h2>' +
       btn("close", "Done") +
       '</div><div class="filters"><input type="search" aria-label="Find a competition" placeholder="Team, player or league" id="find"><select aria-label="Sport" id="sport"><option value="">All sports</option>' +
@@ -193,6 +216,26 @@ function lobby() {
         .map((s) => "<option>" + s + "</option>")
         .join("") +
       "</select></div>" +
+      '<div id="quick" aria-label="Quick sports">' +
+      sports()
+        .filter((s) =>
+          [
+            "Football",
+            "Cricket",
+            "Basketball",
+            "American football",
+            "Motor racing",
+            "Rugby union",
+            "Ice hockey",
+            "Tennis",
+          ].includes(s),
+        )
+        .map((s) => btn("sport:" + s, s))
+        .join("") +
+      "</div>" +
+      '<div class="pick-actions"><span id="found" role="status"></span>' +
+      btn("reset", "Clear filters") +
+      "</div>" +
       '<div id="list" aria-label="Competition packs"></div><p>Selected records. Edition or season end year for historical titles. Archive games use match start dates or Olympic years. Search matches whole packs.</p></dialog></section>' +
       '<section class="settings"><small>Match settings</small>' +
       (mode === "recall"
@@ -200,7 +243,12 @@ function lobby() {
         : "") +
       toggles("players", ["Solo", "Pass & play"], players - 1) +
       toggles("level", ["Easy", "Medium", "Hard", "Expert"], level) +
+      '<div class="pace">' +
       toggles("clock", ["Timed", "Untimed"], +!timed) +
+      (anyOrder()
+        ? ""
+        : toggles("size", ["5 Qs", "10 Qs"], size === 5 ? 0 : 1)) +
+      "</div>" +
       '<p id="rules"></p><button id="start" class="primary" data-act="start">Play ' +
       modes[mode][0] +
       ' →</button><a class="live" id="online">Online duel · Account XP ↗</a>' +
@@ -231,6 +279,12 @@ function lobby() {
 }
 function list() {
   const rows = pool();
+  for (const chip of document.querySelectorAll("#quick button"))
+    chip.setAttribute(
+      "aria-pressed",
+      String(chip.dataset.act === "sport:" + sport),
+    );
+  $("#found").textContent = rows.length + " packs";
   const oldScroll = $("#list").scrollTop;
   $("#list").innerHTML = rows.length
     ? [
@@ -238,7 +292,7 @@ function list() {
         ...rows.map((p) => [
           p,
           p.title,
-          p.sport + " · " + p.years[0] + "–" + p.years.at(-1),
+          p.sport + " · " + p.kind + " · " + available(p) + " new",
         ]),
       ]
         .map(
@@ -254,14 +308,22 @@ function list() {
             "</span></button>",
         )
         .join("")
-    : "<p>No packs found. Try a different sport.</p>" +
-      btn("reset", "Clear filters");
+    : "<p>No packs found. Try a different sport.</p>";
   $("#list").scrollTop = oldScroll;
   $("#chosen").textContent = pack?.title || sport || "Mixed draw";
-  const count = Math.min(
-    10,
-    selected().reduce((n, p) => n + p.years.length, 0),
-  );
+  const selectedPack = pack ?? (rows.length === 1 ? rows[0] : null);
+  const left = remaining(selected(), mode, seen, size);
+  const count = left || remaining(selected(), mode, new Set(), size);
+  $("#start").textContent = !count
+    ? "Choose a pack"
+    : (left ? "Play " : "Replay ") + modes[mode][0] + " →";
+  $("#fresh").textContent = !count
+    ? ""
+    : !left
+      ? "Completed · Replay starts a new cycle"
+      : selectedPack
+        ? available(selectedPack) + " unseen · on this device"
+        : "New questions first";
   $("#rules").textContent =
     count +
     " questions" +
@@ -272,7 +334,7 @@ function list() {
     (mode === "darts" ? " · Clock pauses to aim" : "");
   if (mode === "recall" && sweep && count)
     $("#rules").textContent =
-      "Name every " +
+      "Find each " +
       (pack?.kind.toLowerCase() || "answer") +
       " in one " +
       (pack ? "" : "random ") +
@@ -280,7 +342,6 @@ function list() {
       (duration() ? duration() + " seconds." : "No timer.");
   $("#start").disabled = !count;
   const link = $("#online");
-  const selectedPack = pack ?? (rows.length === 1 ? rows[0] : null);
   link.dataset.onlineHref =
     "/arcade/rooms?circuit=" +
     mode +
@@ -317,7 +378,7 @@ function list() {
       " · Two choices each";
   if (mode === "spotlight" && count)
     $("#hint").textContent =
-      "Find the score, batter, quarterback or gold medallist. A hint costs 5 points on a correct answer.";
+      "Identify a player, score, race winner or delegation. A hint costs 5 points on a correct answer.";
 }
 const current = () => runs[player];
 const question = () => deck[current().answers.length];
@@ -355,6 +416,7 @@ function freeRecall() {
   const p = deck[0].pack,
     r = current();
   phase = "question";
+  remember(deck);
   render(
     scorebar() +
       '<section class="round"><small>' +
@@ -364,7 +426,7 @@ function freeRecall() {
       "</h1><p>" +
       p.kind +
       " · Name all " +
-      p.names.length +
+      new Set(deck.map((q) => q.name)).size +
       " in any order. Each edition is worth 10 points.</p>" +
       '<form><input maxlength="100" aria-label="Your answer" autocomplete="off" placeholder="Type a name" required><button class="primary">Check name</button></form>' +
       '<div class="bar">' +
@@ -423,6 +485,7 @@ function freeRecall() {
 function ask() {
   const q = question();
   if (!q || (duration() && !timer())) return finish();
+  remember([q]);
   phase = "question";
   render(
     scorebar() +
@@ -577,12 +640,15 @@ function finish() {
     return;
   }
   phase = "result";
+  // The review reveals the full deck, including unanswered questions.
+  remember(deck);
   let best = reviewing ? "Practice review · Personal best unchanged" : "";
   const missed = deck.filter((q, i) => !runs[0].answers[i]?.correct);
   if (players === 1 && !reviewing) {
     try {
       const key = [
-        "fz-studio-v1",
+        "fz-studio-v2",
+        deck.length,
         mode,
         level,
         duration(),
@@ -635,7 +701,11 @@ function finish() {
           )
         : "") +
       '<div class="tabs">' +
-      btn("again", "Play again", "primary") +
+      btn(
+        "again",
+        exhausted() ? "Replay completed set" : "Next fresh round",
+        "primary",
+      ) +
       btn("exit", "Change game") +
       "</div></section>" +
       "<section><small>Answer review</small>" +
@@ -649,9 +719,9 @@ function finish() {
             " · " +
             q.pack.kind +
             "</span><b>" +
-            q.year +
-            " — " +
-            q.name +
+            (q.year === "Comparison"
+              ? "Answer · " + q.answer + "</b><span>" + q.name + "</span><b>"
+              : q.year + " — " + q.name) +
             "</b><span>" +
             runs
               .map(
@@ -709,6 +779,15 @@ root.onclick = (e) => {
       list();
       $("#picker").close();
       return;
+    case "sport":
+      sport = sport === arg ? "" : arg;
+      pack = null;
+      search = "";
+      $("#find").value = "";
+      $("#sport").value = sport;
+      $("#list").scrollTop = 0;
+      list();
+      return;
     case "reset":
       sport = search = "";
       pack = null;
@@ -734,6 +813,9 @@ root.onclick = (e) => {
     case "level":
       level = Number(arg);
       break;
+    case "size":
+      size = arg === "0" ? 5 : 10;
+      break;
     case "clock":
       timed = arg === "0";
       break;
@@ -751,19 +833,33 @@ root.onclick = (e) => {
             ),
           );
         } catch {}
-      deck = studioDeck(selected(), mode, level).map((q) => ({
-        ...q,
-        target:
-          [100, 200, 300, 300][level] + 1 + Math.floor(Math.random() * 20),
-      }));
+      const alreadyComplete = exhausted();
+      loadSeen();
+      if (exhausted()) {
+        if (!alreadyComplete) {
+          lobby();
+          return;
+        }
+        resetDraw(selected(), mode, seen);
+      }
+      deck = studioDeck(selected(), mode, level, Math.random, seen)
+        .slice(0, size)
+        .map((q) => ({
+          ...q,
+          target:
+            [100, 200, 300, 300][level] + 1 + Math.floor(Math.random() * 20),
+        }));
       if (mode === "recall" && sweep) {
         const p = deck[0].pack;
-        deck = p.years.map((year) => ({
-          pack: p,
-          year,
-          name: p.results[year],
-          answer: p.results[year],
-        }));
+        deck = p.years
+          .filter((y) => !seen.has(identity(p, mode, y)))
+          .map((year) => ({
+            id: identity(p, mode, year),
+            pack: p,
+            year,
+            name: p.results[year],
+            answer: p.results[year],
+          }));
       }
       runs = Array.from({ length: players }, () => ({
         score: 0,
@@ -810,6 +906,20 @@ root.onclick = (e) => {
       .querySelector('[data-act="' + button.dataset.act + '"]')
       ?.focus({ preventScroll: true });
 };
+document.addEventListener("keydown", (event) => {
+  if (
+    phase !== "question" ||
+    event.repeat ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.metaKey ||
+    event.target.closest("input,select,textarea")
+  )
+    return;
+  if (event.key.toLowerCase() === "p") $('[data-act="pause"]')?.click();
+  if (/^[1-5]$/.test(event.key))
+    $('[data-act="pick:' + (Number(event.key) - 1) + '"]')?.click();
+});
 lobby();
 if (location.hash === "#sources") $("#sources").open = true;
 for (const event of ["online", "offline"])

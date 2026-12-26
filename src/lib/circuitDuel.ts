@@ -47,6 +47,7 @@ export type Duel = {
   quizDarts?: boolean;
   pack?: number;
   played?: string[];
+  upcoming?: string[];
   privateResult?: { answer: string; detail: string };
   q: Question | null;
   pending: (number | null)[];

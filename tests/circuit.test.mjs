@@ -111,3 +111,21 @@ test("every target has a legal double-out route, including 170, bull and bust bo
   assert.equal(visit(170, [120, 120, 120]).status, "Out of darts");
   assert.equal(route(169), undefined);
 });
+
+test("fresh circuit games avoid earlier rounds and keep challenge seeds portable", async () => {
+  const { freshDraw, draw } = await import(
+    "../public/practice/circuit-engine.js"
+  );
+  for (const game of [0, 1, 2]) {
+    const conf = { game, level: 1, category: -1, players: 1 };
+    let seed = 0;
+    const first = freshDraw(conf, [], () => ++seed);
+    seed = 0;
+    const second = freshDraw(conf, first.keys, () => ++seed);
+    assert.ok(second.keys.every((k) => !first.keys.includes(k)));
+    assert.deepEqual(
+      second.deck,
+      draw({ ...conf, seed: second.seed, goal: 200 }),
+    );
+  }
+});

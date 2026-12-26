@@ -71,6 +71,9 @@ for key,title in codes.items():
 data=[]
 for (sport,title),rows in sorted(groups.items()):
     ordered=sorted(rows.values())
+    # The 2019/20 top flight was also filed as 1. Division in this archive.
+    if title=="Russia Premier League":
+        ordered=[r for r in ordered if not "2019-07"<=r[0]<"2020-08"]
     if len(ordered)<10:continue
     n=min(len(ordered),48 if sport=='Cricket' else 20)
     picked=[ordered[round(i*(len(ordered)-1)/(n-1))] for i in range(n)]

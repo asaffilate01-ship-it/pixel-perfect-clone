@@ -78,10 +78,18 @@ export function shuffled(list, random = Math.random) {
   }
   return copy;
 }
-export function makeDeck(pool, mode, level, random = Math.random) {
+export function makeDeck(
+  pool,
+  mode,
+  level,
+  random = Math.random,
+  seen = new Set(),
+) {
   // Take one edition from each pack before repeating a competition.
   const queues = shuffled(pool, random).map((pack) =>
-    shuffled(pack.years, random).map((year) => ({ pack, year })),
+    shuffled(pack.years, random)
+      .filter((year) => !seen.has(identity(pack, mode, year)))
+      .map((year) => ({ pack, year })),
   );
   const deck = [];
   while (deck.length < 10 && queues.some((q) => q.length)) {
@@ -103,13 +111,28 @@ export function makeDeck(pool, mode, level, random = Math.random) {
           name +
           " the " +
           pack.kind.toLowerCase() +
+          (pack.wins[name].length > 1
+            ? " (result " +
+              (pack.wins[name].indexOf(year) + 1) +
+              " of " +
+              pack.wins[name].length +
+              " for this name in the pack)"
+            : "") +
           "?"
         : pack.kind === "Host city"
           ? "Which city hosted the " + year + " edition?"
           : pack.kind === "Holder after series"
             ? "Who held the Ashes after the series ending in " + year + "?"
             : "Who won the " + year + " edition?";
-      deck.push({ pack, year, name, answer, choices, prompt });
+      deck.push({
+        pack,
+        year,
+        name,
+        answer,
+        choices,
+        prompt,
+        id: identity(pack, mode, year),
+      });
     }
   }
   return deck;
@@ -164,12 +187,69 @@ export function accepts(q, input) {
 
 import { records } from "./records.js";
 import { players } from "./players.js";
+import { world } from "./world.js";
+// Prompt, comparison, stat units, lower wins, optional date convention.
+export const formats = {
+  "90-minute score": [
+    "What was the score after 90 minutes in this order?",
+    "Which match had more goals in 90 minutes?",
+    " goals",
+    false,
+  ],
+  "First innings top scorer": [
+    "Who top-scored in the first innings for the first team listed?",
+    "Which first innings had the higher individual batting score?",
+    " runs",
+    false,
+  ],
+  "Starting QB for the first team": [
+    "Who started at quarterback for the first team listed?",
+    "Which first-listed team scored more points?",
+    " team points",
+    false,
+  ],
+  "Gold medallist": [
+    "Who won gold?",
+    "Which event’s gold medallist won more medals at those Games, including team events?",
+    " medals at those Games",
+    false,
+  ],
+  "Race winner": [
+    "Who won this Grand Prix?",
+    "Which race winner started further back on the grid?",
+    " on the grid",
+    false,
+  ],
+  "Opening goalscorer": [
+    "Who scored the opening goal?",
+    "Which match had the earlier opening goal?",
+    "′ opening goal",
+    true,
+  ],
+  "Final score": [
+    "What was the final score in this order, including any overtime?",
+    "Which game had the higher combined score?",
+    " combined",
+    false,
+  ],
+  "Gold delegation": [
+    "Which delegation won gold?",
+    "Which Olympic event took place earlier?",
+    " edition",
+    true,
+  ],
+};
+export const displayFixture = (kind, key) =>
+  kind === "Gold delegation" ? key.replace(/ \d{4} · /, " · ") : key;
+
 export const fixture = (r) =>
-  r[0].length === 4
-    ? r[2] + " " + r[0] + " · " + r[1]
-    : r[1] + " v " + r[2] + " · " + r[0];
-export const archives = [...records, ...players].map(
-  ([sport, title, rows], i) => ({
+  r[1].endsWith(" Grand Prix")
+    ? r[1] + " · " + r[2] + " · " + r[0]
+    : r[0].length === 4
+      ? r[2] + " " + r[0] + " · " + r[1]
+      : r[1] + " v " + r[2] + " · " + r[0];
+export const archives = [...records, ...players, ...world].map(
+  ([sport, title, rows, format], i) => ({
     id: i + packs.length,
     sport,
     title,
@@ -179,124 +259,165 @@ export const archives = [...records, ...players].map(
       [
         sport,
         title,
-        sport === "Football"
-          ? "soccer"
-          : sport === "Cricket"
-            ? "batting runs"
-            : sport === "American football"
-              ? "quarterback QB"
-              : "gold medals",
+        format || "",
+        format === "Race winner"
+          ? "motorsport formula one formula 1"
+          : format === "Gold delegation"
+            ? "olympics gold team"
+            : sport === "Football"
+              ? "soccer"
+              : sport === "Cricket"
+                ? "batting runs"
+                : sport === "American football"
+                  ? "quarterback QB"
+                  : "gold medals",
         ...rows.flatMap((r) => [r[1], r[2], r[4]]),
       ].join(" "),
     ),
-    kind: title.startsWith("Olympics")
-      ? "Gold medallist"
-      : sport === "American football"
-        ? "Starting QB for the first team"
-        : sport === "Football"
-          ? "90-minute score"
-          : "First innings top scorer",
+    kind:
+      format ||
+      (title.startsWith("Olympics")
+        ? "Gold medallist"
+        : sport === "American football"
+          ? "Starting QB for the first team"
+          : sport === "Football"
+            ? "90-minute score"
+            : "First innings top scorer"),
   }),
 );
-export function matchDeck(pool, mode, level, random = Math.random) {
-  const queues = shuffled(pool, random).map((pack) =>
-    shuffled(pack.rows, random).map((row) => ({ pack, row })),
-  );
+// All forward modes share exposure history. Pair order never changes identity.
+export function identity(pack, mode, key, other) {
+  if (mode === "clash")
+    return pack.id + ":c:" + Math.min(key, other) + "-" + Math.max(key, other);
+  return pack.id + ":" + (mode === "rewind" ? "r:" : "q:") + key;
+}
+function options(pack, mode, seen, limit = Infinity) {
+  const out = [];
+  if (mode === "clash") {
+    for (let i = 0; i < pack.rows.length; i++) {
+      for (let j = i + 1; j < pack.rows.length; j++) {
+        if (pack.rows[i][3] === pack.rows[j][3]) continue;
+        const id = identity(pack, mode, i, j);
+        if (!seen.has(id)) out.push({ i, j, id });
+        if (out.length >= limit) return out;
+      }
+    }
+  } else {
+    for (let i = 0; i < pack.years.length; i++) {
+      const id = identity(pack, mode, pack.rows ? i : pack.years[i]);
+      if (!seen.has(id)) out.push({ i, id });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+export function remaining(pool, mode, seen, max = 10) {
+  let n = 0;
+  for (const pack of pool) {
+    n += options(pack, mode, seen, max - n).length;
+    if (n >= max) break;
+  }
+  return n;
+}
+export function resetDraw(pool, mode, seen) {
+  for (const pack of pool)
+    for (const item of options(pack, mode, new Set())) seen.delete(item.id);
+}
+export function matchDeck(
+  pool,
+  mode,
+  level,
+  random = Math.random,
+  seen = new Set(),
+) {
   const deck = [];
-  while (deck.length < 10 && queues.some((q) => q.length)) {
+  const queues = shuffled(pool, random).map((pack) => ({
+    pack,
+    items: null,
+    used: new Set(),
+  }));
+  while (deck.length < 10) {
+    const start = deck.length;
     for (const queue of queues) {
-      if (!queue.length || deck.length >= 10) continue;
-      const { pack, row } = queue.pop(),
-        football = pack.sport === "Football";
-      const [date, home, away, stat, result] = row;
-      const gold = pack.kind === "Gold medallist",
-        qb = pack.sport === "American football";
+      const { pack, used } = queue;
+      queue.items ??= shuffled(options(pack, mode, seen), random);
+      if (!queue.items.length) continue;
+      // Prefer comparisons with two new fixtures whenever possible.
+      const index =
+        mode === "clash"
+          ? queue.items.findIndex((p) => !used.has(p.i) && !used.has(p.j))
+          : -1;
+      const { i, j, id } = queue.items.splice(index, 1)[0];
+      used.add(i);
+      used.add(j);
+      const row = pack.rows[i],
+        kind = pack.kind;
+      const [prompt, compare, unit, lower] = formats[kind];
+      const label = (r) => displayFixture(kind, fixture(r));
       const detail = (r) =>
         fixture(r) +
         " · " +
         r[4] +
-        (football
+        (["90-minute score", "Final score", "Gold delegation"].includes(kind)
           ? ""
-          : " (" +
-            r[3] +
-            (gold
-              ? " total medals at these Games"
-              : qb
-                ? " team points"
-                : " runs") +
-            ")");
+          : " (" + r[3] + unit + ")");
       if (mode === "clash") {
-        const rival = shuffled(
-          pack.rows.filter((r) => r[3] !== stat),
-          random,
-        )[0];
-        const choices = shuffled([fixture(row), fixture(rival)], random);
-        const answer = fixture(stat > rival[3] ? row : rival);
+        const rival = pack.rows[j];
+        const winner = row[3] < rival[3] === lower ? row : rival;
         deck.push({
+          id,
           pack,
-          prompt: gold
-            ? "Which event’s gold medallist won more medals at those Games, including team events?"
-            : qb
-              ? "In which game did the first team listed score more points?"
-              : football
-                ? "Which match had more goals in 90 minutes?"
-                : "Which first innings had the higher individual batting score?",
-          choices,
-          answer,
+          prompt: compare,
+          choices: shuffled([label(row), label(rival)], random),
+          answer: label(winner),
           name: detail(row) + " / " + detail(rival),
           year: "Comparison",
         });
       } else {
-        const choices = shuffled(
-          [
-            result,
-            ...shuffled(
-              [...new Set(pack.rows.map((r) => r[4]))].filter(
-                (v) => v !== result,
-              ),
-              random,
-            ).slice(0, level + 1),
-          ],
-          random,
+        const answer = row[4];
+        const alternatives = [...new Set(pack.rows.map((r) => r[4]))].filter(
+          (v) => v !== answer,
         );
-        const prompt =
-          fixture(row) +
-          (gold
-            ? " · Who won gold?"
-            : qb
-              ? " · Who started at quarterback for " + home + "?"
-              : football
-                ? " · What was the score after 90 minutes, in this order?"
-                : " · Who top-scored for " + home + " in the first innings?");
         deck.push({
+          id,
           pack,
-          prompt,
-          choices,
-          answer: result,
+          prompt: fixture(row) + " · " + prompt,
+          choices: shuffled(
+            [answer, ...shuffled(alternatives, random).slice(0, level + 1)],
+            random,
+          ),
+          answer,
           name: detail(row),
-          year: gold
-            ? "Gold"
-            : qb
-              ? "Starting QB"
-              : football
-                ? "Full time"
-                : "First innings",
+          year: kind,
         });
       }
+      if (deck.length === 10) break;
     }
+    if (deck.length === start) break;
   }
   return deck;
 }
-
-export function studioDeck(pool, mode, level, random = Math.random) {
-  const history = pool.filter((p) => !p.rows);
-  const archive = pool.filter((p) => p.rows);
-  if (!history.length) return matchDeck(archive, mode, level, random);
-  if (!archive.length) return makeDeck(history, mode, level, random);
-  // Draw a balanced selection, filling any shortfall from the other list.
-  const a = makeDeck(history, mode, level, random),
-    b = matchDeck(archive, mode, level, random);
-  const n = Math.max(5, 10 - b.length);
-  const first = a.slice(0, n);
+export function studioDeck(
+  pool,
+  mode,
+  level,
+  random = Math.random,
+  seen = new Set(),
+) {
+  const a = makeDeck(
+    pool.filter((p) => !p.rows),
+    mode,
+    level,
+    random,
+    seen,
+  );
+  const b = matchDeck(
+    pool.filter((p) => p.rows),
+    mode,
+    level,
+    random,
+    seen,
+  );
+  const first = a.slice(0, Math.max(5, 10 - b.length));
   return shuffled([...first, ...b.slice(0, 10 - first.length)], random);
 }

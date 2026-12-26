@@ -1,6 +1,11 @@
 // Server data is derived from the identical offline packs. Rebuild when sources change.
 import { writeFileSync } from "node:fs";
-import { packs, archives, fixture } from "../public/practice/studio-engine.js";
+import {
+  packs,
+  archives,
+  fixture,
+  formats,
+} from "../public/practice/studio-engine.js";
 const data = [...packs, ...archives].map((p) => [
   p.sport + " · " + p.title,
   p.kind,
@@ -22,6 +27,9 @@ writeFileSync(
 writeFileSync(
   "src/lib/liveData.server.ts",
   header +
+    "export const formats: Record<string,[string,string,string,boolean]> = " +
+    JSON.stringify(formats) +
+    ";\n" +
     "export const liveData: [string,string,[string,string,number][]][] = [\n" +
     data.map((p) => JSON.stringify(p)).join(",\n") +
     "\n];\n",
