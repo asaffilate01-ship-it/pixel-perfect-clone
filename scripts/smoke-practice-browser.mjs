@@ -10,7 +10,7 @@ import {join,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 const root=resolve(process.argv[2]??".output/public","practice");
 const chrome=process.env.CHROME_BIN??"google-chrome";
-const files=new Set(["studio.html","studio.css","studio-engine.js","studio.js","seasons.js","circuit.html","circuit.js","circuit-engine.js","honours.js","board.js","circuit.css","final.svg","rare.svg","oche.svg","index.html","training.html","practice.css","practice.js","kit-pairs.js","offline.js","training.js","drills.js","sw.js","podium.html","podium.js","podium-engine.js","podium.css","podium.svg"]);
+const files=new Set(["records.js","studio.html","studio.css","studio-engine.js","studio.js","seasons.js","circuit.html","circuit.js","circuit-engine.js","honours.js","board.js","circuit.css","final.svg","rare.svg","oche.svg","index.html","training.html","practice.css","practice.js","kit-pairs.js","offline.js","training.js","drills.js","sw.js","podium.html","podium.js","podium-engine.js","podium.css","podium.svg"]);
 const profile=await mkdtemp(join(tmpdir(),"fanzeno-browser-"));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let networkEnabled=true,server,child,socket,seq=0;

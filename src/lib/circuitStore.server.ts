@@ -23,7 +23,8 @@ export const mode = "match-circuit-v1";
 // inserts must never count as matches. Bind every sealed snapshot to its row.
 function key() {
   const secret =
-    process.env["FANZENO_CIRCUIT_SECRET"] || process.env["SUPABASE_SERVICE_ROLE_KEY"];
+    process.env["FANZENO_CIRCUIT_SECRET"] ||
+    process.env["SUPABASE_SERVICE_ROLE_KEY"];
   if (!secret) throw Error("Circuit unavailable");
   return Buffer.from(hkdfSync("sha256", secret, "fanzeno", "circuit-v1", 32));
 }
@@ -91,8 +92,12 @@ export function open(row: ReturnType<typeof seal> | Row): Duel | null {
     return null;
   }
 }
+import { drawStudio } from "./studioRounds.server.ts";
+import { studioGame, archiveGame } from "./circuitDuel.ts";
+import { packLabels, archiveStart } from "./studioLabels.ts";
 export type Request =
-  { op: "profile" | "create"; game?: Game } | (Command & { code: string });
+  | { op: "profile" | "create"; game?: Game; pack?: number | undefined }
+  | (Command & { code: string });
 export async function perform(
   db: Client,
   u: string,
@@ -113,7 +118,9 @@ export async function perform(
       if (error || !data) throw Error("Could not load your matches");
       for (const row of data) {
         const r = open(row);
-        if (r && (r.host === u || r.guest === u)) all.push(r);
+        if (!r || (r.host !== u && r.guest !== u))
+          throw Error("Match history unavailable");
+        all.push(r);
       }
       if (data.length < 100) return all;
     }
@@ -146,6 +153,16 @@ export async function perform(
     if (error || count === null || count >= 15)
       throw Error("Room limit reached or service unavailable");
     const r = newDuel(u, input.game!, Date.now());
+    if (input.pack !== undefined) {
+      if (
+        !studioGame(r.game) ||
+        !Number.isInteger(input.pack) ||
+        !packLabels[input.pack] ||
+        input.pack >= archiveStart !== archiveGame(r.game)
+      )
+        throw Error("Invalid pack");
+      r.pack = input.pack;
+    }
     const saved = await db.from("arcade_rooms").insert(seal(r));
     if (saved.error) throw Error("Could not create a Circuit room");
     return reply(r);
@@ -161,7 +178,7 @@ export async function perform(
     if (error || !data) throw Error("Room unavailable");
     const prior = open(data);
     if (!prior) throw Error("Room unavailable");
-    const r = step(prior, u, input, Date.now());
+    const r = step(prior, u, input, Date.now(), drawStudio);
     if (prior.version === r.version) return reply(r);
     const { settings, status, version, round_no, turn_ends_at } = seal(r);
     const changed = await db

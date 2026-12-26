@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { gameIds } from "./circuitDuel";
 import type { Reply } from "./circuitDuel";
 const code = z.string().regex(/^C[A-F0-9]{8}$/);
 const request = z.discriminatedUnion("op", [
@@ -8,7 +9,8 @@ const request = z.discriminatedUnion("op", [
   z
     .object({
       op: z.literal("create"),
-      game: z.enum(["final", "rare", "oche"]),
+      game: z.enum(gameIds),
+      pack: z.number().int().nonnegative().optional(),
     })
     .strict(),
   z.object({ op: z.literal("join"), code }).strict(),
@@ -20,12 +22,14 @@ const request = z.discriminatedUnion("op", [
       code,
       turn: z.number().int().min(1).max(3),
       pick: z.union([
-        z.string().max(100),
+        z.string().max(200),
         z.array(z.number().int()).min(1).max(3),
-        z.object({
-          answer: z.string().min(1).max(100),
-          darts: z.array(z.number().int()).min(1).max(3),
-        }).strict(),
+        z
+          .object({
+            answer: z.string().min(1).max(100),
+            darts: z.array(z.number().int()).min(1).max(3),
+          })
+          .strict(),
         z.null(),
       ]),
     })
@@ -35,8 +39,9 @@ export const circuitAction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((value: unknown) => request.parse(value))
   .handler(async ({ context, data }): Promise<Reply> => {
-    const { supabaseAdmin } =
-      await import("@/integrations/supabase/client.server");
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
     const { perform } = await import("./circuitStore.server");
     return perform(
       supabaseAdmin,

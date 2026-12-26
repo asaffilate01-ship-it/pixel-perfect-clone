@@ -1,3 +1,4 @@
+import { packLabels, archiveStart } from "@/lib/studioLabels";
 import { useState, useEffect, useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { Copy, ArrowLeft, Radio, Trophy } from "lucide-react";
@@ -5,6 +6,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { circuitAction } from "@/lib/circuit.functions";
 import {
   dartPoints,
+  studioGame,
+  archiveGame,
   titles,
   type Game,
   type Reply,
@@ -12,7 +15,32 @@ import {
 } from "@/lib/circuitDuel";
 import type { Request } from "@/lib/circuitStore.server";
 
-export function CircuitLive({ game }: { game: Game }) {
+const instructions: Record<Game, string> = {
+  final: "Pick the champion for the year shown.",
+  rare: "Find a champion with the fewest titles.",
+  oche: "Pick a winner, then finish on a double or inner bull.",
+  sprint: "Match the edition to its champion, medal winner or host.",
+  recall: "Type the full name. Accents and punctuation are optional.",
+  rewind: "Match the name to one of the listed years.",
+  darts:
+    "Choose an answer for 50 points. Hit the called bed for another 50 with a correct answer.",
+  spotlight: "Find the score in team order or the first innings top scorer.",
+  clash: "Choose the match with the higher statistic.",
+};
+export function CircuitLive({
+  game,
+  initialPack,
+}: {
+  game: Game;
+  initialPack?: number | undefined;
+}) {
+  const pack =
+    initialPack !== undefined &&
+    studioGame(game) &&
+    packLabels[initialPack] &&
+    initialPack >= archiveStart === archiveGame(game)
+      ? initialPack
+      : -1;
   const { user, loading } = useAuth();
   if (loading) return <p role="status">Checking your account…</p>;
   if (!user)
@@ -25,33 +53,49 @@ export function CircuitLive({ game }: { game: Game }) {
         <Link
           className="duel-btn"
           to="/auth"
-          search={{ next: "/arcade/rooms?circuit=" + game }}
+          search={{
+            next:
+              "/arcade/rooms?circuit=" +
+              game +
+              (pack >= 0 ? "&pack=" + pack : ""),
+          }}
         >
           Sign in to play
         </Link>{" "}
-        <a className="duel-btn" href={"/practice/circuit.html?game=" + game}>
+        <a
+          className="duel-btn"
+          href={
+            studioGame(game)
+              ? "/practice/studio.html?mode=" + game
+              : "/practice/circuit.html?game=" + game
+          }
+        >
           Free practice
         </a>
       </div>
     );
-  return <DuelPanel key={user.id + game} initial={game} />;
+  return (
+    <DuelPanel key={user.id + game + pack} initial={game} initialPack={pack} />
+  );
 }
 function Darts({
   submit,
   disabled,
   target,
   choices,
+  single,
 }: {
   submit: (p: Pick) => void;
   disabled: boolean;
   target: number;
   choices: string[];
+  single: boolean;
 }) {
   const [answer, setAnswer] = useState("");
   const [marks, setMarks] = useState<number[]>([]);
   const [ring, setRing] = useState(1);
   const left = target - marks.reduce((s, n) => s + dartPoints(n), 0);
-  const ready = left <= 1 || marks.length === 3;
+  const ready = single ? marks.length === 1 : left <= 1 || marks.length === 3;
   const [svg, setSvg] = useState("");
   useEffect(() => {
     let live = true;
@@ -74,7 +118,9 @@ function Darts({
     <>
       {choices.length > 0 && (
         <fieldset disabled={disabled} className="mb-4">
-          <legend className="mb-2 font-semibold">Who won this edition?</legend>
+          <legend className="mb-2 font-semibold">
+            {single ? "Pick your answer" : "Who won this edition?"}
+          </legend>
           <div className="grid grid-cols-2 gap-2">
             {choices.map((n) => (
               <button
@@ -92,7 +138,12 @@ function Darts({
       {(!choices.length || answer) && (
         <>
           <h3 className="mb-2 text-xl">
-            Check out {target} · Double or inner bull
+            {single
+              ? "Aim for " +
+                ["", "single", "double", "treble"][Math.floor(target / 100)] +
+                " " +
+                (target % 100)
+              : "Check out " + target + " · Double or inner bull"}
           </h3>
           <div className="grid items-center gap-3 sm:grid-cols-2">
             {svg && (
@@ -115,13 +166,17 @@ function Darts({
                   )
                   .join(" · ") || "Choose your darts"}{" "}
                 ·{" "}
-                {left < 0 ||
-                left === 1 ||
-                (left === 0 &&
-                  marks.at(-1) !== 50 &&
-                  Math.floor(marks.at(-1)! / 100) !== 2)
-                  ? "Bust"
-                  : left + " left"}
+                {single
+                  ? ready
+                    ? "Ready"
+                    : "One dart"
+                  : left < 0 ||
+                      left === 1 ||
+                      (left === 0 &&
+                        marks.at(-1) !== 50 &&
+                        Math.floor(marks.at(-1)! / 100) !== 2)
+                    ? "Bust"
+                    : left + " left"}
               </div>
               <fieldset disabled={disabled || ready}>
                 <div className="grid grid-cols-3 gap-1">
@@ -167,7 +222,14 @@ function Darts({
     </>
   );
 }
-export function DuelPanel({ initial }: { initial: Game }) {
+export function DuelPanel({
+  initial,
+  initialPack = -1,
+}: {
+  initial: Game;
+  initialPack?: number;
+}) {
+  const [pack, setPack] = useState(initialPack);
   const [game, setGame] = useState(initial),
     [code, setCode] = useState(""),
     [data, setData] = useState<Reply | null>(null),
@@ -264,7 +326,17 @@ export function DuelPanel({ initial }: { initial: Game }) {
           </div>
           <img
             className="h-20 w-1/3 object-contain"
-            src={"/practice/" + selected + ".svg"}
+            src={
+              "/practice/" +
+              (studioGame(selected)
+                ? selected === "darts"
+                  ? "oche"
+                  : archiveGame(selected)
+                    ? "podium"
+                    : "final"
+                : selected) +
+              ".svg"
+            }
             alt=""
           />
         </div>
@@ -305,29 +377,48 @@ export function DuelPanel({ initial }: { initial: Game }) {
                 Resume {data.resume}
               </button>
             )}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {(Object.keys(titles) as Game[]).map((g) => (
                 <button
                   key={g}
                   aria-pressed={g === game}
-                  onClick={() => setGame(g)}
+                  onClick={() => {
+                    setGame(g);
+                    setPack(-1);
+                  }}
                 >
                   {titles[g]}
                 </button>
               ))}
             </div>
+            {studioGame(game) && (
+              <label className="mt-4 block text-sm">
+                Competition
+                <select
+                  className="mt-1 block w-full min-w-0 rounded-xl border bg-background p-3"
+                  value={pack}
+                  onChange={(e) => setPack(Number(e.target.value))}
+                >
+                  <option value={-1}>Mixed draw</option>
+                  {packLabels.map((label, i) =>
+                    i >= archiveStart === archiveGame(game) ? (
+                      <option key={i} value={i}>
+                        {label}
+                      </option>
+                    ) : null,
+                  )}
+                </select>
+              </label>
+            )}
             <p className="my-4">
-              {game === "final"
-                ? "Pick the champion for the year shown."
-                : game === "rare"
-                  ? "Pick a champion with the fewest titles in the stated period."
-                  : "Finish in three darts or fewer. End on a double or inner bull."}{" "}
-              Three shared rounds · 60 seconds each.
+              {instructions[game]} Three shared rounds · 60 seconds each.
             </p>
             <button
               className="go w-full"
               disabled={busy || !data || !!data.resume}
-              onClick={() => run({ op: "create", game })}
+              onClick={() =>
+                run({ op: "create", game, ...(pack >= 0 ? { pack } : {}) })
+              }
             >
               Create live room
             </button>
@@ -415,21 +506,48 @@ export function DuelPanel({ initial }: { initial: Game }) {
                 ) : (
                   <>
                     <p className="mb-3 text-sm text-muted-foreground">
-                      {selected === "rare"
-                        ? "Choose the fewest titles in this period."
-                        : selected === "final"
-                          ? "Who won? Use edition years for international cups and final years for leagues."
-                          : match.question.choices.length
-                            ? "Pick a winner for 50 points. A correct pick unlocks another 50 for a double-out in three darts. Lock both together."
-                            : "Finish exactly on a double or bull. Tap the board or use the keypad."}
+                      {studioGame(selected)
+                        ? instructions[selected]
+                        : selected === "rare"
+                          ? "Choose the fewest titles in this period."
+                          : selected === "final"
+                            ? "Who won? Use edition years for international cups and final years for leagues."
+                            : match.question.choices.length
+                              ? "Pick a winner for 50 points. A correct pick unlocks another 50 for a double-out in three darts. Lock both together."
+                              : "Finish exactly on a double or bull. Tap the board or use the keypad."}
                     </p>
                     {match.question.target ? (
                       <Darts
+                        single={selected === "darts"}
                         target={match.question.target}
                         choices={match.question.choices}
                         disabled={busy || !!error}
                         submit={submit}
                       />
+                    ) : selected === "recall" ? (
+                      <form
+                        className="grid gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const s = String(
+                            new FormData(e.currentTarget).get("answer") ?? "",
+                          ).trim();
+                          if (s) submit(s);
+                        }}
+                      >
+                        <input
+                          name="answer"
+                          aria-label="Your answer"
+                          placeholder="Type the full name"
+                          autoComplete="off"
+                          required
+                          maxLength={100}
+                          className="rounded-xl border bg-background p-3"
+                        />
+                        <button className="go" disabled={busy || !!error}>
+                          Lock answer
+                        </button>
+                      </form>
                     ) : (
                       <div className="grid gap-2 sm:grid-cols-2">
                         {match.question.choices.map((n) => (
@@ -474,8 +592,8 @@ export function DuelPanel({ initial }: { initial: Game }) {
                 Back to lobby
               </button>
             )}
-            {[...match.history].reverse().map((h) => (
-              <article key={h.label} className="border-t py-3">
+            {[...match.history].reverse().map((h, i) => (
+              <article key={h.label + i} className="border-t py-3">
                 <strong>
                   {h.label} · {h.mine} – {h.theirs}
                 </strong>
@@ -483,6 +601,22 @@ export function DuelPanel({ initial }: { initial: Game }) {
               </article>
             ))}
           </>
+        )}
+        {archiveGame(selected) && (
+          <p className="mt-4 text-xs text-muted-foreground">
+            Match data from{" "}
+            <a className="underline" href="https://cricsheet.org/">
+              Cricsheet
+            </a>{" "}
+            under{" "}
+            <a
+              className="underline"
+              href="https://opendatacommons.org/licenses/by/1-0/"
+            >
+              ODC-By 1.0
+            </a>{" "}
+            and OpenFootball (public domain).
+          </p>
         )}
         <details className="mt-4 text-sm">
           <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">
@@ -497,7 +631,11 @@ export function DuelPanel({ initial }: { initial: Game }) {
         </details>
         <a
           className="duel-btn"
-          href={"/practice/circuit.html?game=" + selected}
+          href={
+            studioGame(selected)
+              ? "/practice/studio.html?mode=" + selected
+              : "/practice/circuit.html?game=" + selected
+          }
         >
           Practise offline
         </a>

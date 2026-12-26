@@ -137,6 +137,7 @@ const aliases = {
   atletico: "Atlético Madrid",
 };
 export function accepts(q, input) {
+  if (q.pack.rows) return input === q.answer;
   if (q.answer === q.year) return input === q.answer;
   const key = clean(input);
   if (!key) return false;
@@ -159,4 +160,79 @@ export function accepts(q, input) {
     return matches.length === 1 && matches[0] === q.answer;
   }
   return false;
+}
+
+import { records } from "./records.js";
+export const archives = records.map(([sport, title, rows], i) => ({
+  id: i + packs.length,
+  sport,
+  title,
+  rows,
+  years: rows.map((r) => r[0].slice(0, 4)),
+  search: clean(
+    [sport, title, sport === "Football" ? "soccer" : "batting runs"].join(" "),
+  ),
+  kind: sport === "Football" ? "90-minute score" : "First innings top scorer",
+}));
+export function matchDeck(pool, mode, level, random = Math.random) {
+  const queues = shuffled(pool, random).map((pack) =>
+    shuffled(pack.rows, random).map((row) => ({ pack, row })),
+  );
+  const deck = [];
+  while (deck.length < 10 && queues.some((q) => q.length)) {
+    for (const queue of queues) {
+      if (!queue.length || deck.length >= 10) continue;
+      const { pack, row } = queue.pop(),
+        football = pack.sport === "Football";
+      const [date, home, away, stat, result] = row;
+      const fixture = (r) => r[1] + " v " + r[2] + " · " + r[0];
+      const detail = (r) =>
+        fixture(r) + " · " + r[4] + (football ? "" : " (" + r[3] + " runs)");
+      if (mode === "clash") {
+        const rival = shuffled(
+          pack.rows.filter((r) => r[3] !== stat),
+          random,
+        )[0];
+        const choices = shuffled([fixture(row), fixture(rival)], random);
+        const answer = fixture(stat > rival[3] ? row : rival);
+        deck.push({
+          pack,
+          prompt: football
+            ? "Which match had more goals in 90 minutes?"
+            : "Which first innings had the higher individual batting score?",
+          choices,
+          answer,
+          name: detail(row) + " / " + detail(rival),
+          year: "Comparison",
+        });
+      } else {
+        const choices = shuffled(
+          [
+            result,
+            ...shuffled(
+              [...new Set(pack.rows.map((r) => r[4]))].filter(
+                (v) => v !== result,
+              ),
+              random,
+            ).slice(0, level + 1),
+          ],
+          random,
+        );
+        const prompt =
+          fixture(row) +
+          (football
+            ? " · What was the score after 90 minutes, in this order?"
+            : " · Who top-scored for " + home + " in the first innings?");
+        deck.push({
+          pack,
+          prompt,
+          choices,
+          answer: result,
+          name: detail(row),
+          year: football ? "Full time" : "First innings",
+        });
+      }
+    }
+  }
+  return deck;
 }

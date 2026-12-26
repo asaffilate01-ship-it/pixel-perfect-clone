@@ -1,4 +1,11 @@
-import { packs, makeDeck, accepts, clean } from "./studio-engine.js";
+import {
+  packs,
+  makeDeck,
+  accepts,
+  clean,
+  archives,
+  matchDeck,
+} from "./studio-engine.js";
 import { board } from "./board.js";
 import { label, hits, value } from "./circuit-engine.js";
 import { prepareOffline } from "./offline.js";
@@ -6,6 +13,16 @@ import { prepareOffline } from "./offline.js";
 const $ = (s) => document.querySelector(s);
 const root = $("#studio");
 const modes = {
+  spotlight: [
+    "Spotlight",
+    "Find a match score or the top batter.",
+    "M12 3a9 9 0 1 0 .1 0 M12 6v6l4 2 M3 3l3 3 M21 3l-3 3",
+  ],
+  clash: [
+    "Stat Clash",
+    "Compare two matches. Find the bigger number.",
+    "M4 21V9h5v12zM15 21V3h5v18z",
+  ],
   darts: [
     "Quiz Darts",
     "Answer to earn a dart. Hit the called bed for a bonus.",
@@ -48,9 +65,13 @@ let level = ["0", "1", "2", "3"].includes(params.get("level"))
   interval,
   deadline,
   phase;
-const sports = [...new Set(packs.map((p) => p.sport))].sort();
+const archival = () => mode === "clash" || mode === "spotlight";
+const catalogue = () => (archival() ? archives : packs);
+const typed = () =>
+  mode === "recall" || (level === 3 && mode !== "rewind" && !archival());
+const sports = () => [...new Set(catalogue().map((p) => p.sport))].sort();
 const pool = () =>
-  packs.filter(
+  catalogue().filter(
     (p) =>
       (!sport || sport === p.sport) &&
       search
@@ -95,13 +116,24 @@ function lobby() {
   clearInterval(interval);
   phase = "lobby";
   render(
-    '<div class="hero"><div><small>Sports Studio / 01</small><h1>Pick your game</h1><p>' +
-      packs.length +
+    '<div class="hero"><div><small>Sports Studio</small><h1>Game night</h1><p>' +
+      catalogue().length +
       " packs · " +
-      sports.length +
-      ' categories · Solo or pass &amp; play</p></div><img alt="" src="./oche.svg"></div>' +
+      sports().length +
+      " categories · " +
+      (archival() ? "Match archive" : "Sports history") +
+      '</p></div><img alt="" src="./' +
+      (mode === "darts"
+        ? "oche"
+        : archival()
+          ? "podium"
+          : mode === "rewind"
+            ? "rare"
+            : "final") +
+      '.svg"></div>' +
       '<div class="games">' +
-      Object.entries(modes)
+      ["darts", "sprint", "recall", "rewind", "spotlight", "clash"]
+        .map((id) => [id, modes[id]])
         .map(
           ([id, [title, copy, path]]) =>
             '<button data-act="mode:' +
@@ -118,12 +150,16 @@ function lobby() {
         )
         .join("") +
       "</div>" +
-      '<button class="quick" id="quick" data-act="start"></button>' +
-      '<div class="layout"><section><small>02 / Choose a field</small><div class="filters"><input type="search" aria-label="Find a competition" placeholder="Search NFL, FIFA, IPL…" id="find"><select aria-label="Sport" id="sport"><option value="">All sports</option>' +
-      sports.map((s) => "<option>" + s + "</option>").join("") +
+      '<div class="layout"><section class="selection"><small>Competition</small><button class="pack-trigger" id="choose" data-act="choose" aria-haspopup="dialog"><span id="chosen"></span><b>Change ›</b></button><div id="recent"></div><p id="hint"></p>' +
+      '<dialog aria-labelledby="picktitle" id="picker"><div class="bar"><h2 id="picktitle">Find a pack</h2>' +
+      btn("close", "Done") +
+      '</div><div class="filters"><input type="search" aria-label="Find a competition" placeholder="Search NFL, FIFA, IPL…" id="find"><select aria-label="Sport" id="sport"><option value="">All sports</option>' +
+      sports()
+        .map((s) => "<option>" + s + "</option>")
+        .join("") +
       "</select></div>" +
-      '<div id="list" aria-label="Competition packs"></div><p>Selected editions · Year of edition or season end, even for delayed finals.</p></section>' +
-      '<section class="settings"><small>03 / Match settings</small><h2 id="chosen"></h2>' +
+      '<div id="list" aria-label="Competition packs"></div><p>Selected records. Edition or season end year for historical titles. Match start date for archive games.</p></dialog></section>' +
+      '<section class="settings"><small>Match settings</small>' +
       (mode === "recall"
         ? toggles("order", ["One at a time", "Any order"], +sweep)
         : "") +
@@ -132,7 +168,7 @@ function lobby() {
       toggles("clock", ["Timed", "Untimed"], +!timed) +
       '<p id="rules"></p><button id="start" class="primary" data-act="start">Play ' +
       modes[mode][0] +
-      " →</button>" +
+      ' →</button><a class="live" id="online">Online duel · Account XP ↗</a>' +
       (mode === "darts"
         ? '<a class="alt" href="./circuit.html?game=oche&drill=1' +
           (players === 2 ? "&local=1" : "") +
@@ -141,14 +177,18 @@ function lobby() {
       "</section></div>",
   );
   $("#find").value = search;
+  $("#hint").textContent = modes[mode][1];
+  $("#picker").onclose = () => $("#choose").focus({ preventScroll: true });
   $("#sport").value = sport;
   $("#find").oninput = (e) => {
     search = e.target.value;
+    $("#list").scrollTop = 0;
     pack = null;
     list();
   };
   $("#sport").onchange = (e) => {
     sport = e.target.value;
+    $("#list").scrollTop = 0;
     pack = null;
     list();
   };
@@ -193,9 +233,7 @@ function list() {
     (players === 2 ? " each" : "") +
     " · " +
     (duration() ? duration() + " seconds" : "No timer") +
-    (mode === "recall" || (level === 3 && mode !== "rewind")
-      ? " · Type the name"
-      : " · Up to " + (level + 2) + " choices") +
+    (typed() ? " · Type the name" : " · Up to " + (level + 2) + " choices") +
     (mode === "darts" ? " · Clock pauses to aim" : "");
   if (mode === "recall" && sweep && count)
     $("#rules").textContent =
@@ -206,10 +244,44 @@ function list() {
       "pack. Each guess fills all matching editions. " +
       (duration() ? duration() + " seconds." : "No timer.");
   $("#start").disabled = !count;
-  $("#quick").disabled = !count;
-  $("#quick").textContent = count
-    ? "Play " + modes[mode][0] + " →"
-    : "No packs found";
+  const link = $("#online");
+  const selectedPack = pack ?? (rows.length === 1 ? rows[0] : null);
+  link.dataset.onlineHref =
+    "/arcade/rooms?circuit=" +
+    mode +
+    (selectedPack ? "&pack=" + selectedPack.id : "");
+  if (navigator.onLine) link.href = link.dataset.onlineHref;
+  else link.removeAttribute("href");
+  link.textContent = navigator.onLine
+    ? "Online duel · " +
+      (selectedPack ? "This pack" : "Mixed draw") +
+      " · XP ↗"
+    : "Online duels require internet";
+  $("#chosen").textContent =
+    selectedPack?.title ||
+    (count
+      ? (sport || "Mixed draw") + " · " + rows.length + " packs"
+      : "Change filters");
+  $("#recent").innerHTML = "";
+  try {
+    const ids = JSON.parse(localStorage.getItem("fz-recent-packs") || "[]");
+    const recent = catalogue()
+      .filter((p) => ids.includes(p.id) && p !== pack)
+      .slice(0, 3);
+    if (recent.length)
+      $("#recent").innerHTML =
+        "<small>Recent</small>" +
+        recent.map((p) => btn("recent:" + p.id, p.title)).join("");
+  } catch {}
+  if (mode === "clash" && count)
+    $("#rules").textContent =
+      count +
+      " comparisons · " +
+      (duration() ? duration() + " seconds" : "No timer") +
+      " · Two matches each";
+  if (mode === "spotlight" && count)
+    $("#hint").textContent =
+      "Pick the 90-minute score in team order or the first innings top scorer. A hint halves the base points.";
 }
 const current = () => runs[player];
 const question = () => deck[current().answers.length];
@@ -330,7 +402,7 @@ function ask() {
       "</h1><h2>" +
       q.prompt +
       "</h2>" +
-      (mode === "recall" || (level === 3 && mode !== "rewind")
+      (typed()
         ? '<form><input maxlength="100" aria-label="Your answer" placeholder="Type a name" autocomplete="off" required><button class="primary">Submit</button></form>'
         : '<div class="choices">' +
           q.choices
@@ -344,11 +416,14 @@ function ask() {
           "</div>") +
       '<div class="bar">' +
       btn("skip", "Skip") +
+      (mode === "spotlight" && q.choices.length > 2
+        ? btn("hint", "Remove one · −5 pts")
+        : "") +
       '<span role="status">' +
       (current().note || "10 pts per answer · streak bonus") +
       "</span></div></section>",
   );
-  if (mode === "recall" || (level === 3 && mode !== "rewind")) {
+  if (typed()) {
     $("form").onsubmit = (e) => {
       e.preventDefault();
       answer($("input").value);
@@ -363,7 +438,8 @@ function answer(input) {
     r = current(),
     correct = accepts(q, input);
   r.streak = correct ? r.streak + 1 : 0;
-  const points = correct ? 10 + Math.min(5, r.streak - 1) : 0;
+  const points = correct ? (r.hinted ? 5 : 10) + Math.min(5, r.streak - 1) : 0;
+  r.hinted = false;
   r.score += points;
   r.note = correct
     ? "Correct +" + points + " · " + r.streak + " in a row"
@@ -552,21 +628,42 @@ root.onclick = (e) => {
   if (!button || !root.contains(button)) return;
   const [action, arg] = button.dataset.act.split(":");
   switch (action) {
-    case "pack":
-      pack = packs[arg] || null;
+    case "choose":
+      $("#picker").showModal();
+      $("#find").focus();
+      return;
+    case "close":
+      $("#picker").close();
+      return;
+    case "recent":
+      search = sport = "";
+      $("#find").value = $("#sport").value = "";
+      pack = catalogue().find((p) => p.id === Number(arg));
       list();
-      $('[data-act="pack:' + arg + '"]').focus({ preventScroll: true });
+      $("#choose").focus();
+      return;
+    case "pack":
+      pack = [...packs, ...archives][arg] || null;
+      list();
+      $("#picker").close();
       return;
     case "reset":
       sport = search = "";
       pack = null;
-      break;
+      $("#find").value = $("#sport").value = "";
+      list();
+      $("#find").focus();
+      return;
     case "giveup":
       return finish();
     case "order":
       sweep = arg === "1";
       break;
     case "mode":
+      if (archival() !== ["spotlight", "clash"].includes(arg)) {
+        pack = null;
+        sport = search = "";
+      }
       mode = arg;
       break;
     case "players":
@@ -580,11 +677,24 @@ root.onclick = (e) => {
       break;
     case "again":
     case "start":
-      deck = makeDeck(selected(), mode, level).map((q) => ({
-        ...q,
-        target:
-          [100, 200, 300, 300][level] + 1 + Math.floor(Math.random() * 20),
-      }));
+      if (pack)
+        try {
+          const key = "fz-recent-packs",
+            ids = JSON.parse(localStorage.getItem(key) || "[]");
+          localStorage.setItem(
+            key,
+            JSON.stringify(
+              [pack.id, ...ids.filter((i) => i !== pack.id)].slice(0, 6),
+            ),
+          );
+        } catch {}
+      deck = (archival() ? matchDeck : makeDeck)(selected(), mode, level).map(
+        (q) => ({
+          ...q,
+          target:
+            [100, 200, 300, 300][level] + 1 + Math.floor(Math.random() * 20),
+        }),
+      );
       if (mode === "recall" && sweep) {
         const p = deck[0].pack;
         deck = p.years.map((year) => ({
@@ -605,6 +715,19 @@ root.onclick = (e) => {
       return begin();
     case "pick":
       return answer(question().choices[arg]);
+    case "hint": {
+      const q = question();
+      if (phase !== "question" || mode !== "spotlight" || current().hinted)
+        return;
+      const wrong = q.choices
+        .map((c, i) => (c === q.answer ? -1 : i))
+        .filter((i) => i >= 0);
+      const ix = wrong[Math.floor(Math.random() * wrong.length)];
+      $('[data-act="pick:' + ix + '"]').disabled = true;
+      current().hinted = true;
+      button.disabled = true;
+      return;
+    }
     case "skip":
       return answer("");
     case "next":
@@ -627,4 +750,8 @@ root.onclick = (e) => {
       ?.focus({ preventScroll: true });
 };
 lobby();
+for (const event of ["online", "offline"])
+  window.addEventListener(event, () => {
+    if (phase === "lobby") list();
+  });
 prepareOffline($("#offline"));
