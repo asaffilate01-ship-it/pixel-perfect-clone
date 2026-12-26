@@ -22,6 +22,10 @@ const request = z.discriminatedUnion("op", [
       pick: z.union([
         z.string().max(100),
         z.array(z.number().int()).min(1).max(3),
+        z.object({
+          answer: z.string().min(1).max(100),
+          darts: z.array(z.number().int()).min(1).max(3),
+        }).strict(),
         z.null(),
       ]),
     })

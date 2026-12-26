@@ -1,6 +1,10 @@
 import { bank } from "./circuitBank.ts";
 export type Game = "final" | "rare" | "oche";
-export type Pick = string | number[] | null;
+export type Pick =
+  | string
+  | number[]
+  | { answer: string; darts: number[] }
+  | null;
 export const titles = {
   final: "Final Call",
   rare: "Rare Honour",
@@ -18,6 +22,7 @@ export type Duel = {
   deadline: number;
   version: number;
   history: Round[];
+  quizDarts?: boolean;
   q: Question | null;
   pending: (number | null)[];
   attempts: number[];
@@ -68,8 +73,15 @@ function question(r: Duel): Question {
   const used = (s: string) => r.history.some((h) => h.label.startsWith(s));
   if (r.game === "oche") {
     const target = shuffled(targets).find(
-      (t) => !r.history.some((h) => h.label === "Check out " + t),
+      (t) =>
+        !r.history.some(
+          (h) =>
+            h.label === "Check out " + t ||
+            h.solution.endsWith(" · Checkout " + t),
+        ),
     )!;
+    // Active rooms created before Quiz Darts keep their original scoring.
+    if (r.quizDarts) return { ...question({ ...r, game: "final" }), target };
     return { label: "Check out " + target, target, choices: [] };
   }
   const c = shuffled(bank).find(
@@ -102,8 +114,29 @@ export function dartPoints(n: number) {
     throw Error("Invalid dart");
   return n <= 50 ? n : Math.floor(n / 100) * (n % 100);
 }
-export function judge(q: Question, g: Game, p: Pick) {
+export function judge(
+  q: Question,
+  g: Game,
+  p: Pick,
+): { points: number; solution: string } {
   if (g === "oche") {
+    if (q.choices.length) {
+      if (
+        p !== null &&
+        (typeof p !== "object" ||
+          Array.isArray(p) ||
+          typeof p.answer !== "string" ||
+          !Array.isArray(p.darts) ||
+          !p.darts.length)
+      )
+        throw Error("Choose a champion and a checkout");
+      const quiz = judge(q, "final", p?.answer ?? null);
+      const visit = judge({ ...q, choices: [] }, "oche", p?.darts ?? null);
+      return {
+        points: quiz.points ? 50 + visit.points / 2 : 0,
+        solution: quiz.solution + " · Checkout " + q.target,
+      };
+    }
     const darts = p === null ? [] : p;
     if (!Array.isArray(darts) || darts.length > 3) throw Error("Invalid visit");
     let left = q.target!;
@@ -144,6 +177,7 @@ export function newDuel(host: string, game: Game, now: number): Duel {
     guest: "",
     game,
     stage: "waiting",
+    ...(game === "oche" ? { quizDarts: true } : {}),
     deadline: now + 600000,
     version: 1,
     history: [],
