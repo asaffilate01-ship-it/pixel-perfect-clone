@@ -7,6 +7,7 @@ import { seal, open } from "../src/lib/circuitStore.server.ts";
 import {
   packs,
   archives,
+  sourceArchives,
   fixture,
   studioDeck,
   matchDeck,
@@ -16,7 +17,7 @@ import { packLabels } from "../src/lib/studioLabels.ts";
 
 process.env.FANZENO_CIRCUIT_SECRET = crypto.randomUUID();
 test("Offline and live sources agree, match questions always have a unique answer", () => {
-  const all = [...packs, ...archives];
+  const all = [...packs, ...sourceArchives];
   assert.equal(all.length, 530);
   assert.equal(liveData.length, all.length);
   assert.equal(
@@ -352,7 +353,7 @@ test("Every archive entry has an audit position, and two-source packs have compl
     "cfa89223bba4c377245d39d91fe8d90d5c451c2a2f45b0bfc75941380af762d4",
   );
   const eventIds = new Set();
-  for (const p of archives) {
+  for (const p of sourceArchives) {
     const item = audit.packs[p.id];
     assert.equal(item.rows, digest(JSON.stringify(p.rows)), p.title);
     assert.equal(new Set(item.matched).size, item.matched.length);

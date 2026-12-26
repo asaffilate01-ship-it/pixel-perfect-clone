@@ -158,7 +158,9 @@ export function makeDeck(
         name,
         answer,
         choices,
-        prompt,
+        prompt: [12, 17].includes(pack.id)
+          ? prompt + " " + studioReview.association
+          : prompt,
         id: identity(pack, mode, year),
       });
     }
@@ -192,6 +194,8 @@ export function accepts(q, input) {
   if (q.answer === q.year) return input === q.answer;
   const key = clean(input);
   if (!key) return false;
+  const period = studioReview.periodNames[q.pack.id + "/" + q.year];
+  if (q.answer === "Germany" && period && clean(period) === key) return true;
   if (match(q.pack, input) === q.answer || aliases[key] === q.answer)
     return true;
   if (
@@ -277,7 +281,7 @@ export const fixture = (r) =>
     : r[0].length === 4
       ? r[2] + " " + r[0] + " · " + r[1]
       : r[1] + " v " + r[2] + " · " + r[0];
-export const archives = [...records, ...players, ...world].map(
+export const sourceArchives = [...records, ...players, ...world].map(
   ([sport, title, rows, format, secondSource], i) => ({
     secondSource,
     sourcePair: checked[i + packs.length],
@@ -316,18 +320,79 @@ export const archives = [...records, ...players, ...world].map(
             : "First innings top scorer"),
   }),
 );
+// Keep imported rows and legacy live identities immutable. New games use
+// the delegation at the event, not a later name from the source tables.
+export const studioReview = {
+  corrections: {
+    358: [
+      14,
+      "Sydney 2000 · Men's Volleyball",
+      "Serbia and Montenegro",
+      "Yugoslavia",
+    ],
+    438: [
+      3,
+      "Atlanta 1996 · Women's Small-Bore Rifle, Three Positions, 50 metres",
+      "Serbia and Montenegro",
+      "Yugoslavia",
+    ],
+  },
+  periodNames: {
+    "12/1954": "West Germany",
+    "12/1974": "West Germany",
+    "12/1990": "West Germany",
+    "17/1972": "West Germany",
+    "17/1980": "West Germany",
+  },
+  association: "Germany includes West Germany.",
+  era: "Use the 1972–2016 Games.",
+};
+export const archives = sourceArchives.map((p) => {
+  const correction = studioReview.corrections[p.id];
+  if (!correction) return p;
+  const [index, key, oldName, name] = correction;
+  const rows = p.rows.slice();
+  const row = rows[index];
+  if (!row || fixture(row) !== key || row[4] !== oldName || row[5] !== "SCG")
+    throw Error("Stale delegation review");
+  rows[index] = [...row.slice(0, 4), name, "YUG"];
+  return {
+    ...p,
+    rows,
+    search: [
+      ...p.search.filter((t) => !["serbia", "montenegro"].includes(t)),
+      ...indexTerms(name),
+    ],
+  };
+});
+
 // All forward modes share exposure history. Pair order never changes identity.
 export function identity(pack, mode, key, other) {
   if (mode === "clash")
     return pack.id + ":c:" + Math.min(key, other) + "-" + Math.max(key, other);
   return pack.id + ":" + (mode === "rewind" ? "r:" : "q:") + key;
 }
+// If two events collapse to the same label, neither is safe against a
+// third event either. Leave the rows and all existing history keys in place.
+function uniqueLabels(labels) {
+  const seen = new Set(),
+    repeated = new Set();
+  for (const label of labels) {
+    if (seen.has(label)) repeated.add(label);
+    seen.add(label);
+  }
+  return labels.map((label) => !repeated.has(label));
+}
 function options(pack, mode, seen, limit = Infinity) {
   const out = [];
   if (mode === "clash") {
+    const eligible = uniqueLabels(
+      pack.rows.map((r) => displayFixture(pack.kind, fixture(r))),
+    );
     for (let i = 0; i < pack.rows.length; i++) {
       for (let j = i + 1; j < pack.rows.length; j++) {
-        if (pack.rows[i][3] === pack.rows[j][3]) continue;
+        if (pack.rows[i][3] === pack.rows[j][3] || !eligible[i] || !eligible[j])
+          continue;
         const id = identity(pack, mode, i, j);
         if (!seen.has(id)) out.push({ i, j, id });
         if (out.length >= limit) return out;
@@ -398,7 +463,10 @@ export function matchDeck(
         deck.push({
           id,
           pack,
-          prompt: compare,
+          prompt:
+            kind === "Gold delegation" && pack.id < 362
+              ? compare + " " + studioReview.era
+              : compare,
           choices: shuffled([label(row), label(rival)], random),
           answer: label(winner),
           name: detail(row) + " / " + detail(rival),

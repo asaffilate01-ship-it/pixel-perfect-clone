@@ -78,3 +78,7 @@ Use Python 3.11+, lxml, a UTF-8 locale and Node 22+. Build the earlier packs fir
 ### Scorecard discrepancies
 
 Two additional scorecards support the existing answers when the ESPN roster disagrees. The [Association of Cricket Statisticians and Historians](https://archive.acscricket.com/records_and_stats/women_itts/witt_statistics_to_20251231/05%20m2580.htm) and [Cricbuzz](https://www.cricbuzz.com/player-match-performance/match/131774/player/12267/batting) support 124 for K Oala on 10 September 2025. [Cricket Database](https://cricketdatabase.com/matches/2018-01-11-kerala-v-andhra) supports Vishnu Vinod as the scorer of 45 for Kerala on 11 January 2018. These exceptions are pinned to the exact match, teams, score and name. For all other scorecards the audit checks player IDs through the original match registry and the Cricsheet people.csv file.
+
+## Independent answer review for PR 123
+
+See the [historical evidence register and reproduction instructions](studio-history/README.md). The review covers the original 9,472 positions. The separate audit above describes imported rows, including the later expansion. Build the server data before running `npm run verify:studio`. The raw bank is intentionally frozen for existing rooms. Consult the register for adjudicated answers used by new games.

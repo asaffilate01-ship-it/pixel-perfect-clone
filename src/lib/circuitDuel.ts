@@ -45,10 +45,11 @@ export type Duel = {
   version: number;
   history: Round[];
   quizDarts?: boolean;
+  studioEdition?: 1;
   pack?: number;
   played?: string[];
   upcoming?: string[];
-  privateResult?: { answer: string; detail: string };
+  privateResult?: { answer: string; detail: string; periodName?: string };
   q: Question | null;
   pending: (number | null)[];
   attempts: number[];
@@ -209,6 +210,7 @@ export function newDuel(host: string, game: Game, now: number): Duel {
     game,
     stage: "waiting",
     ...(game === "oche" ? { quizDarts: true } : {}),
+    ...(studioGame(game) ? { studioEdition: 1 as const } : {}),
     deadline: now + 600000,
     version: 1,
     history: [],
@@ -253,7 +255,11 @@ function gradeRoom(r: Duel, p: Pick) {
       .toLowerCase()
       .replace(/[^a-z0-9]/g, "");
   const ok =
-    r.game === "recall" ? norm(choice) === norm(answer) : choice === answer;
+    r.game === "recall"
+      ? norm(choice) === norm(answer) ||
+        (r.privateResult.periodName !== undefined &&
+          norm(choice) === norm(r.privateResult.periodName))
+      : choice === answer;
   return { points: ok ? 100 : 0, solution: detail };
 }
 export function step(

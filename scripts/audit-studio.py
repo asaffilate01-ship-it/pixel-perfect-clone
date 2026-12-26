@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 root, league_dir = map(Path, sys.argv[1:3])
 packs = json.loads(subprocess.check_output(["node", "--input-type=module", "-e",
-    "import {archives} from './public/practice/studio-engine.js'; console.log(JSON.stringify(archives))"]))
+    "import {sourceArchives as archives} from './public/practice/studio-engine.js'; console.log(JSON.stringify(archives))"]))
 manifest = json.loads(Path("docs/matched-inputs.json").read_text())
 assert manifest["worldSHA256"] == hashlib.sha256(Path("public/practice/world.js").read_bytes()).hexdigest()
 previous = manifest["previousMatches"]

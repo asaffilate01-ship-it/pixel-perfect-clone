@@ -2,7 +2,8 @@
 import { writeFileSync } from "node:fs";
 import {
   packs,
-  archives,
+  sourceArchives as archives,
+  studioReview,
   fixture,
   formats,
 } from "../public/practice/studio-engine.js";
@@ -33,4 +34,12 @@ writeFileSync(
     "export const liveData: [string,string,[string,string,number][]][] = [\n" +
     data.map((p) => JSON.stringify(p)).join(",\n") +
     "\n];\n",
+);
+
+writeFileSync(
+  "src/lib/studioReview.server.ts",
+  header +
+    "export const review: { corrections: Record<number,[number,string,string,string]>; periodNames: Record<string,string>; association: string; era: string } = " +
+    JSON.stringify(studioReview, null, 2) +
+    ";\n",
 );

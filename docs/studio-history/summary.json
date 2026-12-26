@@ -1,0 +1,34 @@
+{
+  "baseline": "9026f14d6849c986d3391b0af58c3263221afca9",
+  "main": "38a397747c54b0111423632837bb6d171e41ad31",
+  "reviewedOn": "2026-12-26",
+  "rows": 9472,
+  "verified": 1201,
+  "authorities": {
+    "official": 263,
+    "mixed": 667,
+    "historical archive": 219,
+    "sports reporting": 52
+  },
+  "corrected": [
+    [
+      358,
+      14,
+      "Serbia and Montenegro",
+      "Yugoslavia"
+    ],
+    [
+      438,
+      3,
+      "Serbia and Montenegro",
+      "Yugoslavia"
+    ]
+  ],
+  "research": 8271,
+  "priorMatchOnly": 5142,
+  "consistencyOnly": 3129,
+  "laterRowsExcluded": 2229,
+  "observationsSHA256": "24a2405f63525995aa3260edee441f4b50ac031a9f79fb308bc427784d3818aa",
+  "aliasesSHA256": "33c1084b53c3a73996df58253dc1381541e91a5f43fa64548b7d10cd8b8981f1",
+  "registerSHA256": "2cd150ed90a09d280f24b709bbba2fbcae6062f76c71fcf89fdadea3547c0407"
+}

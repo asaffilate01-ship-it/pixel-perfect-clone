@@ -1,0 +1,70 @@
+{
+  "4": {
+    "Yankees": "New York Yankees",
+    "D-backs": "Arizona Diamondbacks",
+    "Angels": "Anaheim Angels",
+    "Marlins": "Florida Marlins",
+    "Red Sox": "Boston Red Sox",
+    "White Sox": "Chicago White Sox",
+    "Cardinals": "St. Louis Cardinals",
+    "Phillies": "Philadelphia Phillies",
+    "Giants": "San Francisco Giants",
+    "Royals": "Kansas City Royals",
+    "Cubs": "Chicago Cubs",
+    "Astros": "Houston Astros",
+    "Nationals": "Washington Nationals",
+    "Dodgers": "Los Angeles Dodgers",
+    "Braves": "Atlanta Braves",
+    "Rangers": "Texas Rangers"
+  },
+  "1": {
+    "Bayern München": "Bayern Munich",
+    "Milan": "AC Milan",
+    "Internazionale": "Inter Milan"
+  },
+  "97": {
+    "United States": "USA"
+  },
+  "53": {
+    "AS Roma": "Roma",
+    "Olympiakos": "Olympiacos"
+  },
+  "58": {
+    "Atlético de Madrid": "Atlético Madrid",
+    "FC Barcelona": "Barcelona",
+    "Real Madrid CF": "Real Madrid"
+  },
+  "60": {
+    "VfL Wolfsburg": "Wolfsburg",
+    "FC Bayern München": "Bayern Munich",
+    "BV Borussia Dortmund": "Borussia Dortmund",
+    "Bayer 04 Leverkusen": "Bayer Leverkusen"
+  },
+  "63": {
+    "SL Benfica": "Benfica",
+    "FC Porto": "Porto"
+  },
+  "59": {
+    "Juventus FC": "Juventus",
+    "FC Internazionale": "Inter Milan",
+    "Milan AC": "AC Milan",
+    "SSC Napoli": "Napoli"
+  },
+  "93": {
+    "Başakşehir": "İstanbul Başakşehir"
+  },
+  "62": {
+    "P.S.V.": "PSV Eindhoven"
+  },
+  "95": {
+    "Sociedade Esportiva Palmeiras (São Paulo)": "Palmeiras",
+    "Clube de Regatas Flamengo (Rio de Janeiro)": "Flamengo",
+    "Clube Atlético Mineiro (Belo Horizonte)": "Atlético Mineiro",
+    "Botafogo de Futebol e Regatas (Rio de Janeiro)": "Botafogo"
+  },
+  "98": {
+    "Espérance Tunis": "Espérance de Tunis",
+    "Al-Ahly (Cairo)": "Al Ahly",
+    "Wydad AC Casablanca": "Wydad Casablanca"
+  }
+}

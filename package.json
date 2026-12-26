@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
+    "verify:studio": "node --experimental-strip-types scripts/verify-studio.mjs",
     "test:logic": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:content": "node scripts/audit-question-content.mjs",
     "smoke:live": "node scripts/smoke-fanzeno-live.mjs",

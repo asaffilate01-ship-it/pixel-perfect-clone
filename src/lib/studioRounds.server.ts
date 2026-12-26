@@ -1,3 +1,4 @@
+import { review } from "./studioReview.server.ts";
 import { liveData, formats } from "./liveData.server.ts";
 import { archiveStart } from "./studioLabels.ts";
 import { acceptsPack, type Duel, type Question } from "./circuitDuel.ts";
@@ -18,6 +19,8 @@ const mix = <T>(items: T[]) => {
   }
   return result;
 };
+const display = (kind: string, key: string) =>
+  kind === "Gold delegation" ? key.replace(/ \d{4} · /, " · ") : key;
 // Reserve only the three keys, never the players' histories. The room snapshot
 // keeps this queue private and carries it across retries and reconnections.
 export function reserve(r: Duel, history: Duel[] = []) {
@@ -33,6 +36,24 @@ export function reserve(r: Duel, history: Duel[] = []) {
         acceptsPack(r.game, i >= archiveStart) &&
         (r.pack == null || r.pack === i),
     );
+  // Do this once per pack rather than once for every candidate pair.
+  const blocked = new Map<number, Set<number>>();
+  if (r.game === "clash") {
+    for (const id of packs) {
+      const [, kind, rows] = liveData[id]!;
+      const first = new Map<string, number>(),
+        duplicates = new Set<number>();
+      rows.forEach(([key], i) => {
+        const label = display(kind, key);
+        const index = first.get(label);
+        if (index !== undefined) {
+          duplicates.add(index);
+          duplicates.add(i);
+        } else first.set(label, i);
+      });
+      if (duplicates.size) blocked.set(id, duplicates);
+    }
+  }
   const taken = new Set(r.played);
   const selected: string[] = [];
   for (let turn = taken.size; turn < 3; turn++) {
@@ -40,7 +61,8 @@ export function reserve(r: Duel, history: Duel[] = []) {
       candidates: string[] = [];
     // One candidate per pack gives a mixed draw without favouring larger archives.
     for (const id of packs) {
-      const rows = liveData[id]![2];
+      const rows = liveData[id]![2],
+        excluded = blocked.get(id);
       let best = Infinity,
         options: string[] = [];
       const consider = (key: string) => {
@@ -56,7 +78,11 @@ export function reserve(r: Duel, history: Duel[] = []) {
         if (r.game !== "clash") consider(id + "/" + rows[i]![0]);
         else
           for (let j = i + 1; j < rows.length; j++) {
-            if (rows[i]![2] !== rows[j]![2])
+            if (
+              rows[i]![2] !== rows[j]![2] &&
+              !excluded?.has(i) &&
+              !excluded?.has(j)
+            )
               consider(id + "/pair:" + i + ":" + j);
           }
       }
@@ -80,7 +106,19 @@ export function drawStudio(r: Duel): Question {
   const split = identity.indexOf("/");
   const id = Number(identity.slice(0, split)),
     token = identity.slice(split + 1);
-  const [title, kind, rows] = liveData[id]!;
+  const [title, kind, original] = liveData[id]!;
+  // Snapshots without an edition retain the entire legacy bank, including
+  // choices and comparison explanations for questions still in the queue.
+  const current = r.studioEdition === 1;
+  const correction = current && review.corrections[id];
+  const rows = correction ? original.slice() : original;
+  if (correction) {
+    const [i, key, oldName, name] = correction;
+    const source = original[i];
+    if (!source || source[0] !== key || source[1] !== oldName)
+      throw Error("Stale delegation review");
+    rows[i] = [key, name, source[2]];
+  }
   const pair = token.split(":");
   const row =
     r.game === "clash"
@@ -129,15 +167,22 @@ export function drawStudio(r: Duel): Question {
   if (format) detail = explain(row);
   if (r.game === "clash" && format) {
     const other = rows[Number(pair[2])]!;
-    const show = (s: string) =>
-      kind === "Gold delegation" ? s.replace(/ \d{4} · /, " · ") : s;
+    const show = (s: string) => display(kind, s);
     label = title + " · " + format[1];
     const win = stat < other[2] === format[3];
     answer = show(win ? key : other[0]);
     alternatives = [show(win ? other[0] : key)];
     detail = explain(row) + " / " + explain(other);
   }
-  r.privateResult = { answer, detail };
+  if (current && r.game === "clash" && kind === "Gold delegation" && id < 362)
+    label += " " + review.era;
+  if (current && (id === 12 || id === 17)) label += " " + review.association;
+  const periodName =
+    current &&
+    r.game === "recall" &&
+    answer === "Germany" &&
+    review.periodNames[identity];
+  r.privateResult = { answer, detail, ...(periodName ? { periodName } : {}) };
   const choices =
     r.game === "recall" ? [] : mix([answer, ...mix(alternatives).slice(0, 3)]);
   return {
