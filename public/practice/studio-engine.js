@@ -44,9 +44,9 @@ export const packs = [
             ? "aussie rules"
             : /Ranji|Sheffield|County/.test(title)
               ? "first class"
-              : /Big Bash|IPL/.test(title)
+              : /Big Bash|IPL|PSL|CPL/.test(title)
                 ? "T20"
-                : /T20/.test(title)
+                : /T20 World Cup/.test(title)
                   ? "T20I"
                   : /ODI|Champions Trophy/.test(title)
                     ? "one day"
@@ -115,6 +115,8 @@ export function makeDeck(pool, mode, level, random = Math.random) {
   return deck;
 }
 const aliases = {
+  jeongeunlee: "Jeongeun Lee6",
+  louisianastate: "LSU",
   usa: "United States",
   us: "United States",
   unitedstatesofamerica: "United States",
@@ -141,9 +143,14 @@ export function accepts(q, input) {
   if (match(q.pack, input) === q.answer || aliases[key] === q.answer)
     return true;
   if (
-    ["Golf", "Boxing", "Squash", "Motor racing", "Athletics"].includes(
-      q.pack.sport,
-    ) &&
+    [
+      "Golf",
+      "Tennis",
+      "Boxing",
+      "Squash",
+      "Motor racing",
+      "Athletics",
+    ].includes(q.pack.sport) &&
     q.pack.kind !== "Host city"
   ) {
     const matches = q.pack.names.filter(

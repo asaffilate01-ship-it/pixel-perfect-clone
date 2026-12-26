@@ -34,6 +34,7 @@ let mode = Object.hasOwn(modes, params.get("mode"))
   ? params.get("mode")
   : "darts";
 let players = params.get("local") === "1" ? 2 : 1;
+let sweep = false;
 let level = ["0", "1", "2", "3"].includes(params.get("level"))
     ? Number(params.get("level"))
     : 1,
@@ -123,6 +124,9 @@ function lobby() {
       "</select></div>" +
       '<div id="list" aria-label="Competition packs"></div><p>Selected editions · Year of edition or season end, even for delayed finals.</p></section>' +
       '<section class="settings"><small>03 / Match settings</small><h2 id="chosen"></h2>' +
+      (mode === "recall"
+        ? toggles("order", ["One at a time", "Any order"], +sweep)
+        : "") +
       toggles("players", ["Solo", "Pass & play"], players - 1) +
       toggles("level", ["Easy", "Medium", "Hard", "Expert"], level) +
       toggles("clock", ["Timed", "Untimed"], +!timed) +
@@ -193,6 +197,14 @@ function list() {
       ? " · Type the name"
       : " · Up to " + (level + 2) + " choices") +
     (mode === "darts" ? " · Clock pauses to aim" : "");
+  if (mode === "recall" && sweep && count)
+    $("#rules").textContent =
+      "Name every " +
+      (pack?.kind.toLowerCase() || "answer") +
+      " in one " +
+      (pack ? "" : "random ") +
+      "pack. Each guess fills all matching editions. " +
+      (duration() ? duration() + " seconds." : "No timer.");
   $("#start").disabled = !count;
   $("#quick").disabled = !count;
   $("#quick").textContent = count
@@ -227,7 +239,77 @@ function tick() {
 function begin() {
   deadline = Date.now() + duration() * 1000;
   interval = setInterval(tick, 150);
+  if (mode === "recall" && sweep) return freeRecall();
   ask();
+}
+function freeRecall() {
+  const p = deck[0].pack,
+    r = current();
+  phase = "question";
+  render(
+    scorebar() +
+      '<section class="round"><small>' +
+      p.sport +
+      " / Name Drop</small><h1>" +
+      p.title +
+      "</h1><p>" +
+      p.kind +
+      " · Name all " +
+      p.names.length +
+      " in any order. Each edition is worth 10 points.</p>" +
+      '<form><input maxlength="100" aria-label="Your answer" autocomplete="off" placeholder="Type a name" required><button class="primary">Check name</button></form>' +
+      '<div class="bar">' +
+      btn("giveup", "End turn") +
+      '<span role="status">0 / ' +
+      deck.length +
+      " editions</span></div>" +
+      '<div class="choices">' +
+      deck
+        .map(
+          (q) =>
+            "<article><b>" +
+            q.year +
+            '</b><span id="y' +
+            q.year +
+            '">—</span></article>',
+        )
+        .join("") +
+      "</div></section>",
+  );
+  const field = $("input");
+  field.focus();
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    if (phase !== "question") return;
+    if (duration() && !timer()) return finish();
+    let found = 0,
+      duplicate = false;
+    deck.forEach((q, i) => {
+      if (!accepts(q, field.value)) return;
+      if (r.answers[i]) {
+        duplicate = true;
+        return;
+      }
+      r.answers[i] = { q, correct: true, points: 10 };
+      $("#y" + q.year).textContent = q.answer;
+      r.score += 10;
+      found++;
+    });
+    const done = r.answers.filter(Boolean).length;
+    if (done === deck.length) return finish();
+    $("progress").value = done;
+    $(".bar b").textContent =
+      (players === 2 ? "P" + (player + 1) + " · " : "") + r.score + " pts";
+    $('[role="status"]').textContent =
+      (found ? "+" + found * 10 : duplicate ? "Already found" : "Try again") +
+      " · " +
+      done +
+      " / " +
+      deck.length;
+    if (found || duplicate) field.value = "";
+    else field.select();
+    field.focus();
+  };
 }
 function ask() {
   const q = question();
@@ -390,7 +472,9 @@ function finish() {
         mode,
         level,
         duration(),
-        selected().map((p) => p.id),
+        mode === "recall" && sweep
+          ? "any-" + deck[0].pack.id
+          : selected().map((p) => p.id),
       ].join("/");
       const high = Math.max(
         runs[0].score,
@@ -454,7 +538,7 @@ function finish() {
                   (players === 2 ? "P" + (j + 1) + " " : "") +
                   (r.answers[i]
                     ? "+" + r.answers[i].points + " pts"
-                    : "Time up"),
+                    : "Unanswered"),
               )
               .join(" / ") +
             "</span></article>",
@@ -477,6 +561,11 @@ root.onclick = (e) => {
       sport = search = "";
       pack = null;
       break;
+    case "giveup":
+      return finish();
+    case "order":
+      sweep = arg === "1";
+      break;
     case "mode":
       mode = arg;
       break;
@@ -496,6 +585,15 @@ root.onclick = (e) => {
         target:
           [100, 200, 300, 300][level] + 1 + Math.floor(Math.random() * 20),
       }));
+      if (mode === "recall" && sweep) {
+        const p = deck[0].pack;
+        deck = p.years.map((year) => ({
+          pack: p,
+          year,
+          name: p.results[year],
+          answer: p.results[year],
+        }));
+      }
       runs = Array.from({ length: players }, () => ({
         score: 0,
         streak: 0,

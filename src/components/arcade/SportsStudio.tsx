@@ -19,7 +19,7 @@ export function SportsStudio({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-3xl">Sports Studio</h2>
         <span className="text-sm text-muted-foreground">
-          68 packs · Solo or pass &amp; play · Free practice
+          100 packs · Solo or pass &amp; play · Free practice
         </span>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">

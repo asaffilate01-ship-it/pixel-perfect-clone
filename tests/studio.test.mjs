@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { packs, accepts, makeDeck } from "../public/practice/studio-engine.js";
 
 test("each pack supports every format with a single correct answer", () => {
-  assert.ok(packs.length >= 68);
+  assert.ok(packs.length >= 100);
   assert.equal(new Set(packs.map((p) => p.sport + p.title)).size, packs.length);
   for (const p of packs) {
     assert.ok(p.names.length >= 2 && p.years.length >= 3, p.title);

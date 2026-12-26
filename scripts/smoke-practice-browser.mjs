@@ -222,6 +222,13 @@ try{
  await waitFor("document.querySelector('#pick0')","offline second Final Call question");
  await visit("circuit.html?game=rare","#start");
  await click("#start");await click("#pass");await click("#next");
+ await visit("studio.html?mode=recall&q=world%20test%20championship","#start");
+ await click('[data-act="order:1"]');await click("#start");
+ for(const name of ["India","Australia","Australia","New Zealand","South Africa"]){
+   await enter("form input",name);await click("form button");
+ }
+ await waitFor("document.querySelector('#studio h2')?.textContent.includes('30 pts · 3 / 3')","any-order recall skips duplicates and incorrect guesses");
+ await noOverflow();
  await visit("circuit.html?game=oche","#start");
  await click("#start");
  await waitFor("document.querySelector('#studio #start')","offline Quiz Darts");
